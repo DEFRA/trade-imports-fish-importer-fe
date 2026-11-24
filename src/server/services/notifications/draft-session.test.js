@@ -4,7 +4,8 @@ import {
   loadSavedDraft,
   saveConsignmentDetails,
   saveDraft,
-  startDraft
+  startDraft,
+  saveCommodities
 } from './draft-session.js'
 import { notificationsClient } from './client.js'
 import { createJourneyStore } from './journey-store.js'
@@ -383,6 +384,47 @@ describe('notification draft session', () => {
     expect(notificationsClient.find).not.toHaveBeenCalled()
     expect(notificationsClient.update).not.toHaveBeenCalled()
     expect(notificationsClient.create).not.toHaveBeenCalled()
+  })
+
+  test('patches commodities onto the checked draft even if a newer journey has started', async () => {
+    const existing = saved(journeyId)
+    await beginJourney('0dddb858-bf94-40bb-83c7-8b35523c0120')
+    const commodities = [
+      {
+        commodityCode: '03021400',
+        species: [
+          {
+            speciesCode: 'SAL',
+            commonName: 'Atlantic salmon',
+            netWeightKg: 12
+          }
+        ],
+        totalNetWeightKg: 12
+      }
+    ]
+    notificationsClient.update.mockResolvedValue({
+      ...existing,
+      notification: { ...existing.notification, commodities }
+    })
+
+    await saveCommodities(request, commodities, existing)
+
+    expect(notificationsClient.update).toHaveBeenCalledExactlyOnceWith(
+      request,
+      journeyId,
+      { organisationId, notification: { commodities } }
+    )
+    expect(notificationsClient.find).not.toHaveBeenCalled()
+    expect(notificationsClient.create).not.toHaveBeenCalled()
+  })
+
+  test('does not patch commodities before the notification draft exists', async () => {
+    await beginJourney()
+
+    await expect(saveCommodities(request, [])).rejects.toThrow(
+      'must be saved before commodities'
+    )
+    expect(notificationsClient.update).not.toHaveBeenCalled()
   })
 
   test('saves under the signed-in organisation', async () => {

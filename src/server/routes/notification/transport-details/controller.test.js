@@ -26,7 +26,8 @@ function notification(id, mode = 'AIR_FREIGHT') {
     id,
     reference: 'GBN-FIS-26-AXN04',
     organisationId,
-    notification: { transport: { mode } }
+    notification: { transport: { mode } },
+    commodities: null
   }
 }
 
@@ -270,10 +271,8 @@ describe('transport details routes', () => {
     )
     receiveCookies(jar, returned)
     journey.crumb = load(returned.payload)('form input[name="crumb"]').val()
-    await submit(journey, 'ROAD_VEHICLE')
-    await submit(journey, 'ROAD_VEHICLE')
+    expect((await submit(journey, 'ROAD_VEHICLE')).statusCode).toBe(303)
     expect(notificationsClient.create).toHaveBeenCalledTimes(1)
-    expect(notificationsClient.update).toHaveBeenCalledTimes(2)
     expect(
       notificationsClient.update.mock.calls.map((call) => call[1])
     ).toEqual([id, id])

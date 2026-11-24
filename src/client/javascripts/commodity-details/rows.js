@@ -1,0 +1,116 @@
+const normalize = (value) => value.trim().toLowerCase()
+
+function isValidWeight(trimmed, number) {
+  return (
+    /^\d+(?:\.\d+)?$/.test(trimmed) && Number.isFinite(number) && number > 0
+  )
+}
+
+export function addCommodityRow(rows, selected, species, weight) {
+  const errors = []
+  if (!selected) {
+    errors.push({ id: 'commodityCode', message: 'Select a commodity code' })
+  }
+  if (!species) {
+    errors.push({ id: 'species', message: 'Select a species' })
+  }
+
+  const trimmedWeight = weight.trim()
+  const netWeightKg = Number(trimmedWeight)
+  if (!isValidWeight(trimmedWeight, netWeightKg)) {
+    errors.push({ id: 'weight', message: 'Enter a valid weight in kilograms' })
+  }
+  if (errors.length) {
+    return errors
+  }
+
+  const code = normalize(selected.code)
+  const speciesCode = normalize(species.faoCode)
+  const existingRows = rows.filter(
+    (row) => normalize(row.commodityCode) === code
+  )
+  if (existingRows.some((row) => normalize(row.speciesCode) === speciesCode)) {
+    return [
+      {
+        id: 'species',
+        message: 'This commodity and species have already been added'
+      }
+    ]
+  }
+
+  rows.push({
+    commodityCode: selected.code,
+    description: existingRows[0]?.description ?? selected.name,
+    speciesCode: species.faoCode,
+    commonName: species.commonName,
+    ...(species.scientificName
+      ? { scientificName: species.scientificName }
+      : {}),
+    netWeightKg
+  })
+  return errors
+}
+
+export function flattenSavedCommodities(saved) {
+  return saved.flatMap((commodity) =>
+    commodity.species.map((species) => ({
+      commodityCode: commodity.commodityCode,
+      description: commodity.description ?? undefined,
+      ...species
+    }))
+  )
+}
+
+export function prepareCommoditySubmission(rows, { code, species, weight }) {
+  if (code.trim() || species || weight.trim()) {
+    return {
+      error: {
+        id: 'commodityCode',
+        message: 'Add or clear selected commodity details before continuing'
+      }
+    }
+  }
+
+  if (!rows.length) {
+    return {
+      error: {
+        id: 'commodityCode',
+        message: 'Add at least one commodity before continuing.'
+      }
+    }
+  }
+
+  const grouped = new Map()
+  for (const row of rows) {
+    const key = normalize(row.commodityCode)
+    let commodity = grouped.get(key)
+    if (!commodity) {
+      commodity = {
+        commodityCode: row.commodityCode,
+        description: row.description,
+        species: [],
+        totalNetWeightKg: 0
+      }
+      grouped.set(key, commodity)
+    }
+
+    commodity.totalNetWeightKg += row.netWeightKg
+    if (!Number.isFinite(commodity.totalNetWeightKg)) {
+      return {
+        error: {
+          id: 'weight',
+          message: 'The total weight for a commodity is too large'
+        }
+      }
+    }
+
+    commodity.species.push({
+      speciesCode: row.speciesCode,
+      commonName: row.commonName,
+      ...(row.scientificName ? { scientificName: row.scientificName } : {}),
+      netWeightKg: row.netWeightKg
+    })
+  }
+
+  return { commodities: [...grouped.values()] }
+}

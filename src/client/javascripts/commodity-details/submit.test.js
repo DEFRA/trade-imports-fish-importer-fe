@@ -1,0 +1,89 @@
+import { submitCommodityForm } from './submit.js'
+
+function createForm() {
+  const enabled = { disabled: false }
+  const disabled = { disabled: true }
+  const form = {
+    action: '/notification/commodity-details',
+    querySelectorAll: () => [enabled, disabled]
+  }
+  const data = new FormData()
+  data.set('crumb', 'csrf-token')
+  data.set('journeyId', 'draft-id')
+  data.set('commodities', '[{"commodityCode":"03025110"}]')
+  vi.stubGlobal('FormData', function () {
+    expect(enabled.disabled).toBe(false)
+    return data
+  })
+  const fetch = vi.fn()
+  vi.stubGlobal('fetch', fetch)
+  return { form, fetch, enabled, disabled }
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+test('posts the URL-encoded form and restores controls after saving', async () => {
+  const { form, fetch, enabled, disabled } = createForm()
+  const { promise, resolve } = Promise.withResolvers()
+  fetch.mockReturnValue(promise)
+
+  const submission = submitCommodityForm(form)
+  expect(fetch).toHaveBeenCalledWith(form.action, {
+    method: 'POST',
+    headers: { accept: 'application/json' },
+    body: expect.any(URLSearchParams)
+  })
+  expect(Object.fromEntries(fetch.mock.lastCall[1].body)).toEqual({
+    crumb: 'csrf-token',
+    journeyId: 'draft-id',
+    commodities: '[{"commodityCode":"03025110"}]'
+  })
+  expect(enabled.disabled).toBe(true)
+  expect(disabled.disabled).toBe(true)
+
+  resolve(Response.json({ success: true }))
+  await expect(submission).resolves.toEqual({})
+  expect(enabled.disabled).toBe(false)
+  expect(disabled.disabled).toBe(true)
+})
+
+test('returns a redirect without reading the response as JSON', async () => {
+  const { form, fetch } = createForm()
+  const response = { redirected: true, url: '/next', json: vi.fn() }
+  fetch.mockResolvedValue(response)
+
+  await expect(submitCommodityForm(form)).resolves.toEqual({
+    redirectUrl: '/next'
+  })
+  expect(response.json).not.toHaveBeenCalled()
+})
+
+test.each([
+  ['This draft could not be found', 'This draft could not be found'],
+  [
+    undefined,
+    'We could not confirm that your commodity details were saved. Try again later.'
+  ]
+])(
+  'returns a save error for a JSON failure with message %s',
+  async (message, expected) => {
+    const { form, fetch } = createForm()
+    fetch.mockResolvedValue(Response.json({ message }, { status: 409 }))
+
+    await expect(submitCommodityForm(form)).resolves.toEqual({
+      error: { id: 'save-commodity', message: expected }
+    })
+  }
+)
+
+test('restores the original disabled states when the request fails', async () => {
+  const { form, fetch, enabled, disabled } = createForm()
+  const error = new Error('Connection lost')
+  fetch.mockRejectedValue(error)
+
+  await expect(submitCommodityForm(form)).rejects.toBe(error)
+  expect(enabled.disabled).toBe(false)
+  expect(disabled.disabled).toBe(true)
+})
