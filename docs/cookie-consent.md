@@ -16,6 +16,8 @@ The [consent plugin](https://github.com/DEFRA/trade-imports-fish-importer-fe/blo
 
 The banner works as a form without JavaScript. With JavaScript, the [client module](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/client/javascripts/cookies.js) shows a confirmation and sends an asynchronous JSON request with the crumb; it attempts a native form submission on a network or non-2xx response. Acceptance attempts to load Tag Manager immediately if the key matches `GTM-` followed by uppercase letters or digits. Rejection attempts browser-side deletion of matching analytics cookies across hostname and parent-domain variants. Cookie deletion depends on browser cookie attributes and is not guaranteed for every existing cookie.
 
+The [client module tests](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/client/javascripts/cookies.test.js) cover rejection (confirmation, cookie removal and saving the choice), acceptance (loading Tag Manager without resubmitting a saved choice) and the native form fallback when the server rejects the asynchronous request.
+
 ## Analytics
 
 The [shared layout](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/common/templates/layouts/page.njk) includes the Google Tag Manager script and noscript partials only when the policy has `analytics: true`; those partials also require a nonempty `GOOGLE_TAG_MANAGER_KEY`. Actual tracking depends on the configured container and external service. The browser code also deletes matching cookies on a persisted `pageshow` before reloading, and attempts stale-cookie cleanup when no banner and no GTM script are present.

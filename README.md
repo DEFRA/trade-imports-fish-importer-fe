@@ -69,11 +69,10 @@ seconds and milliseconds when checking these bounds.
 
 Entered consignment values are redisplayed on validation errors. A successful
 consignment POST saves the arrival, country of export and any required CHED
-reference onto the existing draft notification through the notification API
-using PATCH, then redirects with 303 to `/notification/commodity-details`. That
-route is not yet registered and returns 404 until the commodity details page is
-integrated. It does not create a new draft notification. Revisiting consignment
-details pre-fills the saved arrival, country of export and CHED reference.
+reference to the existing draft and redirects to `/notification/commodity-details`.
+The commodity details page loads reference data and allows entry of commodity
+codes, species and weights. Returning to consignment details loads the saved details from the
+backend.
 
 The additional details section asks for the country of export and, for
 countries outside the EU-27, a CHED reference. See the
