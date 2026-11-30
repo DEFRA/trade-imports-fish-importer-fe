@@ -8,6 +8,7 @@ For setup basics see the [repository README](https://github.com/DEFRA/trade-impo
 | [Routes](routes.md)                                       | Route table, route module layout, static assets                                           |
 | [Notification journey](notification-journey.md)           | Guidance, transport, consignment and commodity details pages, draft session, API client   |
 | [Reference data](reference-data.md)                       | Commodity and species reference data loading, fallback, validation and caching            |
+| [Document summary service](document-summary.md)           | Seeded document summary data and pagination                                               |
 | [Configuration](configuration.md)                         | All config keys, environment variables, and defaults                                      |
 | [Sessions and caching](sessions-and-caching.md)           | Yar session, Catbox engines, Redis client                                                 |
 | [Cookie consent](cookie-consent.md)                       | Consent cookie, banner, `/cookies` routes, client-side behaviour                          |
