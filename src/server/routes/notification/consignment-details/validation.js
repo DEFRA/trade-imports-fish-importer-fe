@@ -10,6 +10,7 @@ import { ukDate } from './uk-date.js'
 const dateFields = ['arrival-day', 'arrival-month', 'arrival-year']
 const [dayField, monthField, yearField] = dateFields
 const timeFields = ['arrival-hour', 'arrival-minute']
+const chedReferenceField = 'ched-reference'
 const maxDayOfMonth = 31
 const monthAbbreviationLength = 3
 const maxHour = 23
@@ -215,17 +216,17 @@ function validateCountryAndChed(values) {
     }
   }
   if (!isRestOfWorld(country)) {
-    values['ched-reference'] = ''
+    values[chedReferenceField] = ''
     return {}
   }
 
-  const reference = normaliseChedReference(values['ched-reference'])
-  values['ched-reference'] = reference
+  const reference = normaliseChedReference(values[chedReferenceField])
+  values[chedReferenceField] = reference
   if (!reference) {
-    return { ched: error(messages.chedMissing, ['ched-reference']) }
+    return { ched: error(messages.chedMissing, [chedReferenceField]) }
   }
   if (!CHED_REFERENCE_PATTERN.test(reference)) {
-    return { ched: error(messages.chedFormat, ['ched-reference']) }
+    return { ched: error(messages.chedFormat, [chedReferenceField]) }
   }
   return {}
 }
@@ -237,7 +238,7 @@ export function validateConsignmentDetails(payload, now = new Date()) {
       ...dateFields,
       ...timeFields,
       'country-of-export',
-      'ched-reference'
+      chedReferenceField
     ].map((field) => [
       field,
       typeof payload?.[field] === 'string' ? payload[field] : ''
@@ -271,8 +272,8 @@ export function validateConsignmentDetails(payload, now = new Date()) {
     ? undefined
     : {
         countryOfExport: values['country-of-export'].trim(),
-        ...(values['ched-reference']
-          ? { ched: { reference: values['ched-reference'] } }
+        ...(values[chedReferenceField]
+          ? { ched: { reference: values[chedReferenceField] } }
           : {})
       }
 

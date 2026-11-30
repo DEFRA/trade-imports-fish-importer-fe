@@ -1,3 +1,5 @@
+const ariaDescribedBy = 'aria-describedby'
+
 function clearChedError(reference) {
   const error = document.getElementById('ched-reference-error')
   if (error) {
@@ -7,16 +9,16 @@ function clearChedError(reference) {
       .closest('.govuk-form-group')
       .classList.remove('govuk-form-group--error')
 
-    const describedBy = reference.getAttribute('aria-describedby')
+    const describedBy = reference.getAttribute(ariaDescribedBy)
     if (describedBy) {
       const remaining = describedBy
         .split(/\s+/)
         .filter((id) => id !== 'ched-reference-error')
         .join(' ')
       if (remaining) {
-        reference.setAttribute('aria-describedby', remaining)
+        reference.setAttribute(ariaDescribedBy, remaining)
       } else {
-        reference.removeAttribute('aria-describedby')
+        reference.removeAttribute(ariaDescribedBy)
       }
     }
   }
