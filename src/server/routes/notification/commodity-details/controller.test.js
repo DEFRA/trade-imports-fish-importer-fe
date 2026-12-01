@@ -17,6 +17,7 @@ vi.mock('#/server/services/notifications/client.js', () => ({
 vi.mock('#/server/services/reference-data/commodities.js')
 
 const url = '/notification/commodity-details'
+const reviewUrl = '/notification/review-extracted-information'
 const referenceData = [
   {
     code: '03021400',
@@ -397,6 +398,58 @@ describe('commodity details routes', () => {
         organisationId: auth.credentials.organisationId,
         notification: { commodities: [expected] }
       }
+    )
+  })
+
+  test('shows updated saved values on review after following Change and saving', async () => {
+    const jar = {}
+    const journeyId = await startJourney(jar)
+    const cookie = cookieHeader(jar)
+    let saved = { ...savedNotification(journeyId), commodities }
+    notificationsClient.find.mockImplementation(async () => saved)
+    notificationsClient.update.mockImplementationOnce(
+      async (_request, _id, { notification }) => {
+        saved = { ...saved, commodities: notification.commodities }
+        return saved
+      }
+    )
+
+    const review = await server.inject({
+      url: reviewUrl,
+      auth,
+      headers: { cookie }
+    })
+    const $review = load(review.payload)
+    const change = $review('.govuk-summary-card a').attr('href')
+    expect(change).toBe(url)
+
+    const response = await server.inject({
+      url: change,
+      auth,
+      headers: { cookie }
+    })
+    const updated = [
+      {
+        ...commodities[0],
+        species: [{ ...commodities[0].species[0], netWeightKg: 1234.125 }],
+        totalNetWeightKg: 1234.125
+      }
+    ]
+    const submitted = await submitCommodityDetails(
+      { response, cookie },
+      JSON.stringify(updated)
+    )
+    expect(submitted.statusCode).toBe(200)
+
+    const updatedReview = await server.inject({
+      url: submitted.result.redirectUrl,
+      auth,
+      headers: { cookie }
+    })
+    expect(updatedReview.statusCode).toBe(200)
+    const $updatedReview = load(updatedReview.payload)
+    expect($updatedReview('.govuk-summary-card tbody td').last().text()).toBe(
+      '1,234.125'
     )
   })
 
