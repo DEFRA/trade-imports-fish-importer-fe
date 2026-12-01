@@ -24,6 +24,8 @@ The guard controls access and stale-form rejection, not successful onward naviga
 
 `GET /notification/review-extracted-information` is registered with the guard option `requiresTransport: true`, so it redirects to guidance without a started notification and to transport details without a saved one. Its [controller](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/review-extracted-information/controller.js) reads the `page` query parameter, takes that page from the [document summary service](document-summary.md) (10 entries per page; an invalid value falls back to page 1) and maps each entry for the [template](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/review-extracted-information/index.njk).
 
+The controller also uses the guarded draft to show the Commodity details card above Document summary when commodities are saved. The card is the `commodity-review/index.njk` partial, included only when there are rows. Its table has Commodity code, Species (common name) and Weight (kg) columns, with one row per commodity and species pair in saved order. All commodity rows are shown, without a scrolling table. The `en-GB` formatter in `commodity-review/index.js` prints the species' net weight without rounding. **Change** opens Commodity details for the active draft; after a confirmed save, the importer returns to review and sees the updated values. Existing Back links are unchanged. Editing commodities still requires JavaScript, as on the existing Commodity details page.
+
 - A success notification banner titled "Documents ready to review" appears above the "Document summary" table.
 - The count line shows, for example, "Showing 1 to 10 of 23 documents" on page 1 of the current seed.
 - When there is more than one page, a GOV.UK pagination component below the table links to each page as `?page=N`, with Previous and Next links where applicable. The page title includes the current page and page count. The current seed has three pages.
@@ -214,7 +216,7 @@ The [draft service](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob
 
 | HTTP status | JSON response and meaning                                                                                                                         |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 200         | `{"success":true,"redirectUrl":"/notification/review-extracted-information"}`: the save was confirmed.                                            |
+| 200         | `{"success":true,"redirectUrl":"/notification/review-extracted-information"}`: the save was confirmed and the browser navigates to review.        |
 | 400         | `{"message":"Check the commodity details and try again."}`: validation failed and the handler did not attempt to save.                            |
 | 409         | A `message` describing the draft conflict.                                                                                                        |
 | 500         | `{"message":"We could not confirm that your commodity details were saved. Try again later."}`: the handler could not attempt or confirm the save. |

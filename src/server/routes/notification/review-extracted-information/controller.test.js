@@ -85,9 +85,10 @@ describe('Review extracted information route', () => {
   test('shows the seeded document summary in accessible file groups', async () => {
     const response = await visitWithDraft()
     const $ = load(response.payload)
-    const table = $('table')
+    const table = $('.app-document-summary table')
 
     expect(response.statusCode).toBe(200)
+    expect($('.govuk-summary-card')).toHaveLength(0)
     expect($('title').text()).toContain('Review extracted information')
     expect($('main h1').text()).toBe('Review extracted information')
     expect($('.govuk-caption-l').text()).toBe('Import notification')
@@ -190,6 +191,40 @@ describe('Review extracted information route', () => {
     expect($('.govuk-back-link').attr('href')).toBe(
       '/notification/commodity-details'
     )
+  })
+
+  test('embeds saved commodities before the document summary', async () => {
+    notificationsClient.find.mockImplementation(async (_request, id) => ({
+      id,
+      reference: 'GBN-FIS-26-AXN04',
+      status: 'DRAFT',
+      organisationId: auth.credentials.organisationId,
+      notification: { transport: { mode: 'ROAD_VEHICLE' } },
+      commodities: [
+        {
+          commodityCode: '03036611',
+          species: [{ commonName: 'Pollock', netWeightKg: 1234 }]
+        }
+      ]
+    }))
+
+    const response = await visitWithDraft()
+    const $ = load(response.payload)
+    expect(response.statusCode).toBe(200)
+    expect(
+      $('main h2')
+        .map((_, heading) => $(heading).text().trim())
+        .get()
+    ).toEqual([
+      'Documents ready to review',
+      'Commodity details',
+      'Document summary'
+    ])
+    expect(
+      $('.govuk-summary-card tbody td')
+        .map((_, cell) => $(cell).text())
+        .get()
+    ).toEqual(['03036611', 'Pollock', '1,234'])
   })
 
   test('redirects to guidance when no notification has been started', async () => {
