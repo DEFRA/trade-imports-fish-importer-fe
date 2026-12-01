@@ -43,14 +43,35 @@ function documentSummaryRows(groups) {
 }
 
 export const reviewExtractedInformationController = {
-  handler(_request, h) {
-    const summary = paginateDocumentSummary(getDocumentSummary(), 1)
+  handler(request, h) {
+    const requestedPage = Number(request.query.page)
+    const summary = paginateDocumentSummary(getDocumentSummary(), requestedPage)
+    const pagination = {
+      items: Array.from({ length: summary.totalPages }, (_, index) => {
+        const page = index + 1
+
+        return {
+          number: page,
+          href: `${request.path}?page=${page}`,
+          current: page === summary.page
+        }
+      }),
+      previous:
+        summary.page > 1
+          ? { href: `${request.path}?page=${summary.page - 1}` }
+          : undefined,
+      next:
+        summary.page < summary.totalPages
+          ? { href: `${request.path}?page=${summary.page + 1}` }
+          : undefined
+    }
 
     return h.view('notification/review-extracted-information/index', {
       pageTitle: 'Review extracted information',
       firstEntry: summary.firstEntry,
       lastEntry: summary.lastEntry,
       totalEntries: summary.totalEntries,
+      pagination,
       groups: documentSummaryRows(summary.groups)
     })
   }
