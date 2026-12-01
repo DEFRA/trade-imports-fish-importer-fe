@@ -24,6 +24,10 @@
         titleText: "Documents ready to review",
         html: "<p class=\"govuk-body\">We have analysed your uploaded documents. Check the summary and review any documents that need attention before you continue.</p>"
       }) }}
+
+      {% if commodityRows.length %}
+        {% include "notification/review-extracted-information/commodity-review/index.njk" %}
+      {% endif %}
     </div>
   </div>
 
