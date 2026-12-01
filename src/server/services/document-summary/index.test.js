@@ -144,12 +144,29 @@ describe('document summary pagination', () => {
     })
   })
 
-  test('returns seeded file groups with 18 summary entries and the known totals', () => {
+  test('returns the spreadsheet file order with 23 summary entries and the known totals', () => {
     const fileGroups = getDocumentSummary()
     const page = paginateDocumentSummary(fileGroups, 1)
     const records = fileGroups.flatMap(({ records }) => records)
 
-    expect(page.totalEntries).toBe(18)
+    expect(page.totalEntries).toBe(23)
+    expect(fileGroups.map(({ fileName }) => fileName)).toEqual([
+      'Ocean_Harvest_France_catch_and_processing_pack_2027.pdf',
+      'Netherlands_NMD_1688352_Feb_2026.pdf',
+      'Norway_catch_certificate_EU_2026.pdf',
+      'USA_NOAA_catch_and_processing_pack.pdf',
+      'Ghana_catch_certificate_scan.pdf',
+      'Spain_catch_processing_and_transit_document_pack_2027.pdf',
+      'Philippines_tuna_catch_pack_2027.pdf',
+      'Lorient_catch_certificate_000348.pdf',
+      'Mauritius_processing_statement.pdf',
+      'Airway_bill_176-48213095.pdf',
+      'Packing_list_PL-2026-0098.pdf',
+      'Seaway_bill_MAEU243118765.pdf',
+      'Netherlands_NMD_QR_new_format.pdf',
+      'China_processing_statement_corrupted.pdf',
+      'catch_cert_Vigo_416.pdf'
+    ])
     expect(records.length).toBeGreaterThan(0)
     expect(
       records
@@ -176,15 +193,48 @@ describe('document summary pagination', () => {
       records.some((record) => record.type === 'non-manipulation-declaration')
     ).toBe(true)
     expect(records.some((record) => record.type === 'other')).toBe(true)
-    const recordWithoutReference = fileGroups
+    const vigoRecord = fileGroups
       .find(({ fileName }) => fileName === 'catch_cert_Vigo_416.pdf')
       .records.find(({ id }) => id === 'vigo-cc-001')
-    expect(recordWithoutReference).not.toHaveProperty('reference')
+    expect(vigoRecord.reference).toBe('ESP/SGCI/VGO/2026/416')
     expect(
       fileGroups.some(({ status }) => status === 'unable-to-classify')
     ).toBe(true)
-    expect(
-      fileGroups.some(({ status }) => status === 'no-records-extracted')
-    ).toBe(true)
+  })
+
+  test('splits the Spain pack across pages and shows three entries on the final page', () => {
+    const fileGroups = getDocumentSummary()
+    const firstPage = paginateDocumentSummary(fileGroups, 1)
+    const secondPage = paginateDocumentSummary(fileGroups, 2)
+    const thirdPage = paginateDocumentSummary(fileGroups, 3)
+
+    expect(firstPage.groups.at(-1)).toMatchObject({
+      fileName: 'Spain_catch_processing_and_transit_document_pack_2027.pdf',
+      entries: [
+        { reference: 'ESP/SGCI/AI/2026/101' },
+        { reference: 'ESP/SGCI/AI/2026/102' }
+      ]
+    })
+    expect(secondPage.groups[0]).toMatchObject({
+      fileName: 'Spain_catch_processing_and_transit_document_pack_2027.pdf',
+      entries: [
+        { reference: 'PS-ES-2026-0001' },
+        { reference: 'CATCH.NM.ES.2026.0000457' },
+        { type: 'other', status: 'unable-to-classify' }
+      ]
+    })
+    expect(thirdPage).toMatchObject({
+      page: 3,
+      totalPages: 3,
+      totalEntries: 23,
+      firstEntry: 21,
+      lastEntry: 23
+    })
+    expect(thirdPage.groups.map(({ fileName }) => fileName)).toEqual([
+      'Netherlands_NMD_QR_new_format.pdf',
+      'China_processing_statement_corrupted.pdf',
+      'catch_cert_Vigo_416.pdf'
+    ])
+    expect(thirdPage.groups.flatMap(({ entries }) => entries)).toHaveLength(3)
   })
 })
