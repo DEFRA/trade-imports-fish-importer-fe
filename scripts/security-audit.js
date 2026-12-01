@@ -29,6 +29,31 @@ const isAdvisory = (entry) =>
   typeof entry.severity === 'string' &&
   typeof entry.url === 'string'
 
+const SUMMARY_KEYS = ['info', 'low', 'moderate', 'high', 'critical', 'total']
+
+const isValidSummary = (summary) =>
+  isPlainObject(summary) &&
+  SUMMARY_KEYS.every(
+    (key) => Number.isInteger(summary[key]) && summary[key] >= 0
+  )
+
+// npm's summary counts and its per-package entries must agree, so a report that
+// declares findings without describing them cannot pass.
+const findSummaryMismatches = (vulnerabilities, summary) => {
+  const found = Object.fromEntries(SUMMARY_KEYS.map((key) => [key, 0]))
+  for (const { severity } of Object.values(vulnerabilities)) {
+    if (Object.hasOwn(found, severity) && severity !== 'total') {
+      found[severity] += 1
+    }
+  }
+  found.total = Object.keys(vulnerabilities).length
+
+  return SUMMARY_KEYS.filter((key) => summary[key] !== found[key]).map(
+    (key) =>
+      `Audit summary does not match the vulnerabilities: ${key} is ${summary[key]} but ${found[key]} found`
+  )
+}
+
 const hasCriticalAdvisoryInChain = (vulnerabilities, name, visited) => {
   if (visited.has(name) || !isPlainObject(vulnerabilities[name])) {
     return false
@@ -58,8 +83,15 @@ export const findBlockingCriticalAdvisories = (audit) => {
     ]
   }
 
+  const summary = audit.metadata?.vulnerabilities
+  if (!isValidSummary(summary)) {
+    return [
+      'Unexpected npm audit report: expected metadata.vulnerabilities with a count for each severity and total'
+    ]
+  }
+
   const { vulnerabilities } = audit
-  const blocking = new Set()
+  const blocking = new Set(findSummaryMismatches(vulnerabilities, summary))
 
   for (const [name, vulnerability] of Object.entries(vulnerabilities)) {
     if (

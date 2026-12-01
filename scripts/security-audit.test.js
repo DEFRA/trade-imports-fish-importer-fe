@@ -2,10 +2,24 @@ import { findBlockingCriticalAdvisories } from './security-audit.js'
 
 const ALLOWED_URL = 'https://github.com/advisories/GHSA-ghv9-86vm-4v8m'
 
-const auditReport = (vulnerabilities) => ({
+const SEVERITIES = ['info', 'low', 'moderate', 'high', 'critical']
+
+const summaryFor = (vulnerabilities) => {
+  const summary = Object.fromEntries(SEVERITIES.map((level) => [level, 0]))
+  for (const { severity } of Object.values(vulnerabilities)) {
+    summary[severity] += 1
+  }
+  summary.total = Object.keys(vulnerabilities).length
+  return summary
+}
+
+const auditReport = (
+  vulnerabilities,
+  summary = summaryFor(vulnerabilities)
+) => ({
   auditReportVersion: 2,
   vulnerabilities,
-  metadata: { vulnerabilities: {} }
+  metadata: { vulnerabilities: summary }
 })
 
 describe('Security audit', () => {
@@ -164,6 +178,75 @@ describe('Security audit', () => {
 
     expect(findBlockingCriticalAdvisories(audit)).toEqual([
       'parent-tool: critical finding has no critical advisory in its dependency chain'
+    ])
+  })
+
+  test('passes a complete report with no findings', () => {
+    expect(findBlockingCriticalAdvisories(auditReport({}))).toEqual([])
+  })
+
+  test('blocks a summary that declares a critical finding with no entries', () => {
+    const audit = auditReport({}, { ...summaryFor({}), critical: 1, total: 1 })
+
+    expect(findBlockingCriticalAdvisories(audit)).toEqual([
+      'Audit summary does not match the vulnerabilities: critical is 1 but 0 found',
+      'Audit summary does not match the vulnerabilities: total is 1 but 0 found'
+    ])
+  })
+
+  test.each([
+    ['missing metadata', { auditReportVersion: 2, vulnerabilities: {} }],
+    [
+      'missing summary counts',
+      { auditReportVersion: 2, vulnerabilities: {}, metadata: {} }
+    ],
+    [
+      'a missing severity count',
+      {
+        auditReportVersion: 2,
+        vulnerabilities: {},
+        metadata: {
+          vulnerabilities: { info: 0, low: 0, moderate: 0, high: 0, total: 0 }
+        }
+      }
+    ],
+    [
+      'a count that is not a non-negative integer',
+      auditReport({}, { ...summaryFor({}), critical: -1 })
+    ],
+    [
+      'a count given as a string',
+      auditReport({}, { ...summaryFor({}), total: '0' })
+    ]
+  ])('blocks a report with %s', (_label, audit) => {
+    expect(findBlockingCriticalAdvisories(audit)).toEqual([
+      'Unexpected npm audit report: expected metadata.vulnerabilities with a count for each severity and total'
+    ])
+  })
+
+  test('blocks an allowed finding when the summary disagrees with the entries', () => {
+    const vulnerabilities = {
+      'cross-spawn': {
+        severity: 'critical',
+        via: [
+          {
+            name: 'cross-spawn',
+            severity: 'critical',
+            title: 'Allowed cross-spawn advisory',
+            url: ALLOWED_URL
+          }
+        ]
+      }
+    }
+    const audit = auditReport(vulnerabilities, {
+      ...summaryFor(vulnerabilities),
+      critical: 2,
+      total: 2
+    })
+
+    expect(findBlockingCriticalAdvisories(audit)).toEqual([
+      'Audit summary does not match the vulnerabilities: critical is 2 but 1 found',
+      'Audit summary does not match the vulnerabilities: total is 2 but 1 found'
     ])
   })
 })
