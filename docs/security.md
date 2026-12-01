@@ -2,6 +2,28 @@
 
 The server configures Hapi route security with HSTS for one year, including subdomains but without preload, XSS protection, content-type sniffing protection and frame protection.
 
+## Dependency audit
+
+`npm run security-audit` runs `npm audit --json` through
+[`scripts/security-audit.js`](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/scripts/security-audit.js). The pull request
+workflow and pre-commit validation use the same command. It fails for critical
+advisories unless their exact URL is allowlisted. It also fails if the audit
+cannot be completed or the report is incomplete or unexpected, for example a
+missing report, a reference to a package that is not in the report, or a
+critical finding that does not lead to a critical advisory. High and moderate
+findings do not block this critical-level check.
+
+The only temporary exception is
+[GHSA-ghv9-86vm-4v8m](https://github.com/advisories/GHSA-ghv9-86vm-4v8m)
+for cross-spawn. Remove the entry when cross-spawn is updated normally after the
+seven-day `min-release-age` window, expected around 5 December 2026. The exception
+does not expire automatically. The lockfile and `.npmrc` rule are unchanged.
+
+The final production Docker stage installs dependencies with
+`npm ci --omit=dev`, so development dependencies are not installed in the
+runtime image. The exception allows the audit to pass; it does not fix the
+vulnerable versions.
+
 ## Content security policy
 
 The application registers Blankie with generated nonces for inline scripts. The policy defaults resources to the same origin; allows connections to Google Analytics and Tag Manager origins; restricts images, media, fonts, forms and manifests; sets `object-src` to `none`; and sets `frame-ancestors` to `none`. The exact directives are maintained in the [CSP plugin](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/plugins/content-security-policy.js).
