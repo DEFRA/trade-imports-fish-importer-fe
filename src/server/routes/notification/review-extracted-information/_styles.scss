@@ -1,0 +1,19 @@
+@use "govuk-frontend";
+
+.app-document-summary {
+  overflow-x: auto;
+  // Contain hidden labels so they do not create extra horizontal overflow.
+  position: relative;
+
+  &:focus {
+    @include govuk-frontend.govuk-focused-box;
+  }
+
+  .govuk-visually-hidden {
+    left: 0;
+  }
+}
+
+.app-document-summary__file-name {
+  overflow-wrap: anywhere;
+}

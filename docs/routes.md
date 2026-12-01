@@ -2,20 +2,21 @@
 
 The [router plugin](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/plugins/router.js) registers the following routes. Trailing slashes are stripped by the server.
 
-| Method | Path                                | Behavior                                                                                                                                                    |
-| ------ | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET    | `/`                                 | Renders the fish importer home page.                                                                                                                        |
-| GET    | `/about`                            | Renders the about page with breadcrumbs.                                                                                                                    |
-| GET    | `/notification/guidance`            | Renders the "Submit your seafood import notification" guidance page. See [Notification journey](notification-journey.md).                                   |
-| GET    | `/health`                           | Returns HTTP 200 and `{"message":"success"}`. This checks that the service handles the request; it does not explicitly check external dependencies.         |
-| GET    | `/cookies`                          | Renders cookie preferences.                                                                                                                                 |
-| POST   | `/cookies`                          | Saves cookie preferences. See [Cookie consent](cookie-consent.md) for payload and response details.                                                         |
-| GET    | `/notification/transport-details`   | Renders the transport method radios, preselected from the saved draft. See [Notification journey](notification-journey.md).                                 |
-| POST   | `/notification/transport-details`   | Validates and saves the transport method, then redirects (303) to `/notification/consignment-details`. See [Notification journey](notification-journey.md). |
-| GET    | `/notification/consignment-details` | Renders saved arrival, country of export and CHED details, with a Back link to transport details.                                                           |
-| POST   | `/notification/consignment-details` | Validates and PATCHes arrival and export details to the saved draft, then redirects (303) to `/notification/commodity-details`.                             |
-| GET    | `/notification/commodity-details`   | Renders the [commodity details form](notification-journey.md#loading-the-form) once consignment details are saved.                                          |
-| POST   | `/notification/commodity-details`   | Saves [commodity selections](notification-journey.md#validating-and-saving-selections) and redirects (303) to `/notification/upload-documents`.             |
+| Method | Path                                         | Behavior                                                                                                                                                    |
+| ------ | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/`                                          | Renders the fish importer home page.                                                                                                                        |
+| GET    | `/about`                                     | Renders the about page with breadcrumbs.                                                                                                                    |
+| GET    | `/notification/guidance`                     | Renders the "Submit your seafood import notification" guidance page. See [Notification journey](notification-journey.md).                                   |
+| GET    | `/health`                                    | Returns HTTP 200 and `{"message":"success"}`. This checks that the service handles the request; it does not explicitly check external dependencies.         |
+| GET    | `/cookies`                                   | Renders cookie preferences.                                                                                                                                 |
+| POST   | `/cookies`                                   | Saves cookie preferences. See [Cookie consent](cookie-consent.md) for payload and response details.                                                         |
+| GET    | `/notification/transport-details`            | Renders the transport method radios, preselected from the saved draft. See [Notification journey](notification-journey.md).                                 |
+| POST   | `/notification/transport-details`            | Validates and saves the transport method, then redirects (303) to `/notification/consignment-details`. See [Notification journey](notification-journey.md). |
+| GET    | `/notification/consignment-details`          | Renders saved arrival, country of export and CHED details, with a Back link to transport details.                                                           |
+| POST   | `/notification/consignment-details`          | Validates and PATCHes arrival and export details to the saved draft, then redirects (303) to `/notification/commodity-details`.                             |
+| GET    | `/notification/commodity-details`            | Renders the [commodity details form](notification-journey.md#loading-the-form) once consignment details are saved.                                          |
+| POST   | `/notification/commodity-details`            | Saves [commodity selections](notification-journey.md#validating-and-saving-selections) and redirects (303) to `/notification/upload-documents`.             |
+| GET    | `/notification/review-extracted-information` | Requires a saved draft and renders the seeded [document summary](notification-journey.md#review-extracted-information-page).                                |
 
 Application routes require the `session` authentication strategy by default. `/health`, `/cookies` (GET and POST) and the static asset routes set `auth: false`, so they are public. Unauthenticated GET requests are redirected to `/auth/sign-in` when test user sign-in is enabled; other requests receive HTTP 401. See [Security](security.md).
 
