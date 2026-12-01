@@ -26,6 +26,55 @@ export default [
     ]
   },
   {
+    fileName: 'Netherlands_NMD_1688352_Feb_2026.pdf',
+    records: [
+      {
+        id: 'netherlands-nmd-001',
+        reference: 'CATCH.NM.NL.2026.1688352',
+        type: 'non-manipulation-declaration',
+        fieldsExtracted: 10,
+        totalFields: 10
+      }
+    ]
+  },
+  {
+    fileName: 'Norway_catch_certificate_EU_2026.pdf',
+    records: [
+      {
+        id: 'norway-cc-001',
+        reference: 'NO-2026-CC-004417',
+        type: 'catch-certificate',
+        fieldsExtracted: 42,
+        totalFields: 42
+      }
+    ]
+  },
+  {
+    fileName: 'USA_NOAA_catch_and_processing_pack.pdf',
+    records: [
+      {
+        id: 'usa-cc-001',
+        reference: 'US-NOAA-2026-CC-00871',
+        type: 'catch-certificate',
+        fieldsExtracted: 36,
+        totalFields: 42
+      },
+      {
+        id: 'usa-ps-001',
+        reference: 'US-NOAA-2026-PS-00214',
+        type: 'processing-statement',
+        fieldsExtracted: 6,
+        totalFields: 8
+      }
+    ]
+  },
+  {
+    fileName: 'Ghana_catch_certificate_scan.pdf',
+    type: 'other',
+    status: 'unable-to-classify',
+    records: []
+  },
+  {
     fileName: 'Spain_catch_processing_and_transit_document_pack_2027.pdf',
     records: [
       {
@@ -48,29 +97,39 @@ export default [
         type: 'processing-statement',
         fieldsExtracted: 8,
         totalFields: 8
+      },
+      {
+        id: 'spain-nmd-001',
+        reference: 'CATCH.NM.ES.2026.0000457',
+        type: 'non-manipulation-declaration',
+        fieldsExtracted: 9,
+        totalFields: 10
+      },
+      {
+        id: 'spain-other-001',
+        type: 'other',
+        status: 'unable-to-classify',
+        fieldsExtracted: null,
+        totalFields: null
       }
     ]
   },
   {
-    fileName: 'tuna_catch_certificate_2087.pdf',
+    fileName: 'Philippines_tuna_catch_pack_2027.pdf',
     records: [
       {
-        id: 'tuna-cc-001',
-        reference: '608-BFAR12-TPJ-2026-2087-CCC',
-        type: 'catch-certificate',
-        fieldsExtracted: 36,
-        totalFields: 42
-      }
-    ]
-  },
-  {
-    fileName: 'catch_cert_Vigo_416.pdf',
-    records: [
-      {
-        id: 'vigo-cc-001',
+        id: 'philippines-cc-001',
+        reference: '608-BFAR12-TPJ-2026-1104-CCC',
         type: 'catch-certificate',
         fieldsExtracted: 42,
         totalFields: 42
+      },
+      {
+        id: 'philippines-ps-001',
+        reference: 'PH-PS-2026-0392',
+        type: 'processing-statement',
+        fieldsExtracted: 8,
+        totalFields: 8
       }
     ]
   },
@@ -87,89 +146,63 @@ export default [
     ]
   },
   {
-    fileName: 'Philippines_tuna_catch_pack_2027.pdf',
+    fileName: 'Mauritius_processing_statement.pdf',
     records: [
       {
-        id: 'philippines-cc-001',
-        reference: '608-BFAR12-TPJ-2026-1104-CCC',
-        type: 'catch-certificate',
-        fieldsExtracted: 42,
-        totalFields: 42
-      }
-    ]
-  },
-  {
-    fileName: 'Morocco_non_manipulation_declarations.pdf',
-    records: [
-      {
-        id: 'morocco-nmd-001',
-        reference: 'NMD-MA-2026-0001',
-        type: 'non-manipulation-declaration',
-        fieldsExtracted: 10,
-        totalFields: 10
-      },
-      {
-        id: 'morocco-nmd-002',
-        reference: 'NMD-MA-2026-0002',
-        type: 'non-manipulation-declaration',
-        fieldsExtracted: 9,
-        totalFields: 10
-      }
-    ]
-  },
-  {
-    fileName: 'unclassified_document_2027.pdf',
-    records: [
-      {
-        id: 'other-001',
-        reference: 'OTHER-2026-001',
-        type: 'other',
-        fieldsExtracted: null,
-        totalFields: null
-      }
-    ]
-  },
-  {
-    fileName: 'catch_certificate_additional_records.pdf',
-    records: [
-      {
-        id: 'additional-cc-001',
-        reference: 'FRA 2026 ADD 000001',
-        type: 'catch-certificate',
-        fieldsExtracted: 40,
-        totalFields: 42
-      },
-      {
-        id: 'additional-cc-002',
-        reference: 'FRA 2026 ADD 000002',
-        type: 'catch-certificate',
-        fieldsExtracted: 39,
-        totalFields: 42
-      }
-    ]
-  },
-  {
-    fileName: 'processing_statement_additional.pdf',
-    records: [
-      {
-        id: 'additional-ps-001',
-        reference: 'PS-FR-2026-0002',
+        id: 'mauritius-ps-001',
+        reference: 'MU-PS-2026-0115',
         type: 'processing-statement',
-        fieldsExtracted: 7,
+        fieldsExtracted: 4,
         totalFields: 8
       }
     ]
   },
   {
-    fileName: 'non_manipulation_declaration_no_records.pdf',
-    type: 'non-manipulation-declaration',
-    status: 'no-records-extracted',
-    records: []
-  },
-  {
-    fileName: 'unprocessed_catch_certificate.pdf',
+    fileName: 'Airway_bill_176-48213095.pdf',
     type: 'other',
     status: 'unable-to-classify',
     records: []
+  },
+  {
+    fileName: 'Packing_list_PL-2026-0098.pdf',
+    type: 'other',
+    status: 'unable-to-classify',
+    records: []
+  },
+  {
+    fileName: 'Seaway_bill_MAEU243118765.pdf',
+    type: 'other',
+    status: 'unable-to-classify',
+    records: []
+  },
+  {
+    fileName: 'Netherlands_NMD_QR_new_format.pdf',
+    records: [
+      {
+        id: 'netherlands-nmd-002',
+        reference: 'CATCH.NM.NL.2026.2203911',
+        type: 'non-manipulation-declaration',
+        fieldsExtracted: 10,
+        totalFields: 10
+      }
+    ]
+  },
+  {
+    fileName: 'China_processing_statement_corrupted.pdf',
+    type: 'other',
+    status: 'unable-to-classify',
+    records: []
+  },
+  {
+    fileName: 'catch_cert_Vigo_416.pdf',
+    records: [
+      {
+        id: 'vigo-cc-001',
+        reference: 'ESP/SGCI/VGO/2026/416',
+        type: 'catch-certificate',
+        fieldsExtracted: 42,
+        totalFields: 42
+      }
+    ]
   }
 ]

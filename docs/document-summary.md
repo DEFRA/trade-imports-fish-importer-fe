@@ -10,16 +10,16 @@ See the [glossary](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/
 
 The list is an array of file groups, one per uploaded file:
 
-| Field      | Meaning                                                                                                    |
-| ---------- | ---------------------------------------------------------------------------------------------------------- |
-| `fileName` | Name of the uploaded file                                                                                  |
-| `records`  | Extracted records for the file; empty when none were extracted                                             |
-| `type`     | File-level type, present only on groups with no records (`non-manipulation-declaration` or `other`)        |
-| `status`   | File-level status, present only on groups with no records (`no-records-extracted` or `unable-to-classify`) |
+| Field      | Meaning                                                                          |
+| ---------- | -------------------------------------------------------------------------------- |
+| `fileName` | Name of the uploaded file                                                        |
+| `records`  | Extracted records for the file; empty when none were extracted                   |
+| `type`     | File-level type for a group with no records (`other` in the seed)                |
+| `status`   | File-level status for a group with no records (`unable-to-classify` in the seed) |
 
-Each record has `id`, `type`, `fieldsExtracted` and `totalFields`, and usually a `reference` (one seeded record has none). Record types in the seed are `catch-certificate` (42 fields), `processing-statement` (8 fields), `non-manipulation-declaration` (10 fields) and `other`, whose field counts are `null`.
+Each record has `id`, `type`, `fieldsExtracted` and `totalFields`, and usually a `reference`. Record types in the seed are `catch-certificate` (42 fields), `processing-statement` (8 fields), `non-manipulation-declaration` (10 fields) and `other`, whose field counts are `null`. The Spain pack includes an unclassifiable entry with type `other`, status `unable-to-classify` and no reference alongside its four classified records.
 
-The seed currently contains 11 files and 18 entries: 16 records plus 2 file-only entries.
+The seed follows Daragh's FISB-58 dummy-data spreadsheet: 15 files and 23 entries, including six unclassifiable entries. Five are file-only entries and one belongs to the Spain pack. The sheet's displayed total of 24 is treated as a typo.
 
 ## Pagination
 
@@ -29,6 +29,8 @@ The seed currently contains 11 files and 18 entries: 16 records plus 2 file-only
 - Entries are counted individually, so records from the same file can fall on different pages.
 - An invalid page number (not an integer, below 1 or beyond the last page) falls back to page 1.
 - Entries on the page are regrouped by consecutive `fileName`.
+
+The seed spans three pages of 10, 10 and 3 entries. The Spain pack starts with two entries on page 1 and continues with three on page 2; its file name appears on both pages.
 
 The result has these properties:
 

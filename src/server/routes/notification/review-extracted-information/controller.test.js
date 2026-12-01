@@ -95,6 +95,11 @@ describe('Review extracted information route', () => {
         .map((_, heading) => $(heading).text().trim())
         .get()
     ).toContain('Document summary')
+    expect(
+      $('main p.govuk-body')
+        .map((_, paragraph) => $(paragraph).text().trim())
+        .get()
+    ).toContain('Showing 1 to 10 of 23 documents')
     const summaryRegion = table.closest('[role="region"]')
     expect(summaryRegion).toHaveLength(1)
     expect(summaryRegion.attr('tabindex')).toBe('0')
@@ -115,7 +120,7 @@ describe('Review extracted information route', () => {
     ])
     expect(table.find('tbody')).toHaveLength(6)
     expect(table.find('tbody tr')).toHaveLength(10)
-    expect(table.find('a').length).toBe(10)
+    expect(table.find('a').length).toBe(9)
     expect(
       table
         .find('tbody th[scope="rowgroup"]')
@@ -123,11 +128,11 @@ describe('Review extracted information route', () => {
         .get()
     ).toEqual([
       'Ocean_Harvest_France_catch_and_processing_pack_2027.pdf',
-      'Spain_catch_processing_and_transit_document_pack_2027.pdf',
-      'tuna_catch_certificate_2087.pdf',
-      'catch_cert_Vigo_416.pdf',
-      'Lorient_catch_certificate_000348.pdf',
-      'Philippines_tuna_catch_pack_2027.pdf'
+      'Netherlands_NMD_1688352_Feb_2026.pdf',
+      'Norway_catch_certificate_EU_2026.pdf',
+      'USA_NOAA_catch_and_processing_pack.pdf',
+      'Ghana_catch_certificate_scan.pdf',
+      'Spain_catch_processing_and_transit_document_pack_2027.pdf'
     ])
     expect(
       table.find('tbody').first().find('th[scope="rowgroup"]').text()
@@ -156,16 +161,11 @@ describe('Review extracted information route', () => {
     expect(
       table
         .find('tbody')
-        .eq(3)
+        .eq(4)
         .find('td')
         .map((_, cell) => $(cell).text().trim())
         .get()
-    ).toEqual([
-      'None',
-      'Catch Certificate',
-      '42/42',
-      'Review Catch Certificate from catch_cert_Vigo_416.pdf'
-    ])
+    ).toEqual(['No reference could be extracted', 'Other', 'N/A', 'None'])
     expect($('.govuk-back-link').attr('href')).toBe(
       '/notification/commodity-details'
     )

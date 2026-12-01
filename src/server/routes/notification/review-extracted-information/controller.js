@@ -16,11 +16,11 @@ function documentTypeLabel(type) {
 
 function entryStatusLabel(entry) {
   const labels = {
-    'unable-to-classify': 'Unable to classify',
+    'unable-to-classify': 'N/A',
     'no-records-extracted': 'No records extracted'
   }
 
-  return labels[entry.status] ?? 'Unable to classify'
+  return labels[entry.status] ?? 'N/A'
 }
 
 function documentSummaryRows(groups) {
@@ -28,7 +28,7 @@ function documentSummaryRows(groups) {
     fileName,
     entries: entries.map((entry) => ({
       ...entry,
-      reference: entry.reference ?? 'None',
+      reference: entry.reference ?? 'No reference could be extracted',
       typeLabel: documentTypeLabel(entry.type),
       fieldsExtracted:
         entry.fieldsExtracted != null && entry.totalFields != null
@@ -48,6 +48,9 @@ export const reviewExtractedInformationController = {
 
     return h.view('notification/review-extracted-information/index', {
       pageTitle: 'Review extracted information',
+      firstEntry: summary.firstEntry,
+      lastEntry: summary.lastEntry,
+      totalEntries: summary.totalEntries,
       groups: documentSummaryRows(summary.groups)
     })
   }
