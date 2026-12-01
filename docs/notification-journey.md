@@ -22,10 +22,11 @@ The guard controls access and stale-form rejection, not successful onward naviga
 
 ## Review extracted information page
 
-`GET /notification/review-extracted-information` is registered with the guard option `requiresTransport: true`, so it redirects to guidance without a started notification and to transport details without a saved one. Its [controller](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/review-extracted-information/controller.js) takes page 1 of the [document summary service](document-summary.md) and maps each entry for the [template](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/review-extracted-information/index.njk). There is no pagination control, so only the first 10 entries are shown.
+`GET /notification/review-extracted-information` is registered with the guard option `requiresTransport: true`, so it redirects to guidance without a started notification and to transport details without a saved one. Its [controller](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/review-extracted-information/controller.js) reads the `page` query parameter, takes that page from the [document summary service](document-summary.md) (10 entries per page; an invalid value falls back to page 1) and maps each entry for the [template](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/review-extracted-information/index.njk).
 
 - A success notification banner titled "Documents ready to review" appears above the "Document summary" table.
-- The count line shows "Showing 1 to 10 of 23 documents" for the current seed.
+- The count line shows, for example, "Showing 1 to 10 of 23 documents" on page 1 of the current seed.
+- A GOV.UK pagination component below the table links to each page as `?page=N`, with Previous and Next links where applicable. The current seed has three pages.
 - Type labels are Catch Certificate, Processing Statement, Non-Manipulation Declaration and Other. A missing reference shows "No reference could be extracted".
 - "Fields extracted" shows `extracted/total`, such as `15/42`. Unclassifiable entries show "N/A". The existing `no-records-extracted` status still shows "No records extracted"; other absent-count cases default to "N/A".
 - Entries of type `other` or with a status show "None" instead of an action. Other entries link to `/notification/review-extracted-information/documents/{id}`. No route for that path is registered by the router plugin. The link text is "Review" with a visually hidden label of the reference, or the type and file name when there is no reference.

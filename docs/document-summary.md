@@ -1,6 +1,6 @@
 # Document summary service
 
-The [`document-summary`](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/services/document-summary/index.js) service provides seeded data and pagination for a summary of records extracted from uploaded documents. The [review extracted information page](notification-journey.md#review-extracted-information-page) renders its first page of entries.
+The [`document-summary`](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/services/document-summary/index.js) service provides seeded data and pagination for a summary of records extracted from uploaded documents. The [review extracted information page](notification-journey.md#review-extracted-information-page) renders the requested page of entries.
 
 See the [glossary](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/GLOSSARY.md) for the definition of a document summary entry.
 
