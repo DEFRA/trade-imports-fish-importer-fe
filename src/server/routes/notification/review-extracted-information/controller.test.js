@@ -43,7 +43,7 @@ describe('Review extracted information route', () => {
     }))
   })
 
-  async function visitWithDraft(jar = {}) {
+  async function visitWithDraft(jar = {}, path = url) {
     const guidance = await server.inject({
       method: 'GET',
       url: '/notification/guidance',
@@ -68,7 +68,7 @@ describe('Review extracted information route', () => {
 
     return server.inject({
       method: 'GET',
-      url,
+      url: path,
       auth,
       headers: { cookie: cookieHeader(jar) }
     })
@@ -177,5 +177,51 @@ describe('Review extracted information route', () => {
     expect(response.statusCode).toBe(303)
     expect(response.headers.location).toBe('/notification/guidance')
     expect(notificationsClient.find).not.toHaveBeenCalled()
+  })
+
+  test('shows the requested page with pagination links', async () => {
+    const response = await visitWithDraft({}, `${url}?page=2`)
+    const $ = load(response.payload)
+    const pagination = $('nav[aria-label="Pagination"]')
+
+    expect(response.statusCode).toBe(200)
+    expect($('main p.govuk-body').text()).toContain(
+      'Showing 11 to 20 of 23 documents'
+    )
+    expect($('table tbody tr')).toHaveLength(10)
+    expect(pagination.find('[aria-current="page"]').text().trim()).toBe('2')
+    expect(pagination.find('a[rel="prev"]').attr('href')).toBe(`${url}?page=1`)
+    expect(pagination.find('a[rel="next"]').attr('href')).toBe(`${url}?page=3`)
+  })
+
+  test.each(['0', 'invalid', '99'])(
+    'falls back to page 1 when page=%s is invalid',
+    async (page) => {
+      const response = await visitWithDraft({}, `${url}?page=${page}`)
+      const $ = load(response.payload)
+
+      expect(response.statusCode).toBe(200)
+      expect($('main p.govuk-body').text()).toContain(
+        'Showing 1 to 10 of 23 documents'
+      )
+      expect(
+        $('nav[aria-label="Pagination"] [aria-current="page"]').text().trim()
+      ).toBe('1')
+    }
+  )
+
+  test('shows the remaining documents on the final page', async () => {
+    const response = await visitWithDraft({}, `${url}?page=3`)
+    const $ = load(response.payload)
+    const pagination = $('nav[aria-label="Pagination"]')
+
+    expect(response.statusCode).toBe(200)
+    expect($('main p.govuk-body').text()).toContain(
+      'Showing 21 to 23 of 23 documents'
+    )
+    expect($('table tbody tr')).toHaveLength(3)
+    expect(pagination.find('[aria-current="page"]').text().trim()).toBe('3')
+    expect(pagination.find('a[rel="prev"]').attr('href')).toBe(`${url}?page=2`)
+    expect(pagination.find('a[rel="next"]')).toHaveLength(0)
   })
 })
