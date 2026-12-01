@@ -1,21 +1,33 @@
 # Notification journey
 
-The [router plugin](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/plugins/router.js) registers the guidance, transport details, consignment details and commodity details pages. Their code lives under [`src/server/routes/notification`](https://github.com/DEFRA/trade-imports-fish-importer-fe/tree/main/src/server/routes/notification).
+The [router plugin](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/plugins/router.js) registers the guidance, transport details, consignment details, commodity details and review extracted information pages. Their code lives under [`src/server/routes/notification`](https://github.com/DEFRA/trade-imports-fish-importer-fe/tree/main/src/server/routes/notification).
 
-The forward journey is guidance -> transport details -> consignment details -> commodity details. Back links follow the reverse order, with guidance returning to the home page. The commodity details page has no onward page: after a confirmed save the browser stays on it.
+The implemented forward journey is guidance -> transport details -> consignment details -> commodity details. Back links follow the reverse order, with guidance returning to the home page. The review extracted information page is available at `/notification/review-extracted-information` after a notification has been started and saved; it currently shows seeded document-summary data and can be opened directly while the forward link from commodity details remains pending. The commodity details page has no onward page: after a confirmed save the browser stays on it.
+
+The document summary uses a full-width table with wrapping filenames rather than truncated names. On narrow screens, its labelled, keyboard-focusable region allows horizontal scrolling without widening the whole page.
 
 ## Route guarding
 
-Transport, consignment and commodity routes use the shared [notification journey guard](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/guard.js) through Hapi's route-level `onPostAuth` extension. It runs on GET and POST after session loading, authentication and CSRF checks, but before form validation and the page handler.
+Transport, consignment, commodity and review extracted information routes use the shared [notification journey guard](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/guard.js) through Hapi's route-level `onPostAuth` extension. It runs on GET and POST after session loading, authentication and CSRF checks, but before form validation and the page handler.
 
 - Without a notification started for the signed-in organisation, these pages redirect with 303 to guidance, except for a valid Transport POST. Transport validates the submitted form in this case: a valid submission shows the existing 400 "Your session has expired" response; an invalid submission redirects to guidance. Neither saves anything.
 - Consignment and commodity details also require a saved notification for the active draft ID. An unsaved draft redirects with 303 to transport details before form validation or commodity reference data is loaded.
+- Review extracted information uses the shared guard and requires a saved notification for the active draft ID before showing its seeded summary.
 - With an active draft, POST forms must carry its `journeyId`. A missing or different ID is rejected without saving or displaying validation errors. Once the page's prerequisites are met, the rejected submission redirects with 303 to that same page for the current notification. No message or banner is added; the rejection is logged. Rendering and saving use the draft checked by the guard, not the result of a second lookup that could pick up a newer Start.
 - Completed pages remain accessible and pre-fill their saved answers. Revisiting or editing transport does not clear saved arrival details. Only persisted answers establish progress; page visits and invalid submissions do not unlock later pages.
 - Viewing guidance does not reset access. Starting a different notification replaces the active draft ID, so the previous notification's saved transport cannot unlock consignment for the new one.
 - Backend and cache failures propagate to the normal error response rather than being treated as an unfinished prerequisite.
 
 The guard controls access and stale-form rejection, not successful onward navigation.
+
+## Review extracted information page
+
+`GET /notification/review-extracted-information` is registered with the guard option `requiresTransport: true`, so it redirects to guidance without a started notification and to transport details without a saved one. Its [controller](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/review-extracted-information/controller.js) takes page 1 of the [document summary service](document-summary.md) and maps each entry for the [template](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/review-extracted-information/index.njk). There is no pagination control, so only the first 10 entries are shown.
+
+- Type labels are Catch Certificate, Processing Statement, Non-Manipulation Declaration and Other. A missing reference shows "None".
+- "Fields extracted" shows `extracted/total`. When counts are absent it shows "No records extracted" or "Unable to classify" from the entry status, defaulting to "Unable to classify".
+- Entries of type `other` or with a status show "None" instead of an action. Other entries link to `/notification/review-extracted-information/documents/{id}`. No route for that path is registered by the router plugin. The link text is "Review" with a visually hidden label of the reference, or the type and file name when there is no reference.
+- The Back link goes to `/notification/commodity-details`. Rows for entries from the same file share one file name cell.
 
 ## Guidance page
 
