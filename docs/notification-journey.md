@@ -12,7 +12,7 @@ Transport, consignment, commodity and review extracted information routes use th
 
 - Without a notification started for the signed-in organisation, these pages redirect with 303 to guidance, except for a valid Transport POST. Transport validates the submitted form in this case: a valid submission shows the existing 400 "Your session has expired" response; an invalid submission redirects to guidance. Neither saves anything.
 - Consignment and commodity details also require a saved notification for the active draft ID. An unsaved draft redirects with 303 to transport details before form validation or commodity reference data is loaded.
-- Review extracted information uses the shared guard and requires a saved notification for the active draft ID before showing its seeded summary.
+- Review extracted information and its temporary declaration and document-review pages use the shared guard and require a saved notification for the active draft ID.
 - With an active draft, POST forms must carry its `journeyId`. A missing or different ID is rejected without saving or displaying validation errors. Once the page's prerequisites are met, the rejected submission redirects with 303 to that same page for the current notification. No message or banner is added; the rejection is logged. Rendering and saving use the draft checked by the guard, not the result of a second lookup that could pick up a newer Start.
 - Completed pages remain accessible and pre-fill their saved answers. Revisiting or editing transport does not clear saved arrival details. Only persisted answers establish progress; page visits and invalid submissions do not unlock later pages.
 - Viewing guidance does not reset access. Starting a different notification replaces the active draft ID, so the previous notification's saved transport cannot unlock consignment for the new one.
@@ -26,11 +26,14 @@ The guard controls access and stale-form rejection, not successful onward naviga
 
 - A success notification banner titled "Documents ready to review" appears above the "Document summary" table.
 - The count line shows, for example, "Showing 1 to 10 of 23 documents" on page 1 of the current seed.
-- A GOV.UK pagination component below the table links to each page as `?page=N`, with Previous and Next links where applicable. The current seed has three pages.
+- When there is more than one page, a GOV.UK pagination component below the table links to each page as `?page=N`, with Previous and Next links where applicable. The page title includes the current page and page count. The current seed has three pages.
+- With no entries, the page says "No documents have been processed." and does not show the success banner, count, table or pagination.
 - Type labels are Catch Certificate, Processing Statement, Non-Manipulation Declaration and Other. A missing reference shows "No reference could be extracted".
-- "Fields extracted" shows `extracted/total`, such as `15/42`. Unclassifiable entries show "N/A". The existing `no-records-extracted` status still shows "No records extracted"; other absent-count cases default to "N/A".
-- Entries of type `other` or with a status show "None" instead of an action. Other entries link to `/notification/review-extracted-information/documents/{id}`. No route for that path is registered by the router plugin. The link text is "Review" with a visually hidden label of the reference, or the type and file name when there is no reference.
+- "Fields extracted" shows `extracted/total`, such as `15/42`, in a neutral grey tag pending confirmation of colour rules. GOV.UK normally reserves tags for statuses, so this is a temporary departure to follow the design. Unclassifiable entries show "N/A" without a tag. The existing `no-records-extracted` status still shows "No records extracted"; other absent-count cases default to "N/A".
+- Entries of type `other` or with a status show "None" instead of an action, pending confirmation with Daragh. Other entries link to a guarded informational placeholder at `/notification/review-extracted-information/documents/{id}`. Its Back link returns to the summary page the user came from; unknown or non-reviewable IDs return 404, and the same 503 page is shown if the summary cannot be loaded. The link text is "Review" with a visually hidden label of the reference, or the type and file name when there is no reference. Detailed review is not implemented.
 - The Back link goes to `/notification/commodity-details`. Rows for entries from the same file share one file name cell.
+- If the summary cannot be loaded, the failure is logged and a 503 page offers a retry of the same URL. It does not show Save and continue or change the notification.
+- Save and continue submits a CSRF-protected form through the shared guard and redirects (303, keeping a valid `?page=N`) to a guarded informational placeholder at `/notification/next-step`. It does not save or submit the notification. The placeholder links back to the same summary page; FISB-67 will replace it with the declaration journey.
 
 ## Guidance page
 
