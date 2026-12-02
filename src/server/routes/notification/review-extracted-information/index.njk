@@ -48,7 +48,7 @@
               {% for entry in group.entries %}
                 <tr class="govuk-table__row">
                   {% if loop.first %}
-                    <th class="govuk-table__header app-document-summary__file-name" scope="rowgroup" rowspan="{{ group.entries.length }}">{{ group.fileName }}</th>
+                    <th class="govuk-table__header govuk-!-font-weight-regular app-document-summary__file-name" scope="rowgroup" rowspan="{{ group.entries.length }}">{{ group.fileName }}</th>
                   {% endif %}
                   <td class="govuk-table__cell">{{ entry.reference }}</td>
                   <td class="govuk-table__cell">{{ entry.typeLabel }}</td>
