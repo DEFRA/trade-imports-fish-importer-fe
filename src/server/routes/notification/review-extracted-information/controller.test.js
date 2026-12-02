@@ -169,11 +169,24 @@ describe('Review extracted information route', () => {
     expect(
       table
         .find('tbody')
+        .eq(1)
+        .find('td')
+        .map((_, cell) => $(cell).text().trim())
+        .get()
+    ).toEqual([
+      'CATCH.NM.NL.2026.1688352',
+      'Non-Manipulation Declaration',
+      '10/10',
+      'Review CATCH.NM.NL.2026.1688352'
+    ])
+    expect(
+      table
+        .find('tbody')
         .eq(4)
         .find('td')
         .map((_, cell) => $(cell).text().trim())
         .get()
-    ).toEqual(['No reference could be extracted', 'Other', 'N/A', 'None'])
+    ).toEqual(['No data for review', 'Other', 'N/A', ''])
     expect($('.govuk-back-link').attr('href')).toBe(
       '/notification/commodity-details'
     )
@@ -221,6 +234,53 @@ describe('Review extracted information route', () => {
     }
   )
 
+  test('repeats a file name when its entries cross from page 1 to page 2', async () => {
+    const spain = 'Spain_catch_processing_and_transit_document_pack_2027.pdf'
+    const groupCells = ($, group) =>
+      group
+        .find('td')
+        .map((_, cell) => $(cell).text().trim())
+        .get()
+
+    const firstPage = load((await visitWithDraft()).payload)
+    const lastGroupOnPage1 = firstPage('table tbody').last()
+    const secondPage = load((await visitWithDraft({}, `${url}?page=2`)).payload)
+    const firstGroupOnPage2 = secondPage('table tbody').first()
+
+    expect(lastGroupOnPage1.find('th[scope="rowgroup"]').text().trim()).toBe(
+      spain
+    )
+    expect(lastGroupOnPage1.find('th').attr('rowspan')).toBe('2')
+    expect(groupCells(firstPage, lastGroupOnPage1)).toEqual([
+      'ESP/SGCI/AI/2026/101',
+      'Catch Certificate',
+      '15/42',
+      'Review ESP/SGCI/AI/2026/101',
+      'ESP/SGCI/AI/2026/102',
+      'Catch Certificate',
+      '36/42',
+      'Review ESP/SGCI/AI/2026/102'
+    ])
+    expect(firstGroupOnPage2.find('th[scope="rowgroup"]').text().trim()).toBe(
+      spain
+    )
+    expect(firstGroupOnPage2.find('th').attr('rowspan')).toBe('3')
+    expect(groupCells(secondPage, firstGroupOnPage2)).toEqual([
+      'PS-ES-2026-0001',
+      'Processing Statement',
+      '8/8',
+      'Review PS-ES-2026-0001',
+      'CATCH.NM.ES.2026.0000457',
+      'Non-Manipulation Declaration',
+      '9/10',
+      'Review CATCH.NM.ES.2026.0000457',
+      'No data for review',
+      'Other',
+      'N/A',
+      ''
+    ])
+  })
+
   test('shows the remaining documents on the final page', async () => {
     const response = await visitWithDraft({}, `${url}?page=3`)
     const $ = load(response.payload)
@@ -260,39 +320,138 @@ describe('Review extracted information route', () => {
     expect($('nav[aria-label="Pagination"]')).toHaveLength(0)
   })
 
-  test('shows an empty message when no documents have been processed', async () => {
+  test('shows the retry page for an empty summary without changing the draft', async () => {
+    const jar = {}
     getDocumentSummary.mockReturnValueOnce([])
 
-    const response = await visitWithDraft()
-    const $ = load(response.payload)
+    const failed = await visitWithDraft(jar, `${url}?page=2`)
+    const $ = load(failed.payload)
 
-    expect(response.statusCode).toBe(200)
-    expect($('main').text()).toContain('No documents have been processed.')
+    expect(failed.statusCode).toBe(503)
+    expect($('main h1').text()).toBe('There is a problem with the service')
+    expect($('main').text()).toContain(
+      'We could not load your document summary. Your notification has not been changed.'
+    )
+    expect($('main').text()).not.toContain('No documents have been processed.')
     expect($('table')).toHaveLength(0)
-    expect($('nav[aria-label="Pagination"]')).toHaveLength(0)
-    expect($('.govuk-notification-banner')).toHaveLength(0)
-    expect($('main').text()).not.toContain('Showing 0 to 0')
+    expect(
+      $('a.govuk-link')
+        .filter((_, link) => $(link).text().trim() === 'Try again')
+        .attr('href')
+    ).toBe(`${url}?page=2`)
     expect(
       $('button').filter((_, button) =>
         $(button).text().includes('Save and continue')
       )
-    ).toHaveLength(1)
+    ).toHaveLength(0)
+
+    const retry = await server.inject({
+      method: 'GET',
+      url: `${url}?page=2`,
+      auth,
+      headers: { cookie: cookieHeader(jar) }
+    })
+    expect(retry.statusCode).toBe(200)
+    expect(load(retry.payload)('main').text()).toContain(
+      'Showing 11 to 20 of 23 documents'
+    )
+    expect(notificationsClient.create).not.toHaveBeenCalled()
+    expect(notificationsClient.update).not.toHaveBeenCalled()
+    expect(notificationsClient.find.mock.calls[0][1]).toBe(
+      notificationsClient.find.mock.calls[1][1]
+    )
   })
 
-  test('shows extracted counts in neutral tags but leaves N/A as plain text', async () => {
+  test('keeps a Catch Certificate without a reference reviewable under its file', async () => {
+    getDocumentSummary.mockReturnValueOnce([
+      {
+        fileName: 'Lorient_catch_certificate_000348.pdf',
+        records: [
+          {
+            id: 'lorient-cc-001',
+            type: 'catch-certificate',
+            fieldsExtracted: 30,
+            totalFields: 42
+          }
+        ]
+      }
+    ])
+
     const response = await visitWithDraft()
     const $ = load(response.payload)
-    const firstCount = $('table tbody')
-      .first()
-      .find('tr')
-      .first()
-      .find('td')
-      .eq(2)
-    const unclassifiedCount = $('table tbody').eq(4).find('td').eq(2)
+    const group = $('table tbody')
+    const fileName = group.find('th[scope="rowgroup"]')
 
-    expect(firstCount.find('.govuk-tag--grey').text().trim()).toBe('15/42')
-    expect(unclassifiedCount.text().trim()).toBe('N/A')
-    expect(unclassifiedCount.find('.govuk-tag')).toHaveLength(0)
+    expect(response.statusCode).toBe(200)
+    expect(fileName.text().trim()).toBe('Lorient_catch_certificate_000348.pdf')
+    expect(fileName.find('a')).toHaveLength(0)
+    expect(
+      group
+        .find('td')
+        .map((_, cell) => $(cell).text().trim())
+        .get()
+    ).toEqual([
+      'No reference could be extracted',
+      'Catch Certificate',
+      '30/42',
+      'Review Catch Certificate from Lorient_catch_certificate_000348.pdf'
+    ])
+    expect(group.find('a').attr('href')).toBe(
+      `${url}/documents/lorient-cc-001?page=1`
+    )
+  })
+
+  test('keeps a file with no extracted data visible without a Review link', async () => {
+    getDocumentSummary.mockReturnValueOnce([
+      {
+        fileName: 'Ghana_catch_certificate_scan.pdf',
+        type: 'other',
+        status: 'unable-to-classify',
+        records: []
+      }
+    ])
+
+    const response = await visitWithDraft()
+    const $ = load(response.payload)
+    const group = $('table tbody')
+
+    expect(response.statusCode).toBe(200)
+    expect(group).toHaveLength(1)
+    expect(group.find('th[scope="rowgroup"]').text().trim()).toBe(
+      'Ghana_catch_certificate_scan.pdf'
+    )
+    expect(
+      group
+        .find('td')
+        .map((_, cell) => $(cell).text().trim())
+        .get()
+    ).toEqual(['No data for review', 'Other', 'N/A', ''])
+    expect(group.find('a')).toHaveLength(0)
+    expect($('main p.govuk-body').text()).toContain(
+      'Showing 1 to 1 of 1 documents'
+    )
+  })
+
+  test('shows fields extracted counts as plain text without tags', async () => {
+    const response = await visitWithDraft()
+    const $ = load(response.payload)
+    const counts = $('table tbody tr')
+      .map((_, row) => $(row).find('td').eq(2).text().trim())
+      .get()
+
+    expect(counts).toEqual([
+      '15/42',
+      '42/42',
+      '8/8',
+      '10/10',
+      '42/42',
+      '36/42',
+      '6/8',
+      'N/A',
+      '15/42',
+      '36/42'
+    ])
+    expect($('table .govuk-tag')).toHaveLength(0)
   })
 
   test('allows retrying a failed summary load without changing the draft', async () => {

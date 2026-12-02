@@ -118,7 +118,7 @@ describe('document summary pagination', () => {
       {
         fileName: 'empty-catch-certificate.pdf',
         type: 'catch-certificate',
-        status: 'no-records-extracted',
+        status: 'unable-to-classify',
         records: []
       }
     ]
@@ -131,9 +131,7 @@ describe('document summary pagination', () => {
         },
         {
           fileName: 'empty-catch-certificate.pdf',
-          entries: [
-            { type: 'catch-certificate', status: 'no-records-extracted' }
-          ]
+          entries: [{ type: 'catch-certificate', status: 'unable-to-classify' }]
         }
       ],
       page: 1,

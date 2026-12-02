@@ -17,7 +17,7 @@ The [router plugin](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob
 | GET    | `/notification/commodity-details`                                 | Requires an active saved draft and renders the [commodity details form](notification-journey.md#loading-the-form).                                          |
 | POST   | `/notification/commodity-details`                                 | Checks the active draft ID, then [validates and saves selections](notification-journey.md#validating-and-saving-selections), returning JSON.                |
 | GET    | `/notification/review-extracted-information`                      | Requires a saved draft and renders a page (`?page=N`) of the seeded [document summary](notification-journey.md#review-extracted-information-page).          |
-| POST   | `/notification/review-extracted-information`                      | Checks the active draft and redirects (303) to the temporary declaration page without saving or submitting the notification.                                |
+| POST   | `/notification/review-extracted-information`                      | Checks the active draft and redirects (303) to `/notification/next-step`, keeping a valid `?page=N`, without saving or submitting the notification.         |
 | GET    | `/notification/next-step`                                         | Requires a saved draft and renders a temporary declaration placeholder.                                                                                     |
 | GET    | `/notification/review-extracted-information/documents/{recordId}` | Requires a saved draft and renders a temporary document review placeholder for a known reviewable record.                                                   |
 
