@@ -8,8 +8,8 @@ The server configures Hapi route security with HSTS for one year, including subd
 [`scripts/security-audit.js`](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/scripts/security-audit.js). The pull request
 workflow and pre-commit validation use the same command. It fails for critical
 advisories unless their exact URL is allowlisted. It also fails if the audit
-cannot be completed (npm returns an error object, is stopped by a signal, cannot start,
-overflows its output buffer or exits with any status other than 1, its findings status) or the report is incomplete
+cannot be completed (npm cannot start, is stopped by a signal, overflows its output buffer
+or exits with a status other than 0, no findings, or 1, findings reported) or the report is incomplete
 or unexpected, for example a missing report, missing or invalid summary counts, summary counts that do not
 match the listed vulnerabilities, a reference to a package that is not in the
 report, a malformed package entry or advisory (an unrecognised severity, an empty `via` list or
