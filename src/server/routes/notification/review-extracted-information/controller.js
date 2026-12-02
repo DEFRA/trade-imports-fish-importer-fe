@@ -16,21 +16,12 @@ function documentTypeLabel(type) {
   return labels[type] ?? 'Other'
 }
 
-function entryStatusLabel(entry) {
-  const labels = {
-    'unable-to-classify': 'N/A',
-    'no-records-extracted': 'No records extracted'
-  }
-
-  return labels[entry.status] ?? 'N/A'
-}
-
-function fieldsExtractedTagClass() {
-  return 'govuk-tag--grey'
+function hasExtractedData(entry) {
+  return entry.fieldsExtracted != null && entry.totalFields != null
 }
 
 function isReviewable(entry) {
-  return entry.type !== 'other' && !entry.status
+  return hasExtractedData(entry) && entry.type !== 'other'
 }
 
 function summaryPageUrl(query) {
@@ -53,23 +44,28 @@ function summaryUnavailable(request, h, error) {
 function documentSummaryRows(groups) {
   return groups.map(({ fileName, entries }) => ({
     fileName,
-    entries: entries.map((entry) => ({
-      ...entry,
-      reference: entry.reference ?? 'No reference could be extracted',
-      typeLabel: documentTypeLabel(entry.type),
-      fieldsExtracted:
-        entry.fieldsExtracted != null && entry.totalFields != null
-          ? `${entry.fieldsExtracted}/${entry.totalFields}`
-          : entryStatusLabel(entry),
-      fieldsExtractedTagClass:
-        entry.fieldsExtracted != null && entry.totalFields != null
-          ? fieldsExtractedTagClass()
-          : undefined,
-      reviewable: isReviewable(entry),
-      reviewLabel: entry.reference
-        ? entry.reference
-        : `${documentTypeLabel(entry.type)} from ${fileName}`
-    }))
+    entries: entries.map((entry) => {
+      if (!hasExtractedData(entry)) {
+        return {
+          ...entry,
+          reference: 'No data for review',
+          typeLabel: 'Other',
+          fieldsExtracted: 'N/A',
+          reviewable: false
+        }
+      }
+
+      return {
+        ...entry,
+        reference: entry.reference ?? 'No reference could be extracted',
+        typeLabel: documentTypeLabel(entry.type),
+        fieldsExtracted: `${entry.fieldsExtracted}/${entry.totalFields}`,
+        reviewable: isReviewable(entry),
+        reviewLabel: entry.reference
+          ? entry.reference
+          : `${documentTypeLabel(entry.type)} from ${fileName}`
+      }
+    })
   }))
 }
 
@@ -78,6 +74,9 @@ export const reviewExtractedInformationController = {
     let documentSummary
     try {
       documentSummary = getDocumentSummary()
+      if (!documentSummary.length) {
+        throw new Error('Document summary is empty')
+      }
     } catch (error) {
       return summaryUnavailable(request, h, error)
     }
