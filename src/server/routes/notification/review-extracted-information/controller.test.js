@@ -1,5 +1,6 @@
 import { load } from 'cheerio'
 import { createServer } from '#/server/server.js'
+import { getDocumentSummary } from '#/server/services/document-summary/index.js'
 import { notificationsClient } from '#/server/services/notifications/client.js'
 import {
   cookieHeader,
@@ -8,6 +9,13 @@ import {
 } from '#/test-helpers/notification-journey.js'
 
 vi.mock('#/server/services/notifications/client.js')
+vi.mock(
+  '#/server/services/document-summary/index.js',
+  async (importOriginal) => {
+    const actual = await importOriginal()
+    return { ...actual, getDocumentSummary: vi.fn(actual.getDocumentSummary) }
+  }
+)
 
 const url = '/notification/review-extracted-information'
 const auth = {
@@ -185,6 +193,9 @@ describe('Review extracted information route', () => {
     const pagination = $('nav[aria-label="Pagination"]')
 
     expect(response.statusCode).toBe(200)
+    expect($('title').text()).toContain(
+      'Review extracted information (page 2 of 3)'
+    )
     expect($('main p.govuk-body').text()).toContain(
       'Showing 11 to 20 of 23 documents'
     )
@@ -223,5 +234,226 @@ describe('Review extracted information route', () => {
     expect(pagination.find('[aria-current="page"]').text().trim()).toBe('3')
     expect(pagination.find('a[rel="prev"]').attr('href')).toBe(`${url}?page=2`)
     expect(pagination.find('a[rel="next"]')).toHaveLength(0)
+  })
+
+  test('does not show pagination when all 10 entries fit on one page', async () => {
+    getDocumentSummary.mockReturnValueOnce([
+      {
+        fileName: 'pack.pdf',
+        records: Array.from({ length: 10 }, (_, index) => ({
+          id: `record-${index}`,
+          type: 'catch-certificate',
+          fieldsExtracted: 42,
+          totalFields: 42
+        }))
+      }
+    ])
+
+    const response = await visitWithDraft()
+    const $ = load(response.payload)
+
+    expect(response.statusCode).toBe(200)
+    expect($('table tbody tr')).toHaveLength(10)
+    expect($('main p.govuk-body').text()).toContain(
+      'Showing 1 to 10 of 10 documents'
+    )
+    expect($('nav[aria-label="Pagination"]')).toHaveLength(0)
+  })
+
+  test('shows an empty message when no documents have been processed', async () => {
+    getDocumentSummary.mockReturnValueOnce([])
+
+    const response = await visitWithDraft()
+    const $ = load(response.payload)
+
+    expect(response.statusCode).toBe(200)
+    expect($('main').text()).toContain('No documents have been processed.')
+    expect($('table')).toHaveLength(0)
+    expect($('nav[aria-label="Pagination"]')).toHaveLength(0)
+    expect($('.govuk-notification-banner')).toHaveLength(0)
+    expect($('main').text()).not.toContain('Showing 0 to 0')
+    expect(
+      $('button').filter((_, button) =>
+        $(button).text().includes('Save and continue')
+      )
+    ).toHaveLength(1)
+  })
+
+  test('shows extracted counts in neutral tags but leaves N/A as plain text', async () => {
+    const response = await visitWithDraft()
+    const $ = load(response.payload)
+    const firstCount = $('table tbody')
+      .first()
+      .find('tr')
+      .first()
+      .find('td')
+      .eq(2)
+    const unclassifiedCount = $('table tbody').eq(4).find('td').eq(2)
+
+    expect(firstCount.find('.govuk-tag--grey').text().trim()).toBe('15/42')
+    expect(unclassifiedCount.text().trim()).toBe('N/A')
+    expect(unclassifiedCount.find('.govuk-tag')).toHaveLength(0)
+  })
+
+  test('allows retrying a failed summary load without changing the draft', async () => {
+    const jar = {}
+    getDocumentSummary.mockImplementationOnce(() => {
+      throw new Error('Summary unavailable')
+    })
+
+    const failed = await visitWithDraft(jar, `${url}?page=2`)
+    const $ = load(failed.payload)
+
+    expect(failed.statusCode).toBe(503)
+    expect($('main h1').text()).toBe('There is a problem with the service')
+    expect($('main').text()).toContain(
+      'We could not load your document summary'
+    )
+    expect(
+      $('a.govuk-link')
+        .filter((_, link) => $(link).text().trim() === 'Try again')
+        .attr('href')
+    ).toBe(`${url}?page=2`)
+    expect(
+      $('button').filter((_, button) =>
+        $(button).text().includes('Save and continue')
+      )
+    ).toHaveLength(0)
+
+    const retry = await server.inject({
+      method: 'GET',
+      url: `${url}?page=2`,
+      auth,
+      headers: { cookie: cookieHeader(jar) }
+    })
+    expect(retry.statusCode).toBe(200)
+    expect(load(retry.payload)('main').text()).toContain(
+      'Showing 11 to 20 of 23 documents'
+    )
+    expect(notificationsClient.create).not.toHaveBeenCalled()
+    expect(notificationsClient.update).not.toHaveBeenCalled()
+    expect(notificationsClient.find.mock.calls[0][1]).toBe(
+      notificationsClient.find.mock.calls[1][1]
+    )
+  })
+
+  test('continues to a placeholder and can return to the same summary page', async () => {
+    const jar = {}
+    const page = await visitWithDraft(jar, `${url}?page=2`)
+    receiveCookies(jar, page)
+    const $ = load(page.payload)
+    const form = $('form').filter((_, element) =>
+      $(element).text().includes('Save and continue')
+    )
+
+    expect(form).toHaveLength(1)
+    expect(form.attr('method')).toBe('post')
+    const response = await server.inject({
+      method: 'POST',
+      url: form.attr('action'),
+      auth,
+      headers: { cookie: cookieHeader(jar) },
+      payload: {
+        crumb: form.find('[name="crumb"]').val(),
+        journeyId: form.find('[name="journeyId"]').val()
+      }
+    })
+
+    expect(response.statusCode).toBe(303)
+    expect(response.headers.location).toBe('/notification/next-step?page=2')
+    const next = await server.inject({
+      method: 'GET',
+      url: response.headers.location,
+      auth,
+      headers: { cookie: cookieHeader(jar) }
+    })
+    const $next = load(next.payload)
+    expect(next.statusCode).toBe(200)
+    expect($next('main h1').text()).toContain('Declaration')
+    expect($next('main').text()).toContain('not available yet')
+    expect(
+      $next('a')
+        .filter((_, link) => $next(link).text().includes('Back'))
+        .attr('href')
+    ).toBe(`${url}?page=2`)
+    expect(notificationsClient.create).not.toHaveBeenCalled()
+    expect(notificationsClient.update).not.toHaveBeenCalled()
+  })
+
+  test('rejects a stale continuation form and a request without a CSRF token', async () => {
+    const jar = {}
+    const page = await visitWithDraft(jar)
+    receiveCookies(jar, page)
+    const $ = load(page.payload)
+    const form = $('form').filter((_, element) =>
+      $(element).text().includes('Save and continue')
+    )
+    const stale = await server.inject({
+      method: 'POST',
+      url: form.attr('action'),
+      auth,
+      headers: { cookie: cookieHeader(jar) },
+      payload: {
+        crumb: form.find('[name="crumb"]').val(),
+        journeyId: 'stale-journey'
+      }
+    })
+    expect(stale.statusCode).toBe(303)
+    expect(stale.headers.location).toBe(url)
+
+    const missingCrumb = await server.inject({
+      method: 'POST',
+      url: form.attr('action'),
+      auth,
+      headers: { cookie: cookieHeader(jar) },
+      payload: { journeyId: form.find('[name="journeyId"]').val() }
+    })
+    expect(missingCrumb.statusCode).toBe(403)
+    expect(notificationsClient.create).not.toHaveBeenCalled()
+    expect(notificationsClient.update).not.toHaveBeenCalled()
+  })
+
+  test.each(['/notification/next-step', `${url}/documents/spain-ps-001`])(
+    'protects %s when no notification has started',
+    async (path) => {
+      const response = await server.inject({
+        method: 'GET',
+        url: path,
+        auth
+      })
+
+      expect(response.statusCode).toBe(303)
+      expect(response.headers.location).toBe('/notification/guidance')
+    }
+  )
+
+  test('opens the review placeholder and returns to the same summary page', async () => {
+    const jar = {}
+    const page = await visitWithDraft(jar, `${url}?page=2`)
+    const $ = load(page.payload)
+    const reviewLink = $('table tbody a').first()
+
+    expect(reviewLink).toHaveLength(1)
+    const response = await server.inject({
+      method: 'GET',
+      url: reviewLink.attr('href'),
+      auth,
+      headers: { cookie: cookieHeader(jar) }
+    })
+    const $placeholder = load(response.payload)
+    expect(response.statusCode).toBe(200)
+    expect($placeholder('main h1').text()).toBe('Review document')
+    expect($placeholder('main').text()).toContain(
+      'Detailed document review is not available yet.'
+    )
+    expect($placeholder('.govuk-back-link').attr('href')).toBe(`${url}?page=2`)
+
+    const unknown = await server.inject({
+      method: 'GET',
+      url: `${url}/documents/not-a-record?page=2`,
+      auth,
+      headers: { cookie: cookieHeader(jar) }
+    })
+    expect(unknown.statusCode).toBe(404)
   })
 })

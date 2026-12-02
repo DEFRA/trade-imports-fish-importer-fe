@@ -17,6 +17,9 @@ The [router plugin](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob
 | GET    | `/notification/commodity-details`            | Renders the [commodity details form](notification-journey.md#loading-the-form) once consignment details are saved.                                          |
 | POST   | `/notification/commodity-details`            | Saves [commodity selections](notification-journey.md#validating-and-saving-selections) and redirects (303) to `/notification/upload-documents`.             |
 | GET    | `/notification/review-extracted-information` | Requires a saved draft and renders a page (`?page=N`) of the seeded [document summary](notification-journey.md#review-extracted-information-page).          |
+| POST   | `/notification/review-extracted-information`                      | Checks the active draft and redirects (303) to the temporary declaration page without saving or submitting the notification.                                |
+| GET    | `/notification/next-step`                                         | Requires a saved draft and renders a temporary declaration placeholder.                                                                                     |
+| GET    | `/notification/review-extracted-information/documents/{recordId}` | Requires a saved draft and renders a temporary document review placeholder for a known reviewable record.                                                   |
 
 Application routes require the `session` authentication strategy by default. `/health`, `/cookies` (GET and POST) and the static asset routes set `auth: false`, so they are public. Unauthenticated GET requests are redirected to `/auth/sign-in` when test user sign-in is enabled; other requests receive HTTP 401. See [Security](security.md).
 
