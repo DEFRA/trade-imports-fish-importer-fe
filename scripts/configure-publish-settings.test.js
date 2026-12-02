@@ -13,6 +13,26 @@ const RUN_SUFFIX = `-run-${RUN_ID}-attempt-${RUN_ATTEMPT}`
 let directory
 let outputFile
 
+// Git hooks export variables such as GIT_DIR and GIT_INDEX_FILE. Drop them so the
+// helpers only touch the temporary repository, never the repository being committed to.
+const REPOSITORY_ENV_VARS = execFileSync(
+  'git',
+  ['rev-parse', '--local-env-vars'],
+  {
+    encoding: 'utf8'
+  }
+)
+  .split('\n')
+  .filter(Boolean)
+
+function isolatedEnv(overrides = {}) {
+  const env = { ...process.env, ...overrides }
+  for (const name of REPOSITORY_ENV_VARS) {
+    delete env[name]
+  }
+  return env
+}
+
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), 'configure-publish-settings-'))
   outputFile = join(directory, 'output')
@@ -44,11 +64,10 @@ function git(...args) {
     ],
     {
       cwd: directory,
-      env: {
-        ...process.env,
+      env: isolatedEnv({
         GIT_CONFIG_GLOBAL: '/dev/null',
         GIT_CONFIG_NOSYSTEM: '1'
-      },
+      }),
       encoding: 'utf8'
     }
   )
@@ -59,7 +78,7 @@ function runScript(
   output = outputFile,
   { runId = RUN_ID, runAttempt = RUN_ATTEMPT, cwd = directory } = {}
 ) {
-  const env = { ...process.env }
+  const env = isolatedEnv()
   delete env.GITHUB_REF_NAME
   delete env.GITHUB_OUTPUT
   delete env.GITHUB_RUN_ID
@@ -78,6 +97,49 @@ function runScript(
   }
   return spawnSync(process.execPath, [script], { env, cwd, encoding: 'utf8' })
 }
+
+test('ignores repository variables inherited from a Git hook', () => {
+  const outer = mkdtempSync(join(tmpdir(), 'configure-publish-settings-outer-'))
+  const outerGit = (...args) =>
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'user.name=Outer',
+        '-c',
+        'user.email=outer@example.invalid',
+        '-c',
+        'commit.gpgsign=false',
+        '-c',
+        'tag.gpgsign=false',
+        ...args
+      ],
+      {
+        cwd: outer,
+        env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: '/dev/null' },
+        encoding: 'utf8'
+      }
+    )
+  try {
+    outerGit('init', '--quiet')
+    outerGit('commit', '--allow-empty', '--quiet', '-m', 'Outer commit')
+    outerGit('tag', '1.6.0')
+    vi.stubEnv('GIT_DIR', join(outer, '.git'))
+    vi.stubEnv('GIT_INDEX_FILE', join(outer, '.git', 'index'))
+    vi.stubEnv('GIT_WORK_TREE', outer)
+
+    git('tag', 'inner-only')
+    const result = runScript('feature/FISB-1234-upload-documents')
+
+    expect(result.stderr).toBe('')
+    expect(result.status).toBe(0)
+    expect(git('tag').split('\n').filter(Boolean)).toEqual(['inner-only'])
+    expect(outerGit('tag').split('\n').filter(Boolean)).toEqual(['1.6.0'])
+    expect(outerGit('config', '--get', 'core.bare').trim()).toBe('false')
+  } finally {
+    rmSync(outer, { recursive: true, force: true })
+  }
+})
 
 test('preserves normal releases and Docker Hub publishing for main', () => {
   git('tag', '1.6.0')
