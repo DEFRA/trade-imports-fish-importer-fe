@@ -1,4 +1,7 @@
-import { findBlockingCriticalAdvisories } from './security-audit.js'
+import {
+  findBlockingCriticalAdvisories,
+  runNpmAudit
+} from './security-audit.js'
 
 const ALLOWED_URL = 'https://github.com/advisories/GHSA-ghv9-86vm-4v8m'
 
@@ -248,5 +251,94 @@ describe('Security audit', () => {
       'Audit summary does not match the vulnerabilities: critical is 2 but 1 found',
       'Audit summary does not match the vulnerabilities: total is 2 but 1 found'
     ])
+  })
+
+  test.each([
+    ['null', null],
+    ['missing its via list', { severity: 'high' }],
+    ['an empty via list', { severity: 'high', via: [] }],
+    [
+      'an unrecognised severity',
+      {
+        severity: 'CRITICAL',
+        via: [
+          {
+            name: 'dependency',
+            severity: 'high',
+            title: 'High advisory',
+            url: 'https://github.com/advisories/GHSA-xxxx-yyyy-zzzz'
+          }
+        ]
+      }
+    ]
+  ])('reports a package entry that is %s', (_label, entry) => {
+    const audit = auditReport(
+      { dependency: entry },
+      { ...summaryFor({}), high: 1, total: 1 }
+    )
+
+    expect(findBlockingCriticalAdvisories(audit)).toEqual([
+      'dependency: unexpected entry in the audit report'
+    ])
+  })
+
+  test.each([
+    ['an unrecognised severity', { severity: 'CRITICAL', url: ALLOWED_URL }],
+    [
+      'the summary key total as its severity',
+      { severity: 'total', url: ALLOWED_URL }
+    ],
+    [
+      'a URL that is not absolute',
+      { severity: 'high', url: 'GHSA-ghv9-86vm-4v8m' }
+    ],
+    [
+      'a URL that is not HTTP(S)',
+      { severity: 'high', url: 'javascript:alert(1)' }
+    ]
+  ])('reports an advisory with %s', (_label, advisory) => {
+    const audit = auditReport({
+      dependency: {
+        severity: 'high',
+        via: [{ name: 'dependency', title: 'Advisory', ...advisory }]
+      }
+    })
+
+    expect(findBlockingCriticalAdvisories(audit)).toEqual([
+      'dependency: unexpected advisory in the audit report'
+    ])
+  })
+})
+
+describe('Running npm audit', () => {
+  const REPORT = '{"auditReportVersion":2}'
+
+  const failingWith = (properties) => () => {
+    throw Object.assign(new Error('Command failed: npm audit --json'), {
+      stdout: REPORT,
+      ...properties
+    })
+  }
+
+  test('returns the report when npm audit exits cleanly', () => {
+    expect(runNpmAudit(() => REPORT)).toBe(REPORT)
+  })
+
+  test('returns the report when npm audit exits with its findings status', () => {
+    expect(runNpmAudit(failingWith({ status: 1, signal: null }))).toBe(REPORT)
+  })
+
+  test.each([
+    ['is killed by a signal', { status: null, signal: 'SIGTERM' }],
+    [
+      'exceeds the output buffer',
+      { status: null, signal: 'SIGTERM', code: 'ENOBUFS' }
+    ],
+    ['cannot be started', { status: null, signal: null, code: 'ENOENT' }],
+    ['exits with an unexpected status', { status: 2, signal: null }]
+  ])('fails when npm audit %s, even with output', (_label, properties) => {
+    expect(() => runNpmAudit(failingWith(properties))).toThrow(
+      'Command failed: npm audit --json'
+    )
   })
 })

@@ -6,15 +6,24 @@ const ALLOWED_ADVISORIES = new Set([
   'https://github.com/advisories/GHSA-ghv9-86vm-4v8m'
 ])
 
-const runNpmAudit = () => {
+// npm audit exits with status 1 when it finds vulnerabilities but still prints the
+// report. Any other failure (a signal, spawn error or output-buffer overflow) means
+// the audit did not complete, even if some output was captured.
+const NPM_AUDIT_FINDINGS_STATUS = 1
+
+export const runNpmAudit = (exec = execFileSync) => {
   try {
-    return execFileSync('npm', ['audit', '--json'], {
+    return exec('npm', ['audit', '--json'], {
       encoding: 'utf8',
       shell: process.platform === 'win32'
     })
   } catch (error) {
-    // npm audit exits non-zero when it finds vulnerabilities but still prints the report.
-    if (error.stdout) {
+    const completedWithFindings =
+      error.status === NPM_AUDIT_FINDINGS_STATUS &&
+      !error.signal &&
+      !error.code &&
+      typeof error.stdout === 'string'
+    if (completedWithFindings) {
       return error.stdout
     }
     throw error
@@ -24,12 +33,29 @@ const runNpmAudit = () => {
 const isPlainObject = (value) =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
-const isAdvisory = (entry) =>
-  isPlainObject(entry) &&
-  typeof entry.severity === 'string' &&
-  typeof entry.url === 'string'
+const SEVERITIES = new Set(['info', 'low', 'moderate', 'high', 'critical'])
+const SUMMARY_KEYS = [...SEVERITIES, 'total']
 
-const SUMMARY_KEYS = ['info', 'low', 'moderate', 'high', 'critical', 'total']
+const isHttpUrl = (value) => {
+  if (typeof value !== 'string') {
+    return false
+  }
+  try {
+    const { protocol } = new URL(value)
+    return protocol === 'https:' || protocol === 'http:'
+  } catch {
+    return false
+  }
+}
+
+const isAdvisory = (entry) =>
+  isPlainObject(entry) && SEVERITIES.has(entry.severity) && isHttpUrl(entry.url)
+
+const isPackageEntry = (vulnerability) =>
+  isPlainObject(vulnerability) &&
+  SEVERITIES.has(vulnerability.severity) &&
+  Array.isArray(vulnerability.via) &&
+  vulnerability.via.length > 0
 
 const isValidSummary = (summary) =>
   isPlainObject(summary) &&
@@ -42,9 +68,7 @@ const isValidSummary = (summary) =>
 const findSummaryMismatches = (vulnerabilities, summary) => {
   const found = Object.fromEntries(SUMMARY_KEYS.map((key) => [key, 0]))
   for (const { severity } of Object.values(vulnerabilities)) {
-    if (Object.hasOwn(found, severity) && severity !== 'total') {
-      found[severity] += 1
-    }
+    found[severity] += 1
   }
   found.total = Object.keys(vulnerabilities).length
 
@@ -91,18 +115,18 @@ export const findBlockingCriticalAdvisories = (audit) => {
   }
 
   const { vulnerabilities } = audit
+  const malformed = Object.keys(vulnerabilities).filter(
+    (name) => !isPackageEntry(vulnerabilities[name])
+  )
+  if (malformed.length > 0) {
+    return malformed.map(
+      (name) => `${name}: unexpected entry in the audit report`
+    )
+  }
+
   const blocking = new Set(findSummaryMismatches(vulnerabilities, summary))
 
   for (const [name, vulnerability] of Object.entries(vulnerabilities)) {
-    if (
-      !isPlainObject(vulnerability) ||
-      typeof vulnerability.severity !== 'string' ||
-      !Array.isArray(vulnerability.via)
-    ) {
-      blocking.add(`${name}: unexpected entry in the audit report`)
-      continue
-    }
-
     for (const entry of vulnerability.via) {
       if (typeof entry === 'string') {
         if (!isPlainObject(vulnerabilities[entry])) {

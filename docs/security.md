@@ -8,10 +8,12 @@ The server configures Hapi route security with HSTS for one year, including subd
 [`scripts/security-audit.js`](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/scripts/security-audit.js). The pull request
 workflow and pre-commit validation use the same command. It fails for critical
 advisories unless their exact URL is allowlisted. It also fails if the audit
-cannot be completed (npm returns an error object) or the report is incomplete
+cannot be completed (npm returns an error object, is stopped by a signal, cannot start,
+overflows its output buffer or exits with any status other than 1, its findings status) or the report is incomplete
 or unexpected, for example a missing report, missing or invalid summary counts, summary counts that do not
 match the listed vulnerabilities, a reference to a package that is not in the
-report, a malformed advisory, or a critical finding that does not lead to a critical advisory. High and moderate
+report, a malformed package entry or advisory (an unrecognised severity, an empty `via` list or
+an advisory URL that is not an absolute HTTP(S) URL), or a critical finding that does not lead to a critical advisory. High and moderate
 findings do not block this critical-level check. Blocking problems are printed
 under `Critical vulnerabilities found:` and set a non-zero exit code. When npm
 exits non-zero because it found vulnerabilities, the script still reads the
