@@ -1,5 +1,6 @@
 import Joi from 'joi'
 
+import { sumSpeciesWeights } from '#/common/commodity-weights.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 
 const speciesSchema = Joi.object({
@@ -58,11 +59,8 @@ function assertUniqueCodes(entries, codeField) {
 }
 
 function assertTotalMatchesSpeciesWeights(commodity) {
-  const total = commodity.species.reduce(
-    (sum, species) => sum + species.netWeightKg,
-    0
-  )
-  if (!Number.isFinite(total) || total !== commodity.totalNetWeightKg) {
+  const { totalNetWeightKg, error } = sumSpeciesWeights(commodity.species)
+  if (error || totalNetWeightKg !== commodity.totalNetWeightKg) {
     throw invalidCommodityDetails()
   }
 }

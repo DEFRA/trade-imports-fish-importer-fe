@@ -257,19 +257,38 @@ describe('commodity details routes', () => {
     expect($('[data-commodity-summary] [data-rows] tr')).toHaveLength(0)
   })
 
-  test('patches committed commodities and returns success', async () => {
+  test('patches committed commodities with an exact decimal total and returns success', async () => {
+    const [reference] = referenceData
+    getCommodities.mockResolvedValue([
+      {
+        ...reference,
+        species: [
+          ...reference.species,
+          { faoCode: 'COH', commonName: 'Coho salmon' }
+        ]
+      }
+    ])
     const visit = await visitCommodityDetailsWithJourney()
     notificationsClient.find.mockClear()
     const [commodity] = commodities
+    const expected = {
+      ...commodity,
+      species: [
+        { ...commodity.species[0], netWeightKg: 0.1 },
+        { speciesCode: 'COH', commonName: 'Coho salmon', netWeightKg: 0.2 }
+      ],
+      totalNetWeightKg: 0.3
+    }
     const submitted = [
       {
-        ...commodity,
+        ...expected,
         description: 'Submitted description',
         species: [
           {
-            ...commodity.species[0],
+            ...expected.species[0],
             commonName: 'Submitted species name'
-          }
+          },
+          expected.species[1]
         ]
       }
     ]
@@ -290,7 +309,7 @@ describe('commodity details routes', () => {
       visit.journeyId,
       {
         organisationId: auth.credentials.organisationId,
-        notification: { commodities }
+        notification: { commodities: [expected] }
       }
     )
   })

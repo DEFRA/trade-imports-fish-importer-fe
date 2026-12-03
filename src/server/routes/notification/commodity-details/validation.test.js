@@ -52,6 +52,26 @@ describe('Commodity details validation', () => {
     )
   })
 
+  test.each([
+    [0.1, 0.2, 0.30000000000000004],
+    [1, 1e-17, 1]
+  ])('rejects an inexact total for %s kg and %s kg', (first, second, total) => {
+    const commodities = JSON.stringify([
+      {
+        ...salmon,
+        species: [
+          { ...salmon.species[0], netWeightKg: first },
+          { speciesCode: 'COH', commonName: 'Coho salmon', netWeightKg: second }
+        ],
+        totalNetWeightKg: total
+      }
+    ])
+
+    expect(() => validateSubmittedCommodities({ commodities })).toThrow(
+      expect.objectContaining({ statusCode: 400 })
+    )
+  })
+
   test('rejects duplicate species codes regardless of casing or whitespace', () => {
     const [species] = salmon.species
     const commodities = JSON.stringify([
