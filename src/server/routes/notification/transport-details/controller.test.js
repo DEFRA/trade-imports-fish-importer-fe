@@ -273,9 +273,14 @@ describe('transport details routes', () => {
     journey.crumb = load(returned.payload)('form input[name="crumb"]').val()
     expect((await submit(journey, 'ROAD_VEHICLE')).statusCode).toBe(303)
     expect(notificationsClient.create).toHaveBeenCalledTimes(1)
-    expect(
-      notificationsClient.update.mock.calls.map((call) => call[1])
-    ).toEqual([id, id])
+    expect(notificationsClient.update).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      id,
+      {
+        organisationId,
+        notification: { transport: { mode: 'ROAD_VEHICLE' } }
+      }
+    )
   })
 
   test('Start now begins a distinct notification after saving transport details', async () => {

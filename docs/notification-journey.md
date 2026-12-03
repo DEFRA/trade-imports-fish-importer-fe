@@ -186,7 +186,7 @@ The POST controller in `src/server/routes/notification/commodity-details/control
 
 - The list must contain at least one commodity. Each commodity requires a `commodityCode`, a `totalNetWeightKg` and at least one species; `description` is optional.
 - Each species requires a `speciesCode`, a `commonName` and a `netWeightKg`; `scientificName` is optional.
-- Weights must be finite and greater than zero. The sum of the species weights must equal the commodity's `totalNetWeightKg`.
+- Weights must be finite and greater than zero. The server checks that the commodity's `totalNetWeightKg` exactly equals the decimal sum of its species weights (for example, `0.1` kg and `0.2` kg total `0.3` kg). The sum comes from `sumSpeciesWeights()` in `src/common/commodity-weights.js`, which the browser also uses. It rejects a total that overflows or cannot be sent exactly as a JSON number, and the server treats that as invalid. Weights and totals are sent to the API as JSON numbers.
 - Each commodity code must be unique in the list and present in the server reference data. Each species code must be unique within its commodity and present in that commodity's species list. The server trims surrounding whitespace and compares codes without regard to case for both lookup and duplicate detection.
 
 Before saving, the handler replaces the browser labels with the reference data's commodity `name` (saved as `description`) and the species `commonName` and `scientificName`. If the reference data has no scientific name, the handler omits it. The saved codes come from the reference data's commodity `code` and species `faoCode`. The validated weights are unchanged.

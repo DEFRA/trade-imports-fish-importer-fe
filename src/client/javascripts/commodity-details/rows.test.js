@@ -40,6 +40,18 @@ test('restores saved rows and uses the first description when grouping a new spe
   })
 })
 
+test.each([
+  ['0.1', '0.2', 0.3],
+  ['0.0000001', '0.00000001', 1.1e-7]
+])('sums %s kg and %s kg as exact decimals', (first, second, total) => {
+  const rows = []
+  expect(addCommodityRow(rows, commodity, cod, first)).toEqual([])
+  expect(addCommodityRow(rows, commodity, haddock, second)).toEqual([])
+
+  const { commodities } = prepareCommoditySubmission(rows, emptyFields)
+  expect(commodities[0].totalNetWeightKg).toBe(total)
+})
+
 test('keeps reference names for a new commodity', () => {
   const rows = []
 
@@ -99,6 +111,21 @@ test('rejects individually finite weights that overflow their commodity total', 
     error: {
       id: 'weight',
       message: 'The total weight for a commodity is too large'
+    }
+  })
+})
+
+test('rejects weights whose exact total cannot be sent as a JSON number', () => {
+  const rows = []
+  expect(addCommodityRow(rows, commodity, cod, '1')).toEqual([])
+  expect(
+    addCommodityRow(rows, commodity, haddock, '0.00000000000000001')
+  ).toEqual([])
+
+  expect(prepareCommoditySubmission(rows, emptyFields)).toEqual({
+    error: {
+      id: 'weight',
+      message: 'Enter weights for the commodity with fewer digits'
     }
   })
 })

@@ -1,3 +1,5 @@
+import { sumSpeciesWeights } from '#/common/commodity-weights.js'
+
 const normalize = (value) => value.trim().toLowerCase()
 
 function isValidWeight(trimmed, number) {
@@ -88,20 +90,9 @@ export function prepareCommoditySubmission(rows, { code, species, weight }) {
       commodity = {
         commodityCode: row.commodityCode,
         description: row.description,
-        species: [],
-        totalNetWeightKg: 0
+        species: []
       }
       grouped.set(key, commodity)
-    }
-
-    commodity.totalNetWeightKg += row.netWeightKg
-    if (!Number.isFinite(commodity.totalNetWeightKg)) {
-      return {
-        error: {
-          id: 'weight',
-          message: 'The total weight for a commodity is too large'
-        }
-      }
     }
 
     commodity.species.push({
@@ -110,6 +101,23 @@ export function prepareCommoditySubmission(rows, { code, species, weight }) {
       ...(row.scientificName ? { scientificName: row.scientificName } : {}),
       netWeightKg: row.netWeightKg
     })
+  }
+
+  for (const commodity of grouped.values()) {
+    const { totalNetWeightKg, error } = sumSpeciesWeights(commodity.species)
+    if (error) {
+      return {
+        error: {
+          id: 'weight',
+          message:
+            error === 'overflow'
+              ? 'The total weight for a commodity is too large'
+              : 'Enter weights for the commodity with fewer digits'
+        }
+      }
+    }
+
+    commodity.totalNetWeightKg = totalNetWeightKg
   }
 
   return { commodities: [...grouped.values()] }
