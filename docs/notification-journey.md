@@ -1,21 +1,21 @@
 # Notification journey
 
-The [router plugin](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/plugins/router.js) registers the guidance, transport details, and consignment details pages. Their code lives under [`src/server/routes/notification`](https://github.com/DEFRA/trade-imports-fish-importer-fe/tree/main/src/server/routes/notification).
+The [router plugin](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/plugins/router.js) registers the guidance, transport details, consignment details and commodity details pages. Their code lives under [`src/server/routes/notification`](https://github.com/DEFRA/trade-imports-fish-importer-fe/tree/main/src/server/routes/notification).
 
-The forward journey is guidance -> transport details -> consignment details, followed by a redirect to `/notification/commodity-details`. That route is not yet registered and returns 404 until the commodity details page is integrated. Back links on the implemented journey pages follow the reverse order, with guidance returning to the home page.
+The forward journey is guidance -> transport details -> consignment details -> commodity details. Back links follow the reverse order, with guidance returning to the home page. The commodity details page has no onward page: after a confirmed save the browser stays on it.
 
 ## Route guarding
 
-Transport and consignment routes use the shared [notification journey guard](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/guard.js) through Hapi's route-level `onPostAuth` extension. It runs on GET and POST after session loading, authentication and CSRF checks, but before form validation and the page handler.
+Transport, consignment and commodity routes use the shared [notification journey guard](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/guard.js) through Hapi's route-level `onPostAuth` extension. It runs on GET and POST after session loading, authentication and CSRF checks, but before form validation and the page handler.
 
-- Without a notification started for the signed-in organisation, both pages redirect with 303 to guidance, except for a valid Transport POST. Transport validates the submitted form in this case: a valid submission shows the existing 400 "Your session has expired" response; an invalid submission redirects to guidance. Neither saves anything.
-- Consignment additionally requires a saved notification for the active draft ID. The API response contract requires valid transport details, so a saved notification establishes this prerequisite without a separate session progress counter. An unsaved draft redirects with 303 to transport details, even when the submitted arrival fields are invalid.
+- Without a notification started for the signed-in organisation, these pages redirect with 303 to guidance, except for a valid Transport POST. Transport validates the submitted form in this case: a valid submission shows the existing 400 "Your session has expired" response; an invalid submission redirects to guidance. Neither saves anything.
+- Consignment and commodity details also require a saved notification for the active draft ID. An unsaved draft redirects with 303 to transport details before form validation or commodity reference data is loaded.
 - With an active draft, POST forms must carry its `journeyId`. A missing or different ID is rejected without saving or displaying validation errors. Once the page's prerequisites are met, the rejected submission redirects with 303 to that same page for the current notification. No message or banner is added; the rejection is logged. Rendering and saving use the draft checked by the guard, not the result of a second lookup that could pick up a newer Start.
 - Completed pages remain accessible and pre-fill their saved answers. Revisiting or editing transport does not clear saved arrival details. Only persisted answers establish progress; page visits and invalid submissions do not unlock later pages.
 - Viewing guidance does not reset access. Starting a different notification replaces the active draft ID, so the previous notification's saved transport cannot unlock consignment for the new one.
 - Backend and cache failures propagate to the normal error response rather than being treated as an unfinished prerequisite.
 
-The guard controls access and stale-form rejection, not successful onward navigation. In particular, it does not change the consignment redirect to the unimplemented commodity details page.
+The guard controls access and stale-form rejection, not successful onward navigation.
 
 ## Guidance page
 
@@ -43,7 +43,7 @@ The `transportMethod` radios submit the API's **transport mode** codes. The form
 
 The draft service saves the selected value as `notification.transport.mode`. When the importer returns, the saved mode selects the matching radio without translation.
 
-- Guidance, transport and consignment forms carry a hidden `journeyId` field (a UUID). The guidance page generates a fresh one per render; the question pages use the active draft ID, including on validation-error redisplay.
+- Guidance, transport, consignment and commodity forms carry a hidden `journeyId` field (a UUID). The guidance page generates a fresh one per render; the question pages use the active draft ID, including on validation-error redisplay where applicable.
 - After the route guard passes, an invalid transport selection re-renders the page with status 400, an error summary and the message "Select how the consignment is being transported", and the page title is prefixed with `Error:`.
 - The template includes the CSRF `crumb` hidden field and a back link to `/notification/guidance`.
 
@@ -98,11 +98,11 @@ The draft service saves the selected value as `notification.transport.mode`. Whe
 
 [`client.js`](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/services/notifications/client.js) calls the backend at `NOTIFICATION_API_URL`, which defaults to `http://localhost:8085` locally and to `https://trade-imports-fish-be.{ENVIRONMENT}.cdp-int.defra.cloud` in CDP environments; see [Configuration](configuration.md).
 
-| Operation | Request                     | Notes                                                                         |
-| --------- | --------------------------- | ----------------------------------------------------------------------------- |
-| `find`    | `GET /notifications/{id}`   | A 404 returns `null`; other non-200 statuses throw.                           |
-| `create`  | `POST /notifications`       | Sends an `Idempotency-Key` header equal to the draft ID; 200 or 201 accepted. |
-| `update`  | `PATCH /notifications/{id}` | 200 accepted; transport and consignment details can be patched independently. |
+| Operation | Request                     | Notes                                                                           |
+| --------- | --------------------------- | ------------------------------------------------------------------------------- |
+| `find`    | `GET /notifications/{id}`   | A 404 returns `null`; other non-200 statuses throw.                             |
+| `create`  | `POST /notifications`       | Sends an `Idempotency-Key` header equal to the draft ID; 200 or 201 accepted.   |
+| `update`  | `PATCH /notifications/{id}` | 200 accepted; transport, consignment and commodity details are sent separately. |
 
 Each write sends `Content-Type: application/json` with only the signed-in organisation and the notification section being changed. A transport patch is:
 
@@ -167,15 +167,46 @@ Successful responses include the following required envelope. The optional `arri
 - The matching backend returns 201 for creation and 200 for an identical creation replay, both with `Location`; the journey UUID becomes the notification ID. The client accepts these statuses without adding a separate `Location` validation requirement.
 - PATCH returns 200 even for an unchanged mode. The matching backend contract refreshes `updatedAt` after successful saves; the frontend does not skip unchanged saves or generate timestamps itself.
 - GET returns 200 with current state. Only GET 404 returns `null`; failed writes, other unexpected statuses, malformed responses and network/timeout errors propagate as failures and do not produce a successful browser redirect.
+- A 409 on a write throws an error with `statusCode: 409` and a message specific to creation or update. A 409 on GET is treated like any other unexpected read status.
 - The configured tracing header (`TRACING_HEADER`) is forwarded when present on the incoming request.
 - Redirects are not followed, and requests time out after 10 seconds.
 - Joi requires `id` (UUID), `reference` (pattern `GBN-FIS-NN-XXXXX`), `status` of `DRAFT`, `organisationId`, ISO `createdAt` and `updatedAt`, and nested `notification.transport.mode` in the canonical set. `notification.arrival` is optional; when present its port code, date, time and `expectedArrivalAt` are validated. Additional arrival fields such as `borderControlPost` are accepted and preserved. Legacy flat responses are not an alternative contract.
 - Optional `countryOfExport`, `exportRegion` and `ched` are validated when present. The CHED reference can be absent or an older string format on read, so users can correct it; malformed response structures are rejected.
-- The returned `id` must match the request. For writes, the organisation and every submitted notification field must match the response in the same canonical form as the request. For export details the client also checks the expected derived region and, for an EU save, that `ched` is absent.
+- The returned `id` must match the request. For writes, the organisation and submitted notification fields must match the response. For export details the client also checks the expected derived region and, for an EU save, that `ched` is absent. For commodities, the client matches by commodity and species code rather than list order and checks weights and names against the values it sent. Codes are trimmed and case-folded for matching, and the check fails if the response repeats a commodity or a species code within a commodity.
 - Validation preserves additional response sections and metadata, including within `notification` and `transport`. It checks the required frontend subset, not the complete backend schema, and does not reject or strip sections simply because the frontend cannot edit them.
+
+## Commodity details page
+
+### Loading the form
+
+After the journey guard passes, `GET /notification/commodity-details` loads [commodity reference data](reference-data.md) and renders the form with the reference data, any saved commodities and the draft ID. It returns an HTTP 503 error page if the reference data cannot be loaded. The [client module](client-assets.md#commodity-details-module) builds the dropdowns and renders the saved rows from the embedded data.
+
+### Validating and saving selections
+
+The POST controller in `src/server/routes/notification/commodity-details/controller.js` reads the grouped list from the `commodities` field. It uses `src/server/routes/notification/commodity-details/validation.js` to check the structure, duplicate codes and weights before loading reference data to check membership:
+
+- The list must contain at least one commodity. Each commodity requires a `commodityCode`, a `totalNetWeightKg` and at least one species; `description` is optional.
+- Each species requires a `speciesCode`, a `commonName` and a `netWeightKg`; `scientificName` is optional.
+- Weights must be finite and greater than zero. The server checks that the commodity's `totalNetWeightKg` exactly equals the decimal sum of its species weights (for example, `0.1` kg and `0.2` kg total `0.3` kg). The sum comes from `sumSpeciesWeights()` in `src/common/commodity-weights.js`, which the browser also uses. It rejects a total that overflows or cannot be sent exactly as a JSON number, and the server treats that as invalid. Weights and totals are sent to the API as JSON numbers.
+- Each commodity code must be unique in the list and present in the server reference data. Each species code must be unique within its commodity and present in that commodity's species list. The server trims surrounding whitespace and compares codes without regard to case for both lookup and duplicate detection.
+
+Before saving, the handler replaces the browser labels with the reference data's commodity `name` (saved as `description`) and the species `commonName` and `scientificName`. If the reference data has no scientific name, the handler omits it. The saved codes come from the reference data's commodity `code` and species `faoCode`. The validated weights are unchanged.
+
+The [draft service](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/services/notifications/draft-session.js) sends these values as `notification.commodities` in a PATCH to the draft checked by the guard, without a second journey lookup. The [API client](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/services/notifications/client.js) checks that the returned list matches what it sent before the handler reports success.
+
+| HTTP status | JSON response and meaning                                                                                                                         |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 200         | `{"success":true}`: the save was confirmed.                                                                                                       |
+| 400         | `{"message":"Check the commodity details and try again."}`: validation failed and the handler did not attempt to save.                            |
+| 409         | A `message` describing the draft conflict.                                                                                                        |
+| 500         | `{"message":"We could not confirm that your commodity details were saved. Try again later."}`: the handler could not attempt or confirm the save. |
+
+If reference data is unavailable during POST, the handler returns 500 **without** attempting to save. Other 500 responses, such as a mismatch in the returned commodity list, do not establish whether the backend saved the changes.
+
+In `src/server/routes/notification/commodity-details/`, `validation.test.js` checks submission rules, reference membership and canonical values. `controller.test.js` checks rendering, redirects, saves and errors through `server.inject()` with reference data and the notification API client mocked.
 
 ## Validation boundaries and release dependency
 
 The existing [API-client tests](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/services/notifications/client.test.js) mock fetch. [Draft-session tests](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/services/notifications/draft-session.test.js) mock the API client, while the [transport-route tests](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/transport-details/controller.test.js) and [consignment-route tests](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/consignment-details/controller.test.js) exercise the real frontend through `server.inject()` with that client mocked. The [arrival-validation tests](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/consignment-details/validation.test.js) cover form validation and API formatting; [transport-model tests](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/transport-details/model.test.js) exercise transport form presentation. These tests cover the frontend contract and recovery safeguards; they do not prove compatibility with a running backend or backend timestamp refresh behaviour. Real frontend-backend checks must be reported separately.
 
-This frontend requires the matching backend release implementing nested canonical transport creation, transport, arrival and export-details PATCH, and GET as described above. It has no legacy API compatibility path. See [Deployment](deployment.md#notification-api-release-dependency) for the release dependency; coordination remains a separate team decision.
+This frontend requires a backend that supports nested canonical transport creation, PATCH for transport, consignment and commodity details, and GET as described above. It has no legacy API compatibility path. See [Deployment](deployment.md#notification-api-release-dependency) for the release dependency; coordination remains a separate team decision.

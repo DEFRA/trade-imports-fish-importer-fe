@@ -2,6 +2,7 @@ import * as cheerio from 'cheerio'
 import { createServer } from '#/server/server.js'
 import { config } from '#/config/config.js'
 import { notificationsClient } from '#/server/services/notifications/client.js'
+import { getCommodities } from '#/server/services/reference-data/commodities.js'
 import {
   cookieHeader,
   mockNotificationDrafts,
@@ -9,6 +10,7 @@ import {
 } from '#/test-helpers/notification-journey.js'
 
 vi.mock('#/server/services/notifications/client.js')
+vi.mock('#/server/services/reference-data/commodities.js')
 
 const url = '/notification/consignment-details'
 const transportUrl = '/notification/transport-details'
@@ -84,7 +86,7 @@ describe('Consignment details journey', () => {
     ).toBe(false)
   }
 
-  async function startJourney(jar = {}) {
+  async function startNotification(jar) {
     const guidance = await server.inject({
       method: 'GET',
       url: '/notification/guidance',
@@ -93,19 +95,25 @@ describe('Consignment details journey', () => {
     })
     receiveCookies(jar, guidance)
     const $ = cheerio.load(guidance.payload)
+    const formTokens = {
+      crumb: $('form input[name="crumb"]').val(),
+      journeyId: $('form input[name="journeyId"]').val()
+    }
     const started = await server.inject({
       method: 'POST',
       url: '/notification/guidance',
       auth,
       headers: { cookie: cookieHeader(jar) },
-      payload: {
-        crumb: $('form input[name="crumb"]').val(),
-        journeyId: $('form input[name="journeyId"]').val()
-      }
+      payload: formTokens
     })
     expect(started.statusCode).toBe(303)
     expect(started.headers.location).toBe(transportUrl)
     receiveCookies(jar, started)
+    return formTokens
+  }
+
+  async function startJourney(jar = {}) {
+    await startNotification(jar)
     const journey = await server.inject({
       method: 'GET',
       url: transportUrl,
@@ -120,20 +128,24 @@ describe('Consignment details journey', () => {
   async function startDraft(jar = {}) {
     const { journey } = await startJourney(jar)
     const $ = cheerio.load(journey.payload)
+    await saveTransport(jar, {
+      crumb: $('form input[name="crumb"]').val(),
+      journeyId: $('form input[name="journeyId"]').val()
+    })
+    return jar
+  }
+
+  async function saveTransport(jar, formTokens) {
     const saved = await server.inject({
       method: 'POST',
       url: transportUrl,
       auth,
       headers: { cookie: cookieHeader(jar) },
-      payload: {
-        transportMethod: 'AIR_FREIGHT',
-        crumb: $('form input[name="crumb"]').val(),
-        journeyId: $('form input[name="journeyId"]').val()
-      }
+      payload: { transportMethod: 'AIR_FREIGHT', ...formTokens }
     })
     expect(saved.statusCode).toBe(303)
+    expect(saved.headers.location).toBe(url)
     receiveCookies(jar, saved)
-    return jar
   }
 
   async function visitArrival(jar) {
@@ -1004,8 +1016,9 @@ describe('Consignment details journey', () => {
     }
   )
 
-  test('saves an arrival and pre-fills it when the user returns', async () => {
-    const jar = await startDraft()
+  test('saves an arrival, continues to commodity details, and pre-fills the saved arrival on return', async () => {
+    const jar = {}
+    await saveTransport(jar, await startNotification(jar))
     const response = await postArrival(jar, { 'arrival-month': 'November' })
 
     expect(response.statusCode).toBe(303)
@@ -1026,22 +1039,25 @@ describe('Consignment details journey', () => {
       }
     )
 
+    getCommodities.mockResolvedValueOnce([
+      {
+        code: '03021400',
+        name: 'Fresh salmon',
+        species: [{ faoCode: 'SAL', commonName: 'Atlantic salmon' }]
+      }
+    ])
     const destination = await server.inject({
       method: 'GET',
       url: response.headers.location,
-      auth
+      auth,
+      headers: { cookie: cookieHeader(jar) }
     })
     const $ = cheerio.load(destination.payload)
 
-    expect(destination.statusCode).toBe(404)
-    expect($('head > title').text().trim()).toBe(
-      `Page not found | ${config.get('serviceName')}`
+    expect(destination.statusCode).toBe(200)
+    expect($('main h1').text().trim()).toBe(
+      'Tell us about the seafood you are importing'
     )
-    expect($('header').length).toBeGreaterThan(0)
-    expect($('footer').length).toBeGreaterThan(0)
-    expect($('main h1')).toHaveLength(1)
-    expect($('main h1').text().trim()).toBe('404')
-    expect($('main').text()).toContain('Page not found')
 
     const back = cheerio.load((await visitArrival(jar)).payload)
 

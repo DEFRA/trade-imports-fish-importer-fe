@@ -111,10 +111,7 @@ export async function saveDraft(request, mode, draft) {
   return notification
 }
 
-export async function saveConsignmentDetails(request, details, notification) {
-  if (!notification) {
-    throw new Error('No saved notification for consignment details')
-  }
+async function saveNotificationDetails(request, details, notification) {
   const updated = await notificationsClient.update(request, notification.id, {
     organisationId: organisationOf(request),
     notification: details
@@ -124,4 +121,22 @@ export async function saveConsignmentDetails(request, details, notification) {
   }
   await remember(request, updated)
   return updated
+}
+
+export async function saveConsignmentDetails(request, details, notification) {
+  if (!notification) {
+    throw new Error('No saved notification for consignment details')
+  }
+  return saveNotificationDetails(request, details, notification)
+}
+
+export async function saveCommodities(request, details, notification) {
+  if (!notification) {
+    throw new Error('The notification draft must be saved before commodities')
+  }
+  return saveNotificationDetails(
+    request,
+    { commodities: details },
+    notification
+  )
 }

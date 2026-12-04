@@ -1,0 +1,125 @@
+import {
+  FakeElement,
+  stubDocument
+} from '#/test-helpers/commodity-details-dom.js'
+
+import { initCommodityDetails } from './index.js'
+
+const reference = [
+  {
+    code: '03025200',
+    name: 'Haddock (fresh)',
+    species: [{ faoCode: 'HAD', commonName: 'Haddock' }]
+  },
+  {
+    code: '03025110',
+    name: 'Cod (fresh)',
+    species: [{ faoCode: 'COD', commonName: 'Cod' }]
+  }
+]
+const savedCod = {
+  commodityCode: '03025110',
+  species: [{ speciesCode: 'COD', commonName: 'Cod', netWeightKg: 5 }]
+}
+
+function createForm(saved = []) {
+  const elements = {
+    '#commodityCode': new FakeElement(),
+    '#species': new FakeElement(),
+    '#weight': new FakeElement(),
+    '#commodity-options': new FakeElement(),
+    '#species-options': new FakeElement(),
+    '[data-rows]': new FakeElement(),
+    '[data-commodity-summary]': new FakeElement(),
+    '[data-errors]': new FakeElement(),
+    '[data-commodities]': new FakeElement(),
+    '.app-commodity-dropdown__toggle': new FakeElement(),
+    '[data-add-commodity]': new FakeElement()
+  }
+  elements['#species'].querySelector = () => null
+  const form = Object.assign(new EventTarget(), {
+    action: '/notification/commodity-details',
+    dataset: {
+      reference: JSON.stringify(reference),
+      saved: JSON.stringify(saved)
+    },
+    querySelector: (selector) => elements[selector] ?? null,
+    querySelectorAll: () => []
+  })
+  stubDocument((selector) =>
+    selector === '[data-commodity-form]' ? form : null
+  )
+  initCommodityDetails()
+  return { form, elements }
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+test('restores saved rows and renders a new row after choosing a commodity and species', () => {
+  const { elements } = createForm([savedCod])
+  const code = elements['#commodityCode']
+  const species = elements['#species']
+  const weight = elements['#weight']
+  const table = elements['[data-rows]']
+  const summary = elements['[data-commodity-summary]']
+  const rowValues = () =>
+    table.children.map((row) =>
+      row.children.slice(0, 3).map((cell) => cell.textContent)
+    )
+  expect(summary.hidden).toBe(false)
+  expect(rowValues()).toEqual([['03025110', 'Cod', '5']])
+
+  code.trigger('focus')
+  const commodityOptions = elements['#commodity-options'].children
+  expect(
+    commodityOptions.map((option) => option.children[0].textContent)
+  ).toEqual(['03025110', '03025200'])
+  commodityOptions[1].trigger('mousedown')
+  species.trigger('keydown', { key: 'ArrowDown' })
+  species.trigger('keydown', { key: 'Enter' })
+  weight.value = '2.5'
+  elements['[data-add-commodity]'].trigger('click')
+
+  expect(rowValues()).toEqual([
+    ['03025110', 'Cod', '5'],
+    ['03025200', 'Haddock', '2.5']
+  ])
+  expect([code.value, species.value, weight.value]).toEqual(['', '', ''])
+
+  table.querySelectorAll('.app-remove-commodity')[0].trigger('click')
+  const [remove] = table.querySelectorAll('.app-remove-commodity')
+  expect(remove.attributes.get('aria-label')).toBe('Remove Haddock, 03025200')
+  expect(remove.focus).toHaveBeenCalledOnce()
+  remove.trigger('click')
+  expect(summary.hidden).toBe(true)
+  expect(code.focus).toHaveBeenCalledOnce()
+})
+
+test('cancels a second submission while the first save is pending', async () => {
+  const { form, elements } = createForm([savedCod])
+  const summary = elements['[data-commodity-summary]']
+  const formData = new FormData()
+  vi.stubGlobal('FormData', function () {
+    formData.set('commodities', elements['[data-commodities]'].value)
+    return formData
+  })
+  const { promise, resolve } = Promise.withResolvers()
+  const saveRequest = vi.fn().mockReturnValue(promise)
+  vi.stubGlobal('fetch', saveRequest)
+
+  form.dispatchEvent(new Event('submit', { cancelable: true }))
+  expect(saveRequest).toHaveBeenCalledOnce()
+  expect(
+    JSON.parse(saveRequest.mock.lastCall[1].body.get('commodities'))
+  ).toEqual([{ ...savedCod, totalNetWeightKg: 5 }])
+
+  const duplicate = new Event('submit', { cancelable: true })
+  form.dispatchEvent(duplicate)
+
+  resolve(Response.json({ success: true }))
+  await vi.waitFor(() => expect(summary.hidden).toBe(true))
+  expect(duplicate.defaultPrevented).toBe(true)
+  expect(saveRequest).toHaveBeenCalledOnce()
+})
