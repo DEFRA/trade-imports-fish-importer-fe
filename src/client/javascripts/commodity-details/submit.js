@@ -24,7 +24,7 @@ export async function submitCommodityForm(form) {
 
     const result = await response.json()
     if (result.success) {
-      return {}
+      return result.redirectUrl ? { redirectUrl: result.redirectUrl } : {}
     }
     return {
       error: {
