@@ -1,5 +1,5 @@
 const weightFormatter = new Intl.NumberFormat('en-GB', {
-  maximumSignificantDigits: 21
+  maximumFractionDigits: 3
 })
 
 export function commodityReviewRows(commodities) {
