@@ -43,6 +43,12 @@ function populateCommodityOptions(options, matches, onSelect) {
   })
 }
 
+function getArrowIndex(key, currentIndex, matchCount) {
+  return key === 'ArrowDown'
+    ? Math.min(currentIndex + 1, matchCount - 1)
+    : Math.max(currentIndex - 1, 0)
+}
+
 export function initCommodityPicker(
   { input, options, toggle },
   commodities,
@@ -70,7 +76,7 @@ export function initCommodityPicker(
     activeIndex = -1
   }
 
-  const navigate = (event, currentActiveIndex) => {
+  const navigate = (event, currentIndex) => {
     if (event.key === 'Escape') {
       return closeOptions(input, options)
     }
@@ -80,22 +86,21 @@ export function initCommodityPicker(
       if (options.hidden) {
         showMatches()
       }
-      if (!matches.length) return -1
+      if (!matches.length) {
+        return -1
+      }
 
-      const index =
-        event.key === 'ArrowDown'
-          ? Math.min(currentActiveIndex + 1, matches.length - 1)
-          : Math.max(currentActiveIndex - 1, 0)
+      const index = getArrowIndex(event.key, currentIndex, matches.length)
       highlightOption(input, options, index)
       return index
     }
 
-    if (event.key === 'Enter' && currentActiveIndex >= 0) {
+    if (event.key === 'Enter' && currentIndex >= 0) {
       event.preventDefault()
-      select(matches[currentActiveIndex])
+      select(matches[currentIndex])
     }
 
-    return currentActiveIndex
+    return currentIndex
   }
 
   input.addEventListener('focus', filterAndShow)
@@ -105,7 +110,9 @@ export function initCommodityPicker(
     input.focus()
     if (wasOpen) {
       activeIndex = closeOptions(input, options)
-    } else if (options.hidden) {
+      return
+    }
+    if (options.hidden) {
       filterAndShow()
     }
   })

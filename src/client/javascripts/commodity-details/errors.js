@@ -1,5 +1,10 @@
 import { createElement } from './dom.js'
 
+const ariaInvalid = 'aria-invalid'
+const ariaDescribedBy = 'aria-describedby'
+const formGroupSelector = '.govuk-form-group'
+const formGroupErrorClass = 'govuk-form-group--error'
+
 function createErrorSummary(errors) {
   const summary = createElement('div', '', 'govuk-error-summary')
   summary.setAttribute('role', 'alert')
@@ -27,23 +32,21 @@ function clearInlineErrors(form) {
 
 function clearInputErrors(inputs) {
   for (const input of inputs) {
-    input.removeAttribute('aria-invalid')
-    input.removeAttribute('aria-describedby')
-    input
-      .closest('.govuk-form-group')
-      ?.classList.remove('govuk-form-group--error')
+    input.removeAttribute(ariaInvalid)
+    input.removeAttribute(ariaDescribedBy)
+    input.closest(formGroupSelector)?.classList.remove(formGroupErrorClass)
   }
 }
 
 function attachInlineError(form, inputId, message) {
   const input = form.querySelector(`#${inputId}`)
-  if (!input?.closest('.govuk-form-group')) {
+  const group = input?.closest(formGroupSelector)
+  if (!group) {
     return
   }
-  const group = input.closest('.govuk-form-group')
-  group.classList.add('govuk-form-group--error')
-  input.setAttribute('aria-invalid', 'true')
-  input.setAttribute('aria-describedby', `${inputId}-error`)
+  group.classList.add(formGroupErrorClass)
+  input.setAttribute(ariaInvalid, 'true')
+  input.setAttribute(ariaDescribedBy, `${inputId}-error`)
   const inline = createElement('p', message, 'govuk-error-message')
   inline.id = `${inputId}-error`
   inline.dataset.inlineError = ''
@@ -88,10 +91,10 @@ export function displayErrors(form, errorContainer, inputs, errors) {
       `#${rowErrors.map((e) => e.id).join(', #')}`
     )
     rowErrorsGroup.forEach((input) => {
-      const group = input.closest('.govuk-form-group')
+      const group = input.closest(formGroupSelector)
       if (group) {
-        group.classList.add('govuk-form-group--error')
-        input.setAttribute('aria-invalid', 'true')
+        group.classList.add(formGroupErrorClass)
+        input.setAttribute(ariaInvalid, 'true')
       }
     })
 
@@ -101,7 +104,7 @@ export function displayErrors(form, errorContainer, inputs, errors) {
     rowContainer.after(inline)
 
     rowErrorsGroup.forEach((input) => {
-      input.setAttribute('aria-describedby', `${inlineId}-error`)
+      input.setAttribute(ariaDescribedBy, `${inlineId}-error`)
     })
   }
 

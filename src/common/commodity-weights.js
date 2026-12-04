@@ -31,8 +31,11 @@ export function sumSpeciesWeights(species) {
 
   // Check that JSON will send the exact decimal sum, not a rounded total.
   const encoded = decimalParts(totalNetWeightKg)
-  const scale = Math.max(sum.scale, encoded.scale)
-  if (unitsAtScale(sum, scale) !== unitsAtScale(encoded, scale)) {
+  const comparisonScale = Math.max(sum.scale, encoded.scale)
+  if (
+    unitsAtScale(sum, comparisonScale) !==
+    unitsAtScale(encoded, comparisonScale)
+  ) {
     return { error: 'precision' }
   }
 

@@ -28,8 +28,12 @@ function populateSpeciesOptions(options, species, onSelect) {
 }
 
 function getArrowNavigationIndex(key, currentActiveIndex, itemsLength) {
-  if (key === 'Home') return 0
-  if (key === 'End') return itemsLength - 1
+  if (key === 'Home') {
+    return 0
+  }
+  if (key === 'End') {
+    return itemsLength - 1
+  }
   if (key === 'ArrowDown') {
     return Math.min(currentActiveIndex + 1, itemsLength - 1)
   }
@@ -64,6 +68,49 @@ function findSpeciesByPrefix(event, items) {
   )
 }
 
+function navigateSpecies(
+  event,
+  items,
+  currentActiveIndex,
+  { input, options, show, select }
+) {
+  if (event.key === 'Escape') {
+    return closeOptions(input, options)
+  }
+
+  if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+    event.preventDefault()
+    if (options.hidden) {
+      show(items)
+    }
+    if (!items.length) {
+      return -1
+    }
+
+    const index = getArrowNavigationIndex(
+      event.key,
+      currentActiveIndex,
+      items.length
+    )
+    highlightOption(input, options, index)
+    return index
+  }
+
+  if (event.key === 'Enter' || event.key === ' ') {
+    event.preventDefault()
+    if (options.hidden) {
+      return show(items)
+    }
+    if (currentActiveIndex >= 0) {
+      select(items[currentActiveIndex])
+      return currentActiveIndex
+    }
+    return closeOptions(input, options)
+  }
+
+  return currentActiveIndex
+}
+
 export function initSpeciesPicker(input, options, getSpecies) {
   let activeIndex = -1
 
@@ -85,42 +132,6 @@ export function initSpeciesPicker(input, options, getSpecies) {
     options.hidden = false
     input.setAttribute('aria-expanded', 'true')
     return -1
-  }
-
-  const navigate = (event, items, currentActiveIndex) => {
-    if (event.key === 'Escape') {
-      return closeOptions(input, options)
-    }
-
-    if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
-      event.preventDefault()
-      if (options.hidden) {
-        show(items)
-      }
-      if (!items.length) return -1
-
-      const index = getArrowNavigationIndex(
-        event.key,
-        currentActiveIndex,
-        items.length
-      )
-      highlightOption(input, options, index)
-      return index
-    }
-
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault()
-      if (options.hidden) {
-        return show(items)
-      }
-      if (currentActiveIndex >= 0) {
-        select(items[currentActiveIndex])
-        return currentActiveIndex
-      }
-      return closeOptions(input, options)
-    }
-
-    return currentActiveIndex
   }
 
   input.addEventListener('click', () => {
@@ -150,7 +161,12 @@ export function initSpeciesPicker(input, options, getSpecies) {
         highlightOption(input, options, index)
       }
     } else {
-      activeIndex = navigate(event, items, activeIndex)
+      activeIndex = navigateSpecies(event, items, activeIndex, {
+        input,
+        options,
+        show,
+        select
+      })
     }
   })
 

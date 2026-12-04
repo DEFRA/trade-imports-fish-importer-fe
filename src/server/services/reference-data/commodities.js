@@ -14,7 +14,7 @@ const canUseSeededCommodities = seededCommodityEnvironments.has(
   process.env.ENVIRONMENT
 )
 
-let commoditiesPromise
+let commoditiesPromise = null
 
 function validateCommodities(data) {
   if (!Array.isArray(data) || data.length === 0) {
@@ -122,7 +122,7 @@ async function readSeededCommodities() {
 export async function getCommodities(logger) {
   if (!commoditiesPromise) {
     commoditiesPromise = loadCommodities(logger).catch((error) => {
-      commoditiesPromise = undefined
+      commoditiesPromise = null
       throw error
     })
   }

@@ -37,26 +37,8 @@ function renderCommodityRows(table, summary, rows, onRemove) {
   })
 }
 
-export function initCommodityDetails() {
-  const form = document.querySelector('[data-commodity-form]')
-  if (!form) {
-    return
-  }
-
-  const commodities = JSON.parse(form.dataset.reference).sort((a, b) =>
-    a.code.localeCompare(b.code)
-  )
-  const rows = flattenSavedCommodities(JSON.parse(form.dataset.saved))
-  const codeInput = form.querySelector('#commodityCode')
-  const speciesInput = form.querySelector('#species')
-  const weightInput = form.querySelector('#weight')
-  const table = form.querySelector('[data-rows]')
-  const summary = form.querySelector('[data-commodity-summary]')
-  const errorContainer = form.querySelector('[data-errors]')
-  const commoditiesInput = form.querySelector('[data-commodities]')
-
+function initCommoditySelection(form, codeInput, speciesInput, commodities) {
   let selected
-  let submitting = false
 
   const resetSpecies = initSpeciesPicker(
     speciesInput,
@@ -76,50 +58,17 @@ export function initCommodityDetails() {
     }
   )
 
-  const showErrors = (errors) => {
-    displayErrors(
-      form,
-      errorContainer,
-      [codeInput, speciesInput, weightInput],
-      errors
-    )
-  }
+  return { getSelectedCommodity: () => selected, resetCommodity }
+}
 
-  const renderRows = () => {
-    renderCommodityRows(table, summary, rows, (index) => {
-      rows.splice(index, 1)
-      renderRows()
-      showErrors([])
-      const focusTarget =
-        table.querySelectorAll('.app-remove-commodity')[
-          Math.min(index, rows.length - 1)
-        ] ?? codeInput
-      focusTarget.focus()
-    })
-  }
+function bindCommoditySubmission(
+  form,
+  { rows, codeInput, speciesInput, weightInput, renderRows, showErrors }
+) {
+  const commoditiesInput = form.querySelector('[data-commodities]')
+  let submitting = false
 
-  const handleAddCommodity = () => {
-    const selectedSpecies = selected?.species.find(
-      (item) => item.faoCode === speciesInput.value
-    )
-    const errors = addCommodityRow(
-      rows,
-      selected,
-      selectedSpecies,
-      weightInput.value
-    )
-    if (errors.length) {
-      showErrors(errors)
-      return
-    }
-
-    weightInput.value = ''
-    resetCommodity()
-    renderRows()
-    showErrors([])
-  }
-
-  const handleFormSubmit = async (event) => {
+  form.addEventListener('submit', async (event) => {
     event.preventDefault()
     if (submitting) {
       return
@@ -156,11 +105,82 @@ export function initCommodityDetails() {
     } finally {
       submitting = false
     }
+  })
+}
+
+export function initCommodityDetails() {
+  const form = document.querySelector('[data-commodity-form]')
+  if (!form) {
+    return
   }
 
-  form
-    .querySelector('[data-add-commodity]')
-    .addEventListener('click', handleAddCommodity)
-  form.addEventListener('submit', handleFormSubmit)
+  const commodities = JSON.parse(form.dataset.reference).sort((a, b) =>
+    a.code.localeCompare(b.code)
+  )
+  const rows = flattenSavedCommodities(JSON.parse(form.dataset.saved))
+  const codeInput = form.querySelector('#commodityCode')
+  const speciesInput = form.querySelector('#species')
+  const weightInput = form.querySelector('#weight')
+  const table = form.querySelector('[data-rows]')
+  const summary = form.querySelector('[data-commodity-summary]')
+  const errorContainer = form.querySelector('[data-errors]')
+  const { getSelectedCommodity, resetCommodity } = initCommoditySelection(
+    form,
+    codeInput,
+    speciesInput,
+    commodities
+  )
+
+  const showErrors = (errors) => {
+    displayErrors(
+      form,
+      errorContainer,
+      [codeInput, speciesInput, weightInput],
+      errors
+    )
+  }
+
+  const renderRows = () => {
+    renderCommodityRows(table, summary, rows, (index) => {
+      rows.splice(index, 1)
+      renderRows()
+      showErrors([])
+      const focusTarget =
+        table.querySelectorAll('.app-remove-commodity')[
+          Math.min(index, rows.length - 1)
+        ] ?? codeInput
+      focusTarget.focus()
+    })
+  }
+
+  form.querySelector('[data-add-commodity]').addEventListener('click', () => {
+    const selected = getSelectedCommodity()
+    const selectedSpecies = selected?.species.find(
+      (item) => item.faoCode === speciesInput.value
+    )
+    const errors = addCommodityRow(
+      rows,
+      selected,
+      selectedSpecies,
+      weightInput.value
+    )
+    if (errors.length) {
+      showErrors(errors)
+      return
+    }
+
+    weightInput.value = ''
+    resetCommodity()
+    renderRows()
+    showErrors([])
+  })
+  bindCommoditySubmission(form, {
+    rows,
+    codeInput,
+    speciesInput,
+    weightInput,
+    renderRows,
+    showErrors
+  })
   renderRows()
 }

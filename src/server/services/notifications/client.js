@@ -88,27 +88,42 @@ function normalize(value) {
   return value.trim().toLowerCase()
 }
 
-function uniqueIdentities(values, key) {
-  const identities = values.map((value) => normalize(value[key]))
-  const set = new Set(identities)
-  if (set.size !== identities.length) {
+function indexUniqueCodes(values, key) {
+  const byCode = new Map(values.map((value) => [normalize(value[key]), value]))
+  if (byCode.size !== values.length) {
     throw new Error('Returned commodities or species are duplicated')
   }
-  return set
+  return byCode
+}
+
+function verifyCommoditySpecies(submitted, returned) {
+  const returnedByCode = indexUniqueCodes(returned, 'speciesCode')
+  indexUniqueCodes(submitted, 'speciesCode')
+
+  for (const submittedSpecies of submitted) {
+    const species = returnedByCode.get(normalize(submittedSpecies.speciesCode))
+    if (
+      !species ||
+      species.commonName !== submittedSpecies.commonName ||
+      species.netWeightKg !== submittedSpecies.netWeightKg ||
+      (submittedSpecies.scientificName !== undefined &&
+        species.scientificName !== submittedSpecies.scientificName)
+    ) {
+      throw new Error('Returned species do not match submitted list')
+    }
+  }
 }
 
 function verifyCommodities(submitted, returned) {
   if (!Array.isArray(returned) || submitted.length !== returned.length) {
     throw new Error('Returned commodities do not match submitted list')
   }
-  uniqueIdentities(submitted, 'commodityCode')
-  uniqueIdentities(returned, 'commodityCode')
+  indexUniqueCodes(submitted, 'commodityCode')
+  const returnedByCode = indexUniqueCodes(returned, 'commodityCode')
 
   for (const submittedCommodity of submitted) {
-    const commodity = returned.find(
-      (item) =>
-        normalize(item.commodityCode) ===
-        normalize(submittedCommodity.commodityCode)
+    const commodity = returnedByCode.get(
+      normalize(submittedCommodity.commodityCode)
     )
     if (
       !commodity ||
@@ -121,64 +136,57 @@ function verifyCommodities(submitted, returned) {
       throw new Error('Returned commodities do not match submitted list')
     }
 
-    const returnedCodes = uniqueIdentities(commodity.species, 'speciesCode')
-    uniqueIdentities(submittedCommodity.species, 'speciesCode')
-    for (const submittedSpecies of submittedCommodity.species) {
-      const species = commodity.species.find(
-        (item) =>
-          normalize(item.speciesCode) ===
-          normalize(submittedSpecies.speciesCode)
-      )
-      if (
-        !species ||
-        !returnedCodes.has(normalize(submittedSpecies.speciesCode)) ||
-        species.commonName !== submittedSpecies.commonName ||
-        species.netWeightKg !== submittedSpecies.netWeightKg ||
-        (submittedSpecies.scientificName !== undefined &&
-          species.scientificName !== submittedSpecies.scientificName)
-      ) {
-        throw new Error('Returned species do not match submitted list')
-      }
-    }
+    verifyCommoditySpecies(submittedCommodity.species, commodity.species)
   }
+}
+
+function hasDifferentSubmittedDetails(sentDetails, returnedDetails) {
+  if (!sentDetails) {
+    return false
+  }
+  return Object.entries(sentDetails).some(([section, fields]) => {
+    // Commodities are verified separately by code, not by position.
+    if (section === 'commodities') {
+      return false
+    }
+    const returned = returnedDetails[section]
+    if (typeof fields !== 'object' || fields === null) {
+      return returned !== fields
+    }
+    return Object.entries(fields).some(
+      ([field, value]) => returned?.[field] !== value
+    )
+  })
+}
+
+function hasDifferentExportDetails(sentDetails, returnedDetails) {
+  return (
+    sentDetails?.countryOfExport !== undefined &&
+    (returnedDetails.exportRegion !==
+      (sentDetails.ched ? 'REST_OF_WORLD' : 'EU') ||
+      (!sentDetails.ched && returnedDetails.ched !== undefined))
+  )
 }
 
 function verifyNotification(notification, id, payload) {
   if (notification.id !== id) {
     throw new Error('Notification API returned a different draft identity')
   }
-  if (payload) {
-    const sentDetails = payload.notification
-    const returnedDetails = notification.notification
-    const detailsDiffer =
-      sentDetails &&
-      Object.entries(sentDetails).some(([section, fields]) => {
-        // Skip commodities verification here - it's handled separately below
-        if (section === 'commodities') {
-          return false
-        }
-        const returned = notification.notification[section]
-        if (typeof fields !== 'object' || fields === null) {
-          return returned !== fields
-        }
-        return Object.entries(fields).some(
-          ([field, value]) => returned?.[field] !== value
-        )
-      })
-    const exportDetailsDiffer =
-      sentDetails?.countryOfExport !== undefined &&
-      (returnedDetails.exportRegion !==
-        (sentDetails.ched ? 'REST_OF_WORLD' : 'EU') ||
-        (!sentDetails.ched && returnedDetails.ched !== undefined))
-    if (
-      notification.organisationId !== payload.organisationId ||
-      detailsDiffer ||
-      exportDetailsDiffer
-    ) {
-      throw new Error(
-        'Notification API response does not match the saved details'
-      )
-    }
+  if (
+    payload &&
+    (notification.organisationId !== payload.organisationId ||
+      hasDifferentSubmittedDetails(
+        payload.notification,
+        notification.notification
+      ) ||
+      hasDifferentExportDetails(
+        payload.notification,
+        notification.notification
+      ))
+  ) {
+    throw new Error(
+      'Notification API response does not match the saved details'
+    )
   }
   const commodities = payload?.commodities ?? payload?.notification?.commodities
   if (commodities) {
@@ -205,13 +213,13 @@ async function send(request, id, method, payload) {
   }
   if (!expectedStatuses(method).includes(response.status)) {
     await response.body?.cancel()
-    if (response.status === 409 && method !== 'GET') {
+    if (response.status === statusCodes.conflict && method !== 'GET') {
       const error = new Error(
         method === 'POST'
           ? 'The notification could not be created because the idempotency key conflicts with an existing request.'
           : 'The notification could not be updated because its status or organisation conflicts with this request.'
       )
-      error.statusCode = 409
+      error.statusCode = statusCodes.conflict
       throw error
     }
     throw new Error(

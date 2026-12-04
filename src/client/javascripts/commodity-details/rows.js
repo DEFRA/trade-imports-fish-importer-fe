@@ -63,25 +63,7 @@ export function flattenSavedCommodities(saved) {
   )
 }
 
-export function prepareCommoditySubmission(rows, { code, species, weight }) {
-  if (code.trim() || species || weight.trim()) {
-    return {
-      error: {
-        id: 'commodityCode',
-        message: 'Add or clear selected commodity details before continuing'
-      }
-    }
-  }
-
-  if (!rows.length) {
-    return {
-      error: {
-        id: 'commodityCode',
-        message: 'Add at least one commodity before continuing.'
-      }
-    }
-  }
-
+function groupCommodityRows(rows) {
   const grouped = new Map()
   for (const row of rows) {
     const key = normalize(row.commodityCode)
@@ -102,8 +84,30 @@ export function prepareCommoditySubmission(rows, { code, species, weight }) {
       netWeightKg: row.netWeightKg
     })
   }
+  return [...grouped.values()]
+}
 
-  for (const commodity of grouped.values()) {
+export function prepareCommoditySubmission(rows, { code, species, weight }) {
+  if (code.trim() || species || weight.trim()) {
+    return {
+      error: {
+        id: 'commodityCode',
+        message: 'Add or clear selected commodity details before continuing'
+      }
+    }
+  }
+
+  if (!rows.length) {
+    return {
+      error: {
+        id: 'commodityCode',
+        message: 'Add at least one commodity before continuing.'
+      }
+    }
+  }
+
+  const commodities = groupCommodityRows(rows)
+  for (const commodity of commodities) {
     const { totalNetWeightKg, error } = sumSpeciesWeights(commodity.species)
     if (error) {
       return {
@@ -120,5 +124,5 @@ export function prepareCommoditySubmission(rows, { code, species, weight }) {
     commodity.totalNetWeightKg = totalNetWeightKg
   }
 
-  return { commodities: [...grouped.values()] }
+  return { commodities }
 }
