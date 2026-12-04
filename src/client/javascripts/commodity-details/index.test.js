@@ -99,7 +99,6 @@ test('restores saved rows and renders a new row after choosing a commodity and s
 
 test('cancels a second submission while the first save is pending', async () => {
   const { form, elements } = createForm([savedCod])
-  const summary = elements['[data-commodity-summary]']
   const formData = new FormData()
   vi.stubGlobal('FormData', function () {
     formData.set('commodities', elements['[data-commodities]'].value)
@@ -108,6 +107,8 @@ test('cancels a second submission while the first save is pending', async () => 
   const { promise, resolve } = Promise.withResolvers()
   const saveRequest = vi.fn().mockReturnValue(promise)
   vi.stubGlobal('fetch', saveRequest)
+  const assign = vi.fn()
+  vi.stubGlobal('window', { location: { assign } })
 
   form.dispatchEvent(new Event('submit', { cancelable: true }))
   expect(saveRequest).toHaveBeenCalledOnce()
@@ -119,7 +120,9 @@ test('cancels a second submission while the first save is pending', async () => 
   form.dispatchEvent(duplicate)
 
   resolve(Response.json({ success: true }))
-  await vi.waitFor(() => expect(summary.hidden).toBe(true))
+  await vi.waitFor(() =>
+    expect(elements['[data-commodity-summary]'].hidden).toBe(true)
+  )
   expect(duplicate.defaultPrevented).toBe(true)
   expect(saveRequest).toHaveBeenCalledOnce()
 })
@@ -177,4 +180,32 @@ test('shows the error summary without navigating when the save fails', async () 
   )
   expect(assign).not.toHaveBeenCalled()
   expect(elements['[data-commodity-summary]'].hidden).toBe(false)
+})
+test('keeps entered rows and focuses the error summary after a failed save', async () => {
+  const { form, elements } = createForm([savedCod])
+  const errorContainer = elements['[data-errors]']
+  const formData = new FormData()
+  vi.stubGlobal('FormData', function () {
+    return formData
+  })
+  const saveRequest = vi
+    .fn()
+    .mockResolvedValue(
+      Response.json(
+        { message: 'Check the commodity details and try again.' },
+        { status: 400 }
+      )
+    )
+  vi.stubGlobal('fetch', saveRequest)
+  const assign = vi.fn()
+  vi.stubGlobal('window', { location: { assign } })
+
+  form.dispatchEvent(new Event('submit', { cancelable: true }))
+
+  await vi.waitFor(() =>
+    expect(errorContainer.children[0]?.focus).toHaveBeenCalledOnce()
+  )
+  expect(saveRequest).toHaveBeenCalledOnce()
+  expect(elements['[data-rows]'].children).toHaveLength(1)
+  expect(assign).not.toHaveBeenCalled()
 })

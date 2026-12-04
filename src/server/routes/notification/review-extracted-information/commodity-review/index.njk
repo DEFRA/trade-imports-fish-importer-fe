@@ -1,0 +1,22 @@
+{% from "govuk/components/table/macro.njk" import govukTable %}
+
+<div class="govuk-summary-card">
+  <div class="govuk-summary-card__title-wrapper">
+    <h2 class="govuk-summary-card__title" id="commodity-details-heading">Commodity details</h2>
+    <div class="govuk-summary-card__actions">
+      <a class="govuk-link" href="/notification/commodity-details">Change<span class="govuk-visually-hidden"> commodity details</span></a>
+    </div>
+  </div>
+  <div class="govuk-summary-card__content">
+    {{ govukTable({
+      attributes: { "aria-labelledby": "commodity-details-heading" },
+      classes: "govuk-!-margin-bottom-0",
+      head: [
+        { text: "Commodity code" },
+        { text: "Species" },
+        { text: "Weight (kg)", format: "numeric" }
+      ],
+      rows: commodityRows
+    }) }}
+  </div>
+</div>
