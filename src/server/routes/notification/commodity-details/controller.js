@@ -6,6 +6,10 @@ import {
   validateSubmittedCommodities
 } from './validation.js'
 
+// Temporary: change to /upload-documents once the upload page exists.
+export const commodityDetailsNextPageUrl =
+  '/notification/review-extracted-information'
+
 function renderReferenceDataUnavailable(h, logger, error) {
   logger.error({ err: error }, 'Reference data unavailable')
   return h
@@ -81,7 +85,8 @@ export const submitCommodityDetailsController = {
       return respondWithCommoditySaveError(h, request.logger, error)
     }
     return h
-      .redirect('/notification/upload-documents')
-      .code(statusCodes.seeOther)
+      .response({ success: true, redirectUrl: commodityDetailsNextPageUrl })
+      .type('application/json')
+      .code(statusCodes.ok)
   }
 }
