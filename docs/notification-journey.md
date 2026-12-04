@@ -122,11 +122,20 @@ The draft service saves the selected value as `notification.transport.mode`. Whe
 
 [`client.js`](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/services/notifications/client.js) calls the backend at `NOTIFICATION_API_URL`, which defaults to `http://localhost:8085` locally and to `https://trade-imports-fish-be.{ENVIRONMENT}.cdp-int.defra.cloud` in CDP environments; see [Configuration](configuration.md).
 
+<<<<<<< HEAD
 | Operation | Request                     | Notes                                                                           |
 | --------- | --------------------------- | ------------------------------------------------------------------------------- |
 | `find`    | `GET /notifications/{id}`   | A 404 returns `null`; other non-200 statuses throw.                             |
 | `create`  | `POST /notifications`       | Sends an `Idempotency-Key` header equal to the draft ID; 200 or 201 accepted.   |
 | `update`  | `PATCH /notifications/{id}` | 200 accepted; transport, consignment and commodity details are sent separately. |
+=======
+| Operation | Request                           | Notes                                                                         |
+| --------- | --------------------------------- | ----------------------------------------------------------------------------- |
+| `find`    | `GET /notifications/{id}`         | A 404 returns `null`; other non-200 statuses throw.                           |
+| `create`  | `POST /notifications`             | Sends an `Idempotency-Key` header equal to the draft ID; 200 or 201 accepted. |
+| `update`  | `PATCH /notifications/{id}`       | 200 accepted; transport and arrival can be patched independently.             |
+| `submit`  | `POST /notifications/{id}/submit` | Client support only; no declaration page calls it yet.                        |
+>>>>>>> 5929245 (FISB-67 Add frontend submission client groundwork)
 
 Each write sends `Content-Type: application/json` with only the signed-in organisation and the notification section being changed. A transport patch is:
 
