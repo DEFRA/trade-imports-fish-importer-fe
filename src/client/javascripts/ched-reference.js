@@ -51,10 +51,8 @@ export default {
       const option = select.options[select.selectedIndex]
       const isRestOfWorld = option?.dataset.restOfWorld === 'true'
       container.hidden = !isRestOfWorld
+      // Keep a hidden value so switching back restores it; the server discards it for EU countries.
       if (!isRestOfWorld) {
-        if (option?.dataset.restOfWorld === 'false') {
-          reference.value = ''
-        }
         clearChedError(reference)
       }
     }

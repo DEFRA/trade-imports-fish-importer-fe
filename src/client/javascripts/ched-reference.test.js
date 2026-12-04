@@ -90,7 +90,7 @@ afterEach(() => {
 })
 
 describe('CHED reference reveal', () => {
-  test('clears the reference for an exempt country but not an unselected country', () => {
+  test('hides but keeps the reference for an exempt or unselected country', () => {
     const page = createPage()
     expect(page.container.hidden).toBe(false)
 
@@ -106,11 +106,24 @@ describe('CHED reference reveal', () => {
     expect(page.container.hidden).toBe(false)
     page.changeCountry(2)
     expect(page.container.hidden).toBe(true)
-    expect(page.reference.value).toBe('')
+    expect(page.reference.value).toBe('CHEDP.XI.2025.1234567')
 
     page.changeCountry(1)
     expect(page.container.hidden).toBe(false)
-    expect(page.reference.value).toBe('')
+    expect(page.reference.value).toBe('CHEDP.XI.2025.1234567')
+  })
+
+  test('restores the reference after switching to an EU country and back', () => {
+    const page = createPage()
+    page.reference.value = 'CHEDP.GB.2026.7654321'
+
+    page.changeCountry(1)
+    page.changeCountry(2)
+    expect(page.container.hidden).toBe(true)
+
+    page.changeCountry(1)
+    expect(page.container.hidden).toBe(false)
+    expect(page.reference.value).toBe('CHEDP.GB.2026.7654321')
   })
 
   test('clears only the CHED error when other errors remain', () => {
@@ -134,7 +147,7 @@ describe('CHED reference reveal', () => {
 
     page.changeCountry(1)
     expect(page.container.hidden).toBe(false)
-    expect(page.reference.value).toBe('')
+    expect(page.reference.value).toBe('invalid reference')
     expect(page.error.remove).toHaveBeenCalledOnce()
   })
 
