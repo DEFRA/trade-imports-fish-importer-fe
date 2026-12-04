@@ -12,7 +12,7 @@ For setup basics see the [repository README](https://github.com/DEFRA/trade-impo
 | [Cookie consent](cookie-consent.md)                       | Consent cookie, banner, `/cookies` routes, client-side behaviour                          |
 | [Security](security.md)                                   | Security headers, dependency audit, CSP, CSRF, authentication, cookie and redirect safety |
 | [Views and templates](views-and-templates.md)             | Nunjucks setup, shared context, layout, globals and filters                               |
-| [Client assets](client-assets.md)                         | Vite build, runtime asset serving, JavaScript and SCSS                                    |
+| [Client assets](client-assets.md)                         | Vite build, runtime asset serving, JavaScript (including CHED field), SCSS                |
 | [Logging and observability](logging-and-observability.md) | Logger, request logging and tracing, health check, Pulse                                  |
 | [Local development](local-development.md)                 | npm scripts, Docker Compose stack, tests, linting                                         |
 | [Deployment](deployment.md)                               | Dockerfile stages, production runtime, CI workflows                                       |
