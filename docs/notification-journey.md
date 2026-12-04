@@ -1,21 +1,39 @@
 # Notification journey
 
-The [router plugin](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/plugins/router.js) registers the guidance, transport details, consignment details and commodity details pages. Their code lives under [`src/server/routes/notification`](https://github.com/DEFRA/trade-imports-fish-importer-fe/tree/main/src/server/routes/notification).
+The [router plugin](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/plugins/router.js) registers the guidance, transport details, consignment details, commodity details and review extracted information pages. Their code lives under [`src/server/routes/notification`](https://github.com/DEFRA/trade-imports-fish-importer-fe/tree/main/src/server/routes/notification).
 
-The forward journey is guidance -> transport details -> consignment details -> commodity details. Back links follow the reverse order, with guidance returning to the home page. The commodity details page has no onward page: after a confirmed save the browser stays on it.
+The implemented forward journey is guidance -> transport details -> consignment details -> commodity details. Back links follow the reverse order, with guidance returning to the home page. The review extracted information page is available at `/notification/review-extracted-information` after a notification has been started and saved; it currently shows seeded document-summary data. After a confirmed save, the commodity details page sends the browser on to it. The destination is a temporary value (`commodityDetailsNextPageUrl`) that is meant to change to `/upload-documents` once that page exists.
+
+The document summary uses a full-width table with wrapping filenames rather than truncated names. On narrow screens, its labelled, keyboard-focusable region allows horizontal scrolling without widening the whole page.
 
 ## Route guarding
 
-Transport, consignment and commodity routes use the shared [notification journey guard](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/guard.js) through Hapi's route-level `onPostAuth` extension. It runs on GET and POST after session loading, authentication and CSRF checks, but before form validation and the page handler.
+Transport, consignment, commodity and review extracted information routes use the shared [notification journey guard](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/guard.js) through Hapi's route-level `onPostAuth` extension. It runs on GET and POST after session loading, authentication and CSRF checks, but before form validation and the page handler.
 
 - Without a notification started for the signed-in organisation, these pages redirect with 303 to guidance, except for a valid Transport POST. Transport validates the submitted form in this case: a valid submission shows the existing 400 "Your session has expired" response; an invalid submission redirects to guidance. Neither saves anything.
 - Consignment and commodity details also require a saved notification for the active draft ID. An unsaved draft redirects with 303 to transport details before form validation or commodity reference data is loaded.
+- Review extracted information and its temporary declaration and document-review pages use the shared guard and require a saved notification for the active draft ID.
 - With an active draft, POST forms must carry its `journeyId`. A missing or different ID is rejected without saving or displaying validation errors. Once the page's prerequisites are met, the rejected submission redirects with 303 to that same page for the current notification. No message or banner is added; the rejection is logged. Rendering and saving use the draft checked by the guard, not the result of a second lookup that could pick up a newer Start.
 - Completed pages remain accessible and pre-fill their saved answers. Revisiting or editing transport does not clear saved arrival details. Only persisted answers establish progress; page visits and invalid submissions do not unlock later pages.
 - Viewing guidance does not reset access. Starting a different notification replaces the active draft ID, so the previous notification's saved transport cannot unlock consignment for the new one.
 - Backend and cache failures propagate to the normal error response rather than being treated as an unfinished prerequisite.
 
 The guard controls access and stale-form rejection, not successful onward navigation.
+
+## Review extracted information page
+
+`GET /notification/review-extracted-information` is registered with the guard option `requiresTransport: true`, so it redirects to guidance without a started notification and to transport details without a saved one. Its [controller](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/review-extracted-information/controller.js) reads the `page` query parameter, takes that page from the [document summary service](document-summary.md) (10 entries per page; an invalid value falls back to page 1) and maps each entry for the [template](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/review-extracted-information/index.njk).
+
+- A success notification banner titled "Documents ready to review" appears above the "Document summary" table.
+- The count line shows, for example, "Showing 1 to 10 of 23 documents" on page 1 of the current seed.
+- When there is more than one page, a GOV.UK pagination component below the table links to each page as `?page=N`, with Previous and Next links where applicable. The page title includes the current page and page count. The current seed has three pages.
+- Type labels are Catch Certificate, Processing Statement, Non-Manipulation Declaration and Other. An extracted record with no reference shows "No reference could be extracted" and keeps its Review link.
+- "Fields extracted" shows `extracted/total` as plain text, such as `15/42`, with no colour treatment. Totals are 42 for Catch Certificate, 8 for Processing Statement and 10 for Non-Manipulation Declaration.
+- An entry with no extracted field counts (an unprocessable file, or an unclassifiable entry in a pack) stays in the list as type Other, with "No data for review" as its reference, "N/A" under Fields extracted and an empty Review cell. Design accepted this wording and placement for now (December 2026); it may be revisited after data extraction.
+- Catch Certificate, Processing Statement and Non-Manipulation Declaration entries with extracted data link to a guarded informational placeholder at `/notification/review-extracted-information/documents/{id}`. Its Back link returns to the summary page the user came from; unknown or non-reviewable IDs return 404, and the same 503 page is shown if the summary cannot be loaded. The link text is "Review" with a visually hidden label of the reference, or the type and file name when there is no reference. Detailed review is not implemented.
+- The Back link goes to `/notification/commodity-details`. Rows for entries from the same file share a row-group header that displays the file name in regular weight.
+- If the summary cannot be loaded, or is empty, the failure is logged and a 503 page offers a retry of the same URL, including `?page=N`. It does not show Save and continue or change the notification. A summary containing only unprocessable files is still shown.
+- Save and continue submits a CSRF-protected form through the shared guard and redirects (303, keeping a valid `?page=N`) to a guarded informational placeholder at `/notification/next-step`. It does not save or submit the notification. The placeholder links back to the same summary page; FISB-67 will replace it with the declaration journey.
 
 ## Guidance page
 
@@ -195,7 +213,7 @@ The [draft service](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob
 
 | HTTP status | JSON response and meaning                                                                                                                         |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 200         | `{"success":true}`: the save was confirmed.                                                                                                       |
+| 200         | `{"success":true,"redirectUrl":"/notification/review-extracted-information"}`: the save was confirmed.                                            |
 | 400         | `{"message":"Check the commodity details and try again."}`: validation failed and the handler did not attempt to save.                            |
 | 409         | A `message` describing the draft conflict.                                                                                                        |
 | 500         | `{"message":"We could not confirm that your commodity details were saved. Try again later."}`: the handler could not attempt or confirm the save. |
