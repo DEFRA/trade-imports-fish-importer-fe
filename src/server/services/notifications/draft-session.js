@@ -59,6 +59,9 @@ async function findDraft(request, draft) {
       'Draft does not belong to the current importer organisation'
     )
   }
+  if (notification.status === 'SUBMITTED') {
+    throw new Error('A submitted notification is not an editable draft')
+  }
   if (
     (draft.reference && notification.reference !== draft.reference) ||
     (saved &&

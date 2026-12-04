@@ -7,8 +7,9 @@ export const statusCodes = {
   unauthorized: 401,
   forbidden: 403,
   notFound: 404,
-  imATeapot: 418,
   conflict: 409,
-  internalServerError: 500,
-  serviceUnavailable: 503
+  imATeapot: 418,
+  serviceUnavailable: 503,
+  unprocessableEntity: 422,
+  internalServerError: 500
 }
