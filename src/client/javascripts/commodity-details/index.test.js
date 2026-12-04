@@ -123,3 +123,58 @@ test('cancels a second submission while the first save is pending', async () => 
   expect(duplicate.defaultPrevented).toBe(true)
   expect(saveRequest).toHaveBeenCalledOnce()
 })
+
+function submitSavedRows(response) {
+  const { form, elements } = createForm([savedCod])
+  const formData = new FormData()
+  vi.stubGlobal('FormData', function () {
+    return formData
+  })
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response))
+  const assign = vi.fn()
+  vi.stubGlobal('window', { location: { assign } })
+  form.dispatchEvent(new Event('submit', { cancelable: true }))
+  return { elements, assign }
+}
+
+function textOf(element) {
+  return [element.textContent ?? '', ...element.children.map(textOf)].join('')
+}
+
+test('navigates to the next page returned by a successful save', async () => {
+  const { assign } = submitSavedRows(
+    Response.json({
+      success: true,
+      redirectUrl: '/notification/review-extracted-information'
+    })
+  )
+
+  await vi.waitFor(() =>
+    expect(assign).toHaveBeenCalledExactlyOnceWith(
+      '/notification/review-extracted-information'
+    )
+  )
+})
+
+test('stays on the page and clears rows when a successful save has no next page', async () => {
+  const { elements, assign } = submitSavedRows(Response.json({ success: true }))
+
+  await vi.waitFor(() =>
+    expect(elements['[data-commodity-summary]'].hidden).toBe(true)
+  )
+  expect(assign).not.toHaveBeenCalled()
+})
+
+test('shows the error summary without navigating when the save fails', async () => {
+  const { elements, assign } = submitSavedRows(
+    Response.json({ message: 'This draft could not be found' }, { status: 409 })
+  )
+
+  await vi.waitFor(() =>
+    expect(textOf(elements['[data-errors]'])).toContain(
+      'This draft could not be found'
+    )
+  )
+  expect(assign).not.toHaveBeenCalled()
+  expect(elements['[data-commodity-summary]'].hidden).toBe(false)
+})

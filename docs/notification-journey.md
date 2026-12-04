@@ -2,7 +2,7 @@
 
 The [router plugin](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/plugins/router.js) registers the guidance, transport details, consignment details, commodity details and review extracted information pages. Their code lives under [`src/server/routes/notification`](https://github.com/DEFRA/trade-imports-fish-importer-fe/tree/main/src/server/routes/notification).
 
-The implemented forward journey is guidance -> transport details -> consignment details -> commodity details. Back links follow the reverse order, with guidance returning to the home page. The review extracted information page is available at `/notification/review-extracted-information` after a notification has been started and saved; it currently shows seeded document-summary data and can be opened directly while the forward link from commodity details remains pending. The commodity details page has no onward page: after a confirmed save the browser stays on it.
+The implemented forward journey is guidance -> transport details -> consignment details -> commodity details. Back links follow the reverse order, with guidance returning to the home page. The review extracted information page is available at `/notification/review-extracted-information` after a notification has been started and saved; it currently shows seeded document-summary data. After a confirmed save, the commodity details page sends the browser on to it. The destination is a temporary value (`commodityDetailsNextPageUrl`) that is meant to change to `/upload-documents` once that page exists.
 
 The document summary uses a full-width table with wrapping filenames rather than truncated names. On narrow screens, its labelled, keyboard-focusable region allows horizontal scrolling without widening the whole page.
 
@@ -214,7 +214,7 @@ The [draft service](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob
 
 | HTTP status | JSON response and meaning                                                                                                                         |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 200         | `{"success":true}`: the save was confirmed.                                                                                                       |
+| 200         | `{"success":true,"redirectUrl":"/notification/review-extracted-information"}`: the save was confirmed.                                            |
 | 400         | `{"message":"Check the commodity details and try again."}`: validation failed and the handler did not attempt to save.                            |
 | 409         | A `message` describing the draft conflict.                                                                                                        |
 | 500         | `{"message":"We could not confirm that your commodity details were saved. Try again later."}`: the handler could not attempt or confirm the save. |
