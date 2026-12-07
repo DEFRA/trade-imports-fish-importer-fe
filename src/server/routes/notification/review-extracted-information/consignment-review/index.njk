@@ -1,0 +1,13 @@
+{% from "govuk/components/summary-list/macro.njk" import govukSummaryList %}
+
+<div class="govuk-summary-card">
+  <div class="govuk-summary-card__title-wrapper">
+    <h2 class="govuk-summary-card__title">Consignment details</h2>
+    <div class="govuk-summary-card__actions">
+      <a class="govuk-link" href="/notification/consignment-details?from=review&amp;page={{ page }}">Change<span class="govuk-visually-hidden"> consignment details</span></a>
+    </div>
+  </div>
+  <div class="govuk-summary-card__content">
+    {{ govukSummaryList({ rows: consignmentRows, classes: "govuk-!-margin-bottom-0" }) }}
+  </div>
+</div>
