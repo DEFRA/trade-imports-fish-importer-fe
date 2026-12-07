@@ -32,7 +32,21 @@ function countryItems(selectedValue) {
   ].map((item) => ({ ...item, selected: item.value === selectedValue }))
 }
 
-function pageModel({ values = {}, errors = {}, journeyId } = {}) {
+function reviewContext(from, page) {
+  if (from !== 'review') {
+    return undefined
+  }
+  const parsedPage =
+    typeof page === 'string' && /^\d+$/.test(page) ? Number(page) : 1
+  const reviewPage =
+    Number.isSafeInteger(parsedPage) && parsedPage > 0 ? parsedPage : 1
+  return {
+    reviewPage,
+    reviewUrl: `/notification/review-extracted-information?page=${reviewPage}`
+  }
+}
+
+function pageModel({ values = {}, errors = {}, journeyId, review } = {}) {
   const errorList = Object.values(errors)
     .filter(Boolean)
     .map(({ text, fields }) => ({ text, href: `#${fields[0]}` }))
@@ -41,6 +55,7 @@ function pageModel({ values = {}, errors = {}, journeyId } = {}) {
   return {
     pageTitle: `${errorList.length ? 'Error: ' : ''}Consignment details`,
     journeyId,
+    review,
     arrivalDateExample: arrivalDateExample(),
     values,
     errors: {
@@ -88,7 +103,8 @@ export const consignmentDetailsController = {
       'notification/consignment-details/index',
       pageModel({
         values: consignmentValues(request.app.notification),
-        journeyId: request.app.notification.id
+        journeyId: request.app.notification.id,
+        review: reviewContext(request.query.from, request.query.page)
       })
     )
   }
@@ -100,7 +116,8 @@ export const submitConsignmentDetailsController = {
     const result = validateConsignmentDetails(request.payload)
     const model = pageModel({
       ...result,
-      journeyId: notification.id
+      journeyId: notification.id,
+      review: reviewContext(request.payload.from, request.payload.reviewPage)
     })
     if (model.errorList.length) {
       return h
@@ -113,7 +130,7 @@ export const submitConsignmentDetailsController = {
       notification
     )
     return h
-      .redirect('/notification/commodity-details')
+      .redirect(model.review?.reviewUrl ?? '/notification/commodity-details')
       .code(statusCodes.seeOther)
   }
 }
