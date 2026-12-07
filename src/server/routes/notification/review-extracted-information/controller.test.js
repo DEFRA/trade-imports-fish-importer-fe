@@ -88,7 +88,7 @@ describe('Review extracted information route', () => {
     const table = $('.app-document-summary table')
 
     expect(response.statusCode).toBe(200)
-    expect($('.govuk-summary-card')).toHaveLength(1)
+    expect($('.govuk-summary-card')).toHaveLength(2)
     expect($('title').text()).toContain('Review extracted information')
     expect($('main h1').text()).toBe('Review extracted information')
     expect($('.govuk-caption-l').text()).toBe('Import notification')
@@ -193,6 +193,154 @@ describe('Review extracted information route', () => {
     )
   })
 
+  test('shows saved arrival and export details on the review page', async () => {
+    notificationsClient.find.mockImplementation(async (_request, id) => ({
+      id,
+      reference: 'GBN-FIS-26-AXN04',
+      status: 'DRAFT',
+      organisationId: auth.credentials.organisationId,
+      notification: {
+        transport: { mode: 'ROAD_VEHICLE' },
+        arrival: {
+          portOfEntry: 'FELIXSTOWE',
+          expectedArrivalDate: '2026-12-11',
+          expectedArrivalTime: '09:30',
+          expectedArrivalAt: '2026-12-11T09:30:00Z'
+        },
+        countryOfExport: 'FR'
+      }
+    }))
+
+    const response = await visitWithDraft()
+    const $ = load(response.payload)
+    const heading = $('h2').filter(
+      (_, node) => $(node).text().trim() === 'Consignment details'
+    )
+    const card = heading.closest('.govuk-summary-card')
+    const rows = card.find('.govuk-summary-list__row')
+
+    expect(response.statusCode).toBe(200)
+    expect(card).toHaveLength(1)
+    expect(
+      rows
+        .map((_, row) => [
+          [$(row).find('dt').text().trim(), $(row).find('dd').text().trim()]
+        ])
+        .get()
+    ).toEqual([
+      ['Port of entry', 'Felixstowe'],
+      ['Expected arrival date and time', '11/12/2026 at 09:30'],
+      ['Country of export', 'France']
+    ])
+  })
+
+  test('shows a saved CHED reference in the consignment card', async () => {
+    notificationsClient.find.mockImplementation(async (_request, id) => ({
+      id,
+      reference: 'GBN-FIS-26-AXN04',
+      status: 'DRAFT',
+      organisationId: auth.credentials.organisationId,
+      notification: {
+        transport: { mode: 'ROAD_VEHICLE' },
+        countryOfExport: 'NO',
+        ched: { reference: 'CHEDP.GB.2026.1234567' }
+      }
+    }))
+
+    const $ = load((await visitWithDraft()).payload)
+    const card = $('h2')
+      .filter((_, node) => $(node).text().trim() === 'Consignment details')
+      .closest('.govuk-summary-card')
+    const rows = card.find('.govuk-summary-list__row')
+    expect(rows.last().find('dt').text().trim()).toBe('CHED reference')
+    expect(rows.last().find('dd').text().trim()).toBe('CHEDP.GB.2026.1234567')
+  })
+
+  test.each(['', '   '])(
+    'omits the CHED row for a blank reference %j',
+    async (reference) => {
+      notificationsClient.find.mockImplementation(async (_request, id) => ({
+        id,
+        reference: 'GBN-FIS-26-AXN04',
+        status: 'DRAFT',
+        organisationId: auth.credentials.organisationId,
+        notification: {
+          transport: { mode: 'ROAD_VEHICLE' },
+          ched: { reference }
+        }
+      }))
+      const $ = load((await visitWithDraft()).payload)
+      const card = $('h2')
+        .filter((_, node) => $(node).text().trim() === 'Consignment details')
+        .closest('.govuk-summary-card')
+      expect(
+        card
+          .find('dt')
+          .map((_, node) => $(node).text().trim())
+          .get()
+      ).not.toContain('CHED reference')
+    }
+  )
+
+  test('shows missing arrival and export details as not provided', async () => {
+    const $ = load((await visitWithDraft()).payload)
+    const card = $('h2')
+      .filter((_, node) => $(node).text().trim() === 'Consignment details')
+      .closest('.govuk-summary-card')
+    expect(
+      card
+        .find('dd')
+        .map((_, node) => $(node).text().trim())
+        .get()
+    ).toEqual(['Not provided', 'Not provided', 'Not provided'])
+    expect(card.find('a').text()).toBe('Change consignment details')
+  })
+
+  test('shows saved codes when a port or country is not in the reference lists', async () => {
+    notificationsClient.find.mockImplementation(async (_request, id) => ({
+      id,
+      reference: 'GBN-FIS-26-AXN04',
+      status: 'DRAFT',
+      organisationId: auth.credentials.organisationId,
+      notification: {
+        transport: { mode: 'ROAD_VEHICLE' },
+        arrival: {
+          portOfEntry: 'UNKNOWN-PORT',
+          expectedArrivalDate: '2027-01-02',
+          expectedArrivalTime: '03:04',
+          expectedArrivalAt: '2027-01-02T03:04:00Z'
+        },
+        countryOfExport: 'ZZ'
+      }
+    }))
+    const $ = load((await visitWithDraft()).payload)
+    const card = $('h2')
+      .filter((_, node) => $(node).text().trim() === 'Consignment details')
+      .closest('.govuk-summary-card')
+    expect(
+      card
+        .find('dd')
+        .map((_, node) => $(node).text().trim())
+        .get()
+    ).toEqual(['UNKNOWN-PORT', '02/01/2027 at 03:04', 'ZZ'])
+  })
+
+  test('links from the consignment card to change details and return to the same review page', async () => {
+    const $ = load((await visitWithDraft({}, `${url}?page=2`)).payload)
+    const card = $('h2')
+      .filter((_, node) => $(node).text().trim() === 'Consignment details')
+      .closest('.govuk-summary-card')
+    const change = card.find('a')
+
+    expect(change.text()).toBe('Change consignment details')
+    expect(change.find('.govuk-visually-hidden').text()).toBe(
+      ' consignment details'
+    )
+    expect(change.attr('href')).toBe(
+      '/notification/consignment-details?from=review&page=2'
+    )
+  })
+
   test('embeds saved commodities before the document summary', async () => {
     notificationsClient.find.mockImplementation(async (_request, id) => ({
       id,
@@ -217,6 +365,7 @@ describe('Review extracted information route', () => {
         .get()
     ).toEqual([
       'Documents ready to review',
+      'Consignment details',
       'Commodity details',
       'Document summary'
     ])
@@ -244,7 +393,9 @@ describe('Review extracted information route', () => {
 
       const response = await visitWithDraft()
       const $ = load(response.payload)
-      const card = $('.govuk-summary-card')
+      const card = $('#commodity-details-heading').closest(
+        '.govuk-summary-card'
+      )
       const table = card.find('table')
       const change = card.find('.govuk-summary-card__actions a')
       const rows = table.find('tbody tr')
@@ -279,9 +430,12 @@ describe('Review extracted information route', () => {
     const response = await visitWithDraft({}, `${url}?page=2`)
     const $ = load(response.payload)
 
-    expect($('.govuk-summary-card__actions a').attr('href')).toBe(
-      '/notification/commodity-details?from=review&page=2'
-    )
+    expect(
+      $('#commodity-details-heading')
+        .closest('.govuk-summary-card')
+        .find('.govuk-summary-card__actions a')
+        .attr('href')
+    ).toBe('/notification/commodity-details?from=review&page=2')
   })
 
   test('redirects to guidance when no notification has been started', async () => {

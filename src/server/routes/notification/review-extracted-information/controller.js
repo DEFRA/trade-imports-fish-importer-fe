@@ -5,6 +5,7 @@ import {
 } from '#/server/services/document-summary/index.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { commodityReviewRows } from './commodity-review/index.js'
+import { consignmentReviewRows } from './consignment-review/index.js'
 
 function documentTypeLabel(type) {
   const labels = {
@@ -115,6 +116,9 @@ export const reviewExtractedInformationController = {
       page: summary.page,
       journeyId: request.app.notificationDraft.id,
       pagination,
+      consignmentRows: consignmentReviewRows(
+        request.app.notification.notification
+      ),
       commodityRows: commodityReviewRows(
         request.app.notification.commodities ?? []
       ),
