@@ -14,7 +14,9 @@ export const commodityDetails = {
           path: '/notification/commodity-details',
           options: {
             ext: {
-              onPostAuth: notificationJourneyGuard({ requiresTransport: true })
+              onPostAuth: notificationJourneyGuard({
+                requiresConsignment: true
+              })
             }
           },
           ...commodityDetailsController
@@ -24,7 +26,9 @@ export const commodityDetails = {
           path: '/notification/commodity-details',
           options: {
             ext: {
-              onPostAuth: notificationJourneyGuard({ requiresTransport: true })
+              onPostAuth: notificationJourneyGuard({
+                requiresConsignment: true
+              })
             }
           },
           ...submitCommodityDetailsController

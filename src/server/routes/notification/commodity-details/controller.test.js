@@ -37,6 +37,18 @@ const commodities = [
 ]
 const saveErrorMessage =
   'We could not confirm that your commodity details were saved. Try again later.'
+const arrival = {
+  portOfEntry: 'FELIXSTOWE',
+  expectedArrivalDate: '2026-01-15',
+  expectedArrivalTime: '09:05',
+  expectedArrivalAt: '2026-01-15T09:05:00Z'
+}
+const euConsignment = { arrival, countryOfExport: 'FR', exportRegion: 'EU' }
+const restOfWorldConsignment = {
+  arrival,
+  countryOfExport: 'NO',
+  exportRegion: 'REST_OF_WORLD'
+}
 
 const auth = {
   strategy: 'session',
@@ -47,13 +59,13 @@ const auth = {
   }
 }
 
-function savedNotification(id) {
+function savedNotification(id, consignment = euConsignment) {
   return {
     id,
     reference: 'GBN-FIS-26-AXN04',
     status: 'DRAFT',
     organisationId: auth.credentials.organisationId,
-    notification: { transport: { mode: 'ROAD_VEHICLE' } }
+    notification: { transport: { mode: 'ROAD_VEHICLE' }, ...consignment }
   }
 }
 
@@ -187,6 +199,61 @@ describe('commodity details routes', () => {
     expect(getCommodities).not.toHaveBeenCalled()
   })
 
+  test.each([
+    ['only transport is saved', {}],
+    ['the country of export is missing', { arrival }],
+    ['the arrival is missing', { countryOfExport: 'FR', exportRegion: 'EU' }],
+    ['a required CHED reference is missing', restOfWorldConsignment]
+  ])(
+    'redirects to consignment details when %s',
+    async (_reason, consignment) => {
+      notificationsClient.find.mockImplementationOnce(async (_request, id) =>
+        savedNotification(id, consignment)
+      )
+
+      const { response } = await visitCommodityDetailsWithJourney()
+
+      expect(response.statusCode).toBe(303)
+      expect(response.headers.location).toBe(
+        '/notification/consignment-details'
+      )
+      expect(getCommodities).not.toHaveBeenCalled()
+    }
+  )
+
+  test('redirects a commodity submission before consignment details are saved', async () => {
+    notificationsClient.find.mockImplementation(async (_request, id) =>
+      savedNotification(id, {})
+    )
+    const jar = {}
+    const journeyId = await startJourney(jar)
+    const consignment = await server.inject({
+      method: 'GET',
+      url: '/notification/consignment-details',
+      auth,
+      headers: { cookie: cookieHeader(jar) }
+    })
+    receiveCookies(jar, consignment)
+    const $ = load(consignment.payload)
+
+    const response = await server.inject({
+      method: 'POST',
+      url,
+      auth,
+      headers: { cookie: cookieHeader(jar), accept: 'application/json' },
+      payload: {
+        crumb: $('form input[name="crumb"]').val(),
+        journeyId,
+        commodities: JSON.stringify(commodities)
+      }
+    })
+
+    expect(response.statusCode).toBe(303)
+    expect(response.headers.location).toBe('/notification/consignment-details')
+    expect(getCommodities).not.toHaveBeenCalled()
+    expect(notificationsClient.update).not.toHaveBeenCalled()
+  })
+
   test('shows the commodity form with the consignment details back link', async () => {
     const { response, journeyId } = await visitCommodityDetailsWithJourney()
     const $ = load(response.payload)
@@ -200,6 +267,20 @@ describe('commodity details routes', () => {
     expect($('[data-commodity-form] input[name="journeyId"]').val()).toBe(
       journeyId
     )
+  })
+
+  test('shows the commodity form when a required CHED reference is saved', async () => {
+    notificationsClient.find.mockImplementationOnce(async (_request, id) =>
+      savedNotification(id, {
+        ...restOfWorldConsignment,
+        ched: { reference: 'CHEDP.GB.2026.1234567' }
+      })
+    )
+
+    const { response } = await visitCommodityDetailsWithJourney()
+
+    expect(response.statusCode).toBe(200)
+    expect(load(response.payload)('[data-commodity-form]')).toHaveLength(1)
   })
 
   test('renders reference data and saved commodities for the form', async () => {

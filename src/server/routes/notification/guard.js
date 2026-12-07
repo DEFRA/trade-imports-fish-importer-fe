@@ -3,9 +3,18 @@ import {
   currentDraft,
   loadSavedDraft
 } from '#/server/services/notifications/draft-session.js'
+import { findCountry, isRestOfWorld } from './consignment-details/countries.js'
+
+function hasSavedConsignmentDetails({ arrival, countryOfExport, ched }) {
+  const country = findCountry(countryOfExport)
+  return Boolean(
+    arrival && country && (!isRestOfWorld(country) || ched?.reference?.trim())
+  )
+}
 
 export function notificationJourneyGuard({
   requiresTransport = false,
+  requiresConsignment = false,
   validateWithoutDraft = false
 } = {}) {
   return {
@@ -24,7 +33,7 @@ export function notificationJourneyGuard({
           .code(statusCodes.seeOther)
           .takeover()
       }
-      if (requiresTransport) {
+      if (requiresTransport || requiresConsignment) {
         const notification = await loadSavedDraft(request, draft)
         if (!notification) {
           request.logger.info(
@@ -32,6 +41,18 @@ export function notificationJourneyGuard({
           )
           return h
             .redirect('/notification/transport-details')
+            .code(statusCodes.seeOther)
+            .takeover()
+        }
+        if (
+          requiresConsignment &&
+          !hasSavedConsignmentDetails(notification.notification)
+        ) {
+          request.logger.info(
+            'Redirecting request without saved consignment details'
+          )
+          return h
+            .redirect('/notification/consignment-details')
             .code(statusCodes.seeOther)
             .takeover()
         }

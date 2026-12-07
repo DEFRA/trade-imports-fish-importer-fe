@@ -14,12 +14,12 @@ The [router plugin](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob
 | POST   | `/notification/transport-details`   | Validates and saves the transport method, then redirects (303) to `/notification/consignment-details`. See [Notification journey](notification-journey.md). |
 | GET    | `/notification/consignment-details` | Renders saved arrival, country of export and CHED details, with a Back link to transport details.                                                           |
 | POST   | `/notification/consignment-details` | Validates and PATCHes arrival and export details to the saved draft, then redirects (303) to `/notification/commodity-details`.                             |
-| GET    | `/notification/commodity-details`   | Requires an active saved draft and renders the [commodity details form](notification-journey.md#loading-the-form).                                          |
+| GET    | `/notification/commodity-details`   | Renders the [commodity details form](notification-journey.md#loading-the-form) once consignment details are saved.                                          |
 | POST   | `/notification/commodity-details`   | Saves [commodity selections](notification-journey.md#validating-and-saving-selections) and redirects (303) to `/notification/upload-documents`.             |
 
 Application routes require the `session` authentication strategy by default. `/health`, `/cookies` (GET and POST) and the static asset routes set `auth: false`, so they are public. Unauthenticated GET requests are redirected to `/auth/sign-in` when test user sign-in is enabled; other requests receive HTTP 401. See [Security](security.md).
 
-Both GET and POST on transport and consignment details check the [notification journey prerequisites and active draft ID](notification-journey.md#route-guarding). A Transport POST without a draft uses form validation to distinguish the expired-session response from a redirect to guidance; neither path saves anything.
+Both GET and POST on transport, consignment and commodity details check the [notification journey prerequisites and active draft ID](notification-journey.md#route-guarding). GET and POST on commodity details redirect to consignment details if the active draft's consignment details are incomplete. A Transport POST without a draft uses form validation to distinguish the expired-session response from a redirect to guidance; neither path saves anything.
 
 When `TEST_USER_SIGN_IN_ENABLED` is true, the router also registers the [test user auth routes](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/auth/index.js):
 
