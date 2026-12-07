@@ -14,6 +14,13 @@ const summaryUrl = '/notification/review-extracted-information'
 const handoffKey = 'notificationDeclarationHandoff'
 const failureKey = 'notificationDeclarationFailure'
 const heading = 'Confirm your notification'
+const declarationVersion = 'v1'
+const statementCode = 'IMPORT_NOTIFICATION_DECLARATION'
+const wording = [
+  'I confirm that, to the best of my knowledge, the information provided in this notification is complete and accurate and that I have provided all documentation required for this consignment under the applicable UK illegal, unreported and unregulated (IUU) fishing legislation.',
+  'This includes the relevant catch certificate and where required any processing statement, non-manipulation document or other supporting documentation.',
+  'I understand that I may be required to provide further information or evidence to the competent authority and that failure to provide the required documentation, or providing false or misleading information, may result in the consignment being held or refused and may lead to enforcement action.'
+]
 const changedError =
   'The notification or declaration has changed. Check it and confirm the declaration again.'
 const uncertainOutcome =
@@ -33,12 +40,33 @@ const correctionPages = new Map([
       href: '/notification/consignment-details'
     }
   ],
-  ['countryOfExport', { text: 'Check the country of export' }],
-  ['exportRegion', { text: 'Check the country of export' }],
-  ['ched', { text: 'Check the CHED reference' }],
+  [
+    'countryOfExport',
+    {
+      text: 'Check the country of export',
+      href: '/notification/consignment-details#country-of-export'
+    }
+  ],
+  [
+    'exportRegion',
+    {
+      text: 'Check the country of export',
+      href: '/notification/consignment-details#country-of-export'
+    }
+  ],
+  [
+    'ched',
+    {
+      text: 'Check the country of export and CHED reference',
+      href: '/notification/consignment-details#country-of-export'
+    }
+  ],
   [
     'commodities',
-    { text: 'Check the commodity codes, species and net weights' }
+    {
+      text: 'Check the commodity codes, species and net weights',
+      href: '/notification/commodity-details'
+    }
   ]
 ])
 
@@ -49,9 +77,6 @@ function requireImporter(request) {
 }
 
 export function continueToDeclaration(request, h) {
-  if (!config.get('notificationSubmission.enabled')) {
-    return null
-  }
   requireImporter(request)
   const page = Number(request.query.page)
   request.yar.set(handoffKey, {
@@ -62,9 +87,6 @@ export function continueToDeclaration(request, h) {
 }
 
 function declarationProof(request, notification) {
-  const { version, statementCode, wording } = config.get(
-    'notificationSubmission'
-  )
   if (!Number.isSafeInteger(notification.concurrencyToken)) {
     throw new Error(
       'The saved notification has no valid version for declaration'
@@ -78,7 +100,7 @@ function declarationProof(request, notification) {
         request.auth.credentials.userId,
         notification.id,
         notification.concurrencyToken,
-        version,
+        declarationVersion,
         statementCode,
         wording
       ])
@@ -99,9 +121,7 @@ function renderDeclaration(
       heading,
       journeyId: handoff.id,
       backUrl: handoff.page ? `${summaryUrl}?page=${handoff.page}` : summaryUrl,
-      wording: config
-        .get('notificationSubmission.wording')
-        .split(/\r?\n\s*\r?\n/),
+      wording,
       proof,
       checked,
       error,
@@ -289,7 +309,7 @@ export function submitDeclaration(request, h) {
   return withHandoff(request, h, async (_handoff, notification) => {
     if (request.payload.confirmation !== 'yes') {
       return redirectWithFailure(request, h, notification, {
-        error: config.get('notificationSubmission.uncheckedMessage'),
+        error: 'Confirm the declaration before continuing',
         status: statusCodes.badRequest
       })
     }
@@ -306,13 +326,12 @@ export function submitDeclaration(request, h) {
       return changedDeclaration(request, h, notification)
     }
 
-    const { version, statementCode } = config.get('notificationSubmission')
     let submitted
     try {
       submitted = await notificationsClient.submit(request, notification.id, {
         concurrencyToken: notification.concurrencyToken,
         declaration: {
-          optionVersion: version,
+          optionVersion: declarationVersion,
           statements: [{ code: statementCode, accepted: true }]
         }
       })

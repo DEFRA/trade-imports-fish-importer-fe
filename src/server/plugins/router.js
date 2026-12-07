@@ -32,12 +32,9 @@ export const router = {
         transportDetails,
         consignmentDetails,
         commodityDetails,
-        reviewExtractedInformation
+        reviewExtractedInformation,
+        declaration
       ])
-
-      if (config.get('notificationSubmission.enabled')) {
-        await server.register(declaration)
-      }
 
       if (config.get('auth.testUserSignInEnabled')) {
         await server.register(testUserAuth)

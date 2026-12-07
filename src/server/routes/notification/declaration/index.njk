@@ -19,14 +19,11 @@
         }) }}
       {% endif %}
 
+      <span class="govuk-caption-l">Import notification</span>
       <h1 class="govuk-heading-l">{{ heading }}</h1>
       {% for paragraph in wording %}
         <p class="govuk-body">{{ paragraph }}</p>
       {% endfor %}
-      <p class="govuk-body">This declaration does not replace any signature, validation or endorsement required on the IUU documents themselves.</p>
-
-      <h2 class="govuk-heading-m">Supporting documents</h2>
-      {% include "partials/notification-document-help.njk" %}
 
       {% if showForm %}
         <form method="post" action="/notification/declaration" novalidate>
@@ -40,7 +37,10 @@
             errorMessage: { text: error } if error else undefined,
             items: [{
               value: "yes",
-              text: "I confirm the declaration above",
+              text: "I confirm the declaration above.",
+              hint: {
+                text: "This declaration does not replace any signature, validation or endorsement required on the IUU documents themselves."
+              },
               checked: checked,
               attributes: { required: true }
             }]
