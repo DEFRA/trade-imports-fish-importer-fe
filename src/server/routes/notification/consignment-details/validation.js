@@ -1,9 +1,16 @@
+import {
+  CHED_REFERENCE_PATTERN,
+  messages,
+  normaliseChedReference
+} from './ched-reference.js'
+import { findCountry, isRestOfWorld } from './countries.js'
 import { ports } from './ports.js'
 import { ukDate } from './uk-date.js'
 
 const dateFields = ['arrival-day', 'arrival-month', 'arrival-year']
 const [dayField, monthField, yearField] = dateFields
 const timeFields = ['arrival-hour', 'arrival-minute']
+const chedReferenceField = 'ched-reference'
 const maxDayOfMonth = 31
 const monthAbbreviationLength = 3
 const maxHour = 23
@@ -201,9 +208,38 @@ function validateArrival(values, date, now) {
   return {}
 }
 
+function validateCountryAndChed(values) {
+  const country = findCountry(values['country-of-export'].trim())
+  if (!country) {
+    return {
+      country: error(messages.countryMissing, ['country-of-export'])
+    }
+  }
+  if (!isRestOfWorld(country)) {
+    values[chedReferenceField] = ''
+    return {}
+  }
+
+  const reference = normaliseChedReference(values[chedReferenceField])
+  values[chedReferenceField] = reference
+  if (!reference) {
+    return { ched: error(messages.chedMissing, [chedReferenceField]) }
+  }
+  if (!CHED_REFERENCE_PATTERN.test(reference)) {
+    return { ched: error(messages.chedFormat, [chedReferenceField]) }
+  }
+  return {}
+}
+
 export function validateConsignmentDetails(payload, now = new Date()) {
   const values = Object.fromEntries(
-    ['port', ...dateFields, ...timeFields].map((field) => [
+    [
+      'port',
+      ...dateFields,
+      ...timeFields,
+      'country-of-export',
+      chedReferenceField
+    ].map((field) => [
       field,
       typeof payload?.[field] === 'string' ? payload[field] : ''
     ])
@@ -221,8 +257,10 @@ export function validateConsignmentDetails(payload, now = new Date()) {
   if (!date.error && !time) {
     Object.assign(errors, validateArrival(values, date.date, now))
   }
+  Object.assign(errors, validateCountryAndChed(values))
 
-  const arrival = Object.values(errors).some(Boolean)
+  const invalid = Object.values(errors).some(Boolean)
+  const arrival = invalid
     ? undefined
     : {
         portOfEntry: port,
@@ -230,5 +268,14 @@ export function validateConsignmentDetails(payload, now = new Date()) {
         expectedArrivalTime: `${values['arrival-hour'].trim().padStart(2, '0')}:${values['arrival-minute'].trim().padStart(2, '0')}`
       }
 
-  return { values, errors, arrival }
+  const exportDetails = invalid
+    ? undefined
+    : {
+        countryOfExport: values['country-of-export'].trim(),
+        ...(values[chedReferenceField]
+          ? { ched: { reference: values[chedReferenceField] } }
+          : {})
+      }
+
+  return { values, errors, arrival, exportDetails }
 }

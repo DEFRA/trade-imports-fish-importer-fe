@@ -1,6 +1,16 @@
 # Client assets
 
-The browser entry point, `src/client/javascripts/application.js`, initializes the cookie-consent client module and the GOV.UK Button, Checkboxes, ErrorSummary, Radios and SkipLink components. The cookie behavior is documented in [Cookie consent](cookie-consent.md).
+The browser entry point, `src/client/javascripts/application.js`, initializes the cookie-consent client module, the CHED reference module and the GOV.UK Button, Checkboxes, ErrorSummary, Radios and SkipLink components. The cookie behavior is documented in [Cookie consent](cookie-consent.md).
+
+## CHED reference module
+
+[`ched-reference.js`](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/client/javascripts/ched-reference.js) enhances the consignment details page. It does nothing unless the page has an element with `data-module="app-ched-reference"` and a `country-of-export` select.
+
+- On load and on each country change, it shows the CHED container only when the selected option has `data-rest-of-world="true"`, and hides it otherwise.
+- Hiding the container keeps the `ched-reference` input value, so switching back to a rest-of-the-world country shows the reference that was typed or saved before. The server discards the value for an EU country.
+- When the container is hidden, it removes any server-rendered CHED error: the inline message (`ched-reference-error`), the error styling, the matching `aria-describedby` entry, the linked error summary item and, if the summary becomes empty, the summary and the `Error: ` page-title prefix.
+
+Validation rules for the field are owned by the [Notification journey](notification-journey.md#consignment-details).
 
 ## Build
 
