@@ -50,7 +50,8 @@ function attachInlineError(form, inputId, message) {
   const inline = createElement('p', message, 'govuk-error-message')
   inline.id = `${inputId}-error`
   inline.dataset.inlineError = ''
-  group.after(inline)
+  const anchor = group.querySelector('label') ?? group
+  anchor.after(inline)
 }
 
 export function displayErrors(form, errorContainer, inputs, errors) {

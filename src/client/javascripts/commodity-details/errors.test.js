@@ -9,12 +9,14 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-test('displays and clears the focused summary and individual inline field errors', () => {
+test('displays inline errors after their field labels and clears them with the focused summary', () => {
   const title = { textContent: 'Commodity details' }
   const container = new FakeElement()
   const createInput = () => {
     const classList = new Set()
+    const label = { after: vi.fn() }
     const group = {
+      querySelector: (selector) => (selector === 'label' ? label : null),
       after: vi.fn(),
       classList: {
         add: (value) => classList.add(value),
@@ -27,6 +29,7 @@ test('displays and clears the focused summary and individual inline field errors
   const species = createInput()
   const weight = createInput()
   const inputs = [code, species, weight]
+  const labels = inputs.map((input) => input.closest().querySelector('label'))
   const row = {
     contains: (element) => inputs.includes(element),
     after: vi.fn()
@@ -38,8 +41,8 @@ test('displays and clears the focused summary and individual inline field errors
     '#weight': weight
   }
   const getInlineErrors = () =>
-    [row, ...inputs.map((input) => input.closest())].flatMap((item) =>
-      item.after.mock.calls.map(([element]) => element)
+    labels.flatMap((label) =>
+      label.after.mock.calls.map(([element]) => element)
     )
   const form = {
     querySelector: (selector) => elements[selector] ?? null,
@@ -69,18 +72,16 @@ test('displays and clears the focused summary and individual inline field errors
     '#save-commodity'
   ])
   const inlineErrors = getInlineErrors()
-  expect(
-    inputs.map((input) => {
-      const id = input.attributes.get('aria-describedby')
-      return [id, inlineErrors.find((inline) => inline.id === id)?.textContent]
-    })
-  ).toEqual(
-    links
-      .slice(0, inputs.length)
-      .map((link) => [`${link.href.slice(1)}-error`, link.textContent])
-  )
   expect(inlineErrors).toHaveLength(inputs.length)
-  for (const input of inputs) {
+  expect(row.after).not.toHaveBeenCalled()
+  for (const [index, input] of inputs.entries()) {
+    const inline = inlineErrors[index]
+    const link = links[index]
+    expect(labels[index].after).toHaveBeenCalledExactlyOnceWith(inline)
+    expect(input.closest().after).not.toHaveBeenCalled()
+    expect(inline.id).toBe(`${link.href.slice(1)}-error`)
+    expect(inline.textContent).toBe(link.textContent)
+    expect(input.attributes.get('aria-describedby')).toBe(inline.id)
     expect(input.attributes.get('aria-invalid')).toBe('true')
     expect(input.classList.has('govuk-form-group--error')).toBe(true)
   }
