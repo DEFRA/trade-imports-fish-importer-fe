@@ -11,5 +11,6 @@ export const statusCodes = {
   imATeapot: 418,
   serviceUnavailable: 503,
   unprocessableEntity: 422,
-  internalServerError: 500
+  internalServerError: 500,
+  serviceUnavailable: 503
 }

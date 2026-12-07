@@ -43,6 +43,25 @@ These flags are computed from `NODE_ENV` at startup and determine service behavi
 
 Both must be set to load commodity data from the API. If either is empty, the service uses seeded data only when `ENVIRONMENT` is explicitly set to an approved value; otherwise the load fails at request time. See [Reference data](reference-data.md) for the allowlist.
 
+## Notification submission
+
+| Environment variable                          | Default | Purpose                                                                                    |
+| --------------------------------------------- | ------- | ------------------------------------------------------------------------------------------ |
+| `NOTIFICATION_SUBMISSION_ENABLED`             | `false` | Registers the importer declaration and confirmation routes.                                |
+| `NOTIFICATION_SUBMISSION_DECLARATION_VERSION` | Empty   | Version of the approved wording; must match the backend.                                   |
+| `NOTIFICATION_SUBMISSION_STATEMENT_CODE`      | Empty   | The single statement code for the whole declaration; must match the backend allowlist.     |
+| `NOTIFICATION_SUBMISSION_DECLARATION_TEXT`    | Empty   | Approved plain text to display; blank lines separate paragraphs.                           |
+| `NOTIFICATION_SUBMISSION_UNCHECKED_MESSAGE`   | Empty   | Approved wording used both inline and in the error summary when the checkbox is unchecked. |
+
+Enabling the frontend without all four declaration values fails startup. The
+backend must separately enable submission and set
+`NOTIFICATION_SUBMISSION_STATEMENT_CODES` to the same single code. Keep both
+gates off for live journeys until the real Extraction Summary handoff and all
+required draft writers are integrated, and Policy and Content approve the
+displayed wording and validation text. Use a new version when the declaration
+wording changes. Frontend instances must share the configured session secret so
+a form rendered by one instance can be submitted through another.
+
 ## Test user sign-in
 
 | Environment variable        | Default | Purpose                                                                                |

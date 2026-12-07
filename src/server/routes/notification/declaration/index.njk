@@ -1,0 +1,53 @@
+{% extends 'layouts/page.njk' %}
+
+{% from "govuk/components/back-link/macro.njk" import govukBackLink %}
+{% from "govuk/components/button/macro.njk" import govukButton %}
+{% from "govuk/components/checkboxes/macro.njk" import govukCheckboxes %}
+{% from "govuk/components/error-summary/macro.njk" import govukErrorSummary %}
+
+{% block beforeContent %}
+  {{ govukBackLink({ text: "Back", href: backUrl }) }}
+{% endblock %}
+
+{% block content %}
+  <div class="govuk-grid-row">
+    <div class="govuk-grid-column-two-thirds">
+      {% if errorList.length %}
+        {{ govukErrorSummary({
+          titleText: "There is a problem",
+          errorList: errorList
+        }) }}
+      {% endif %}
+
+      <h1 class="govuk-heading-l">{{ heading }}</h1>
+      {% for paragraph in wording %}
+        <p class="govuk-body">{{ paragraph }}</p>
+      {% endfor %}
+      <p class="govuk-body">This declaration does not replace any signature, validation or endorsement required on the IUU documents themselves.</p>
+
+      <h2 class="govuk-heading-m">Supporting documents</h2>
+      {% include "partials/notification-document-help.njk" %}
+
+      {% if showForm %}
+        <form method="post" action="/notification/declaration" novalidate>
+          <input type="hidden" name="crumb" value="{{ crumb }}">
+          <input type="hidden" name="journeyId" value="{{ journeyId }}">
+          <input type="hidden" name="proof" value="{{ proof }}">
+
+          {{ govukCheckboxes({
+            idPrefix: "confirmation",
+            name: "confirmation",
+            errorMessage: { text: error } if error else undefined,
+            items: [{
+              value: "yes",
+              text: "I confirm the declaration above",
+              checked: checked,
+              attributes: { required: true }
+            }]
+          }) }}
+          {{ govukButton({ text: "Try again" if checked else "Save and continue" }) }}
+        </form>
+      {% endif %}
+    </div>
+  </div>
+{% endblock %}

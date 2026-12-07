@@ -25,6 +25,16 @@ Application routes require the `session` authentication strategy by default. `/h
 
 Both GET and POST on transport and consignment details check the [notification journey prerequisites and active draft ID](notification-journey.md#route-guarding). A Transport POST without a draft uses form validation to distinguish the expired-session response from a redirect to guidance; neither path saves anything.
 
+When `NOTIFICATION_SUBMISSION_ENABLED` is true, the router also registers:
+
+| Method | Path                                     | Behavior                                                                               |
+| ------ | ---------------------------------------- | -------------------------------------------------------------------------------------- |
+| GET    | `/notification/declaration`              | Displays the declaration after the active draft has continued from Extraction Summary. |
+| POST   | `/notification/declaration`              | Validates consent and submits the version covered by the form.                         |
+| GET    | `/notification/confirmation/{journeyId}` | Displays the FIS reference for the active submitted notification, otherwise 404.       |
+
+These routes are importer-only and described in [Notification journey](notification-journey.md#declaration-and-confirmation).
+
 When `TEST_USER_SIGN_IN_ENABLED` is true, the router also registers the [test user auth routes](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/auth/index.js):
 
 | Method | Path             | Behavior                                                                                                                                                                                 |
