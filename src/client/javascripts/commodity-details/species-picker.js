@@ -109,7 +109,7 @@ function navigateSpecies(
     }
     if (currentActiveIndex >= 0) {
       select(items[currentActiveIndex])
-      return currentActiveIndex
+      return -1
     }
     return closeOptions(input, options)
   }
