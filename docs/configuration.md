@@ -45,22 +45,17 @@ Both must be set to load commodity data from the API. If either is empty, the se
 
 ## Notification submission
 
-| Environment variable                          | Default | Purpose                                                                                    |
-| --------------------------------------------- | ------- | ------------------------------------------------------------------------------------------ |
-| `NOTIFICATION_SUBMISSION_ENABLED`             | `false` | Registers the importer declaration and confirmation routes.                                |
-| `NOTIFICATION_SUBMISSION_DECLARATION_VERSION` | Empty   | Version of the approved wording; must match the backend.                                   |
-| `NOTIFICATION_SUBMISSION_STATEMENT_CODE`      | Empty   | The single statement code for the whole declaration; must match the backend allowlist.     |
-| `NOTIFICATION_SUBMISSION_DECLARATION_TEXT`    | Empty   | Approved plain text to display; blank lines separate paragraphs.                           |
-| `NOTIFICATION_SUBMISSION_UNCHECKED_MESSAGE`   | Empty   | Approved wording used both inline and in the error summary when the checkbox is unchecked. |
+The importer declaration and submission routes are available in every
+environment without submission-specific settings. The frontend ships the
+FISB-67 draft wording and sends version `v1` and statement code
+`IMPORT_NOTIFICATION_DECLARATION`, which the backend validates. Update the
+version in both services when the declaration wording changes.
 
-Enabling the frontend without all four declaration values fails startup. The
-backend must separately enable submission and set
-`NOTIFICATION_SUBMISSION_STATEMENT_CODES` to the same single code. Keep both
-gates off for live journeys until the real Extraction Summary handoff and all
-required draft writers are integrated, and Policy and Content approve the
-displayed wording and validation text. Use a new version when the declaration
-wording changes. Frontend instances must share the configured session secret so
-a form rendered by one instance can be submitted through another.
+The document summary still uses seeded data. Integrate real documents and
+obtain Policy and Content approval for the declaration and validation wording
+before releasing the journey to real users. Frontend instances must share the
+configured session secret so a form rendered by one instance can be submitted
+through another.
 
 ## Test user sign-in
 

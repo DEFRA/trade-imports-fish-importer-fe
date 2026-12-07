@@ -1,16 +1,10 @@
-import {
-  loadDraft,
-  saveDraft
-} from '#/server/services/notifications/draft-session.js'
+import { saveDraft } from '#/server/services/notifications/draft-session.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { transportDetailsModel } from './model.js'
 
 export const getTransportDetailsController = {
-  async handler(request, h) {
-    const draft = request.app.notificationDraft
-    const notification = Object.hasOwn(request.app, 'notification')
-      ? request.app.notification
-      : await loadDraft(request, draft)
+  handler(request, h) {
+    const { notificationDraft: draft, notification } = request.app
     return h.view(
       'notification/transport-details/index',
       transportDetailsModel(

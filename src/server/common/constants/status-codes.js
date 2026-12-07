@@ -9,7 +9,6 @@ export const statusCodes = {
   notFound: 404,
   conflict: 409,
   imATeapot: 418,
-  serviceUnavailable: 503,
   unprocessableEntity: 422,
   internalServerError: 500,
   serviceUnavailable: 503

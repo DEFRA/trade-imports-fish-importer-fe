@@ -1,4 +1,3 @@
-import { config } from '#/config/config.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import {
   currentDraft,
@@ -33,10 +32,9 @@ export function notificationJourneyGuard({
           .code(statusCodes.seeOther)
           .takeover()
       }
-      const submissionEnabled = config.get('notificationSubmission.enabled')
-      if (requiresTransport || (submissionEnabled && readSaved)) {
+      if (requiresTransport || readSaved) {
         const notification = await loadSavedDraft(request, draft, {
-          allowSubmitted: submissionEnabled
+          allowSubmitted: true
         })
         if (notification?.status === 'SUBMITTED' && !allowSubmitted) {
           return h

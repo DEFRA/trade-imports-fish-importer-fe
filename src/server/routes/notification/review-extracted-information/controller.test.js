@@ -46,6 +46,7 @@ describe('Review extracted information route', () => {
       id,
       reference: 'GBN-FIS-26-AXN04',
       status: 'DRAFT',
+      concurrencyToken: 0,
       organisationId: auth.credentials.organisationId,
       notification: { transport: { mode: 'ROAD_VEHICLE' } }
     }))
@@ -746,7 +747,7 @@ describe('Review extracted information route', () => {
     )
   })
 
-  test('continues to a placeholder and can return to the same summary page', async () => {
+  test('opens declaration and can return to the same summary page', async () => {
     const jar = {}
     const page = await visitWithDraft(jar, `${url}?page=2`)
     receiveCookies(jar, page)
@@ -769,7 +770,8 @@ describe('Review extracted information route', () => {
     })
 
     expect(response.statusCode).toBe(303)
-    expect(response.headers.location).toBe('/notification/next-step?page=2')
+    expect(response.headers.location).toBe('/notification/declaration')
+    receiveCookies(jar, response)
     const next = await server.inject({
       method: 'GET',
       url: response.headers.location,
@@ -778,8 +780,7 @@ describe('Review extracted information route', () => {
     })
     const $next = load(next.payload)
     expect(next.statusCode).toBe(200)
-    expect($next('main h1').text()).toContain('Declaration')
-    expect($next('main').text()).toContain('not available yet')
+    expect($next('main h1').text()).toBe('Confirm your notification')
     expect(
       $next('a')
         .filter((_, link) => $next(link).text().includes('Back'))
@@ -822,19 +823,16 @@ describe('Review extracted information route', () => {
     expect(notificationsClient.update).not.toHaveBeenCalled()
   })
 
-  test.each(['/notification/next-step', `${url}/documents/spain-ps-001`])(
-    'protects %s when no notification has started',
-    async (path) => {
-      const response = await server.inject({
-        method: 'GET',
-        url: path,
-        auth
-      })
+  test('protects document review when no notification has started', async () => {
+    const response = await server.inject({
+      method: 'GET',
+      url: `${url}/documents/spain-ps-001`,
+      auth
+    })
 
-      expect(response.statusCode).toBe(303)
-      expect(response.headers.location).toBe('/notification/guidance')
-    }
-  )
+    expect(response.statusCode).toBe(303)
+    expect(response.headers.location).toBe('/notification/guidance')
+  })
 
   test('opens the review placeholder and returns to the same summary page', async () => {
     const jar = {}

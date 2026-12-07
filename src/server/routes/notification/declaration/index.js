@@ -1,4 +1,3 @@
-import { config } from '#/config/config.js'
 import { confirmationPath, notificationJourneyGuard } from '../guard.js'
 import {
   declarationUrl,
@@ -13,19 +12,6 @@ export const declaration = {
   plugin: {
     name: 'declaration',
     register(server) {
-      const { version, statementCode, wording, uncheckedMessage } = config.get(
-        'notificationSubmission'
-      )
-      if (
-        ![version, statementCode, wording, uncheckedMessage].every((value) =>
-          value.trim()
-        )
-      ) {
-        throw new Error(
-          'Notification submission requires approved declaration wording, validation message, version and statement code'
-        )
-      }
-
       const options = {
         ext: { onPostAuth: notificationJourneyGuard() }
       }

@@ -217,10 +217,10 @@ describe('commodity details routes', () => {
   })
 
   test('renders reference data and saved commodities for the form', async () => {
-    notificationsClient.find.mockImplementationOnce(async (_request, id) => ({
-      ...savedNotification(id),
-      commodities
-    }))
+    notificationsClient.find.mockImplementationOnce(async (_request, id) => {
+      const draft = savedNotification(id)
+      return { ...draft, notification: { ...draft.notification, commodities } }
+    })
 
     const { response } = await visitCommodityDetailsWithJourney()
     const $ = load(response.payload)

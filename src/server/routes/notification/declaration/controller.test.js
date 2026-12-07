@@ -1,7 +1,6 @@
 import * as cheerio from 'cheerio'
 import { config } from '#/config/config.js'
 import { createServer } from '#/server/server.js'
-import { notificationJourneyGuard } from '../guard.js'
 import {
   cookieHeader,
   receiveCookies
@@ -9,7 +8,6 @@ import {
 
 const declarationUrl = '/notification/declaration'
 const summaryUrl = '/notification/review-extracted-information'
-const handoffTestUrl = '/test/declaration-handoff'
 const guidanceUrl = '/notification/guidance'
 const transportUrl = '/notification/transport-details'
 const auth = {
@@ -27,36 +25,15 @@ describe('Confirming a notification', () => {
   let record
   let backend
   let submit
-  const originalConfig = config.getProperties().notificationSubmission
+  const originalEnvironment = config.get('cdpEnvironment')
 
   beforeAll(async () => {
-    config.set('notificationSubmission', {
-      enabled: true,
-      version: 'test-v1',
-      statementCode: 'test-statement',
-      wording: 'This is test declaration wording.',
-      uncheckedMessage: 'Confirm the declaration to continue'
-    })
     server = await createServer()
-    server.route({
-      method: 'POST',
-      path: handoffTestUrl,
-      options: {
-        ext: {
-          onPostAuth: notificationJourneyGuard({ requiresTransport: true })
-        }
-      },
-      async handler(request, h) {
-        const { continueToDeclaration } = await import('./index.js')
-        return continueToDeclaration(request, h)
-      }
-    })
     await server.initialize()
   })
 
   afterAll(async () => {
     await server?.stop({ timeout: 0 })
-    config.set('notificationSubmission', originalConfig)
   })
 
   beforeEach(() => {
@@ -137,6 +114,7 @@ describe('Confirming a notification', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+    config.set('cdpEnvironment', originalEnvironment)
   })
 
   async function visit(url, payload) {
@@ -144,8 +122,11 @@ describe('Confirming a notification', () => {
       method: payload ? 'POST' : 'GET',
       url,
       auth,
-      headers: { cookie: cookieHeader(jar) },
-      payload
+      headers: {
+        cookie: cookieHeader(jar),
+        ...(payload && { 'content-type': 'application/x-www-form-urlencoded' })
+      },
+      payload: payload ? new URLSearchParams(payload).toString() : undefined
     })
     receiveCookies(jar, response)
     return response
@@ -169,11 +150,16 @@ describe('Confirming a notification', () => {
     expect(saved.statusCode).toBe(303)
   }
 
+  async function continueFromSummary() {
+    const url = `${summaryUrl}?page=2`
+    const summary = await visit(url)
+    expect(summary.statusCode).toBe(200)
+    return post(url, summary)
+  }
+
   async function openDeclaration() {
-    const continued = await visit(`${handoffTestUrl}?page=2`, {
-      crumb: jar.crumb,
-      journeyId: record.id
-    })
+    const continued = await continueFromSummary()
+    expect(continued.statusCode).toBe(303)
     expect(continued.headers.location).toBe(declarationUrl)
     return visit(declarationUrl)
   }
@@ -193,6 +179,23 @@ describe('Confirming a notification', () => {
     expect(response.headers.location).toBe(summaryUrl)
   })
 
+  test.each(['prod', 'preview'])(
+    'the summary opens declaration without submitting in %s',
+    async (environment) => {
+      config.set('cdpEnvironment', environment)
+      await startDraft()
+
+      const page = await openDeclaration()
+      const $ = cheerio.load(page.payload)
+
+      expect(page.statusCode).toBe(200)
+      expect($('h1').text()).toBe('Confirm your notification')
+      expect($('.govuk-back-link').attr('href')).toBe(`${summaryUrl}?page=2`)
+      expect(record.status).toBe('DRAFT')
+      expect(submit).not.toHaveBeenCalled()
+    }
+  )
+
   test('an unchecked declaration shows matching, linked errors without submitting', async () => {
     await startDraft()
     const page = await openDeclaration()
@@ -210,7 +213,9 @@ describe('Confirming a notification', () => {
     const summaryError = $('.govuk-error-summary a[href="#confirmation"]')
     expect(response.statusCode).toBe(400)
     expect($('title').text().trim()).toMatch(/^Error: /)
-    expect(summaryError.text()).toBe('Confirm the declaration to continue')
+    expect(summaryError.text()).toBe(
+      'Confirm the declaration before continuing'
+    )
     expect($('#confirmation-error').text()).toContain(summaryError.text())
     expect(submit).not.toHaveBeenCalled()
   })
@@ -218,6 +223,9 @@ describe('Confirming a notification', () => {
   test('a checked declaration submits the displayed version and shows the saved FIS reference', async () => {
     await startDraft()
     const page = await openDeclaration()
+    const content = cheerio.load(page.payload)('main').text()
+    expect(content).toContain('I confirm that, to the best of my knowledge')
+    expect(content).toContain('documentation required for this consignment')
 
     const response = await post(declarationUrl, page, { confirmation: 'yes' })
 
@@ -230,8 +238,10 @@ describe('Confirming a notification', () => {
       acceptedByUserId: 'test-importer',
       concurrencyToken: 0,
       declaration: {
-        optionVersion: 'test-v1',
-        statements: [{ code: 'test-statement', accepted: true }]
+        optionVersion: 'v1',
+        statements: [
+          { code: 'IMPORT_NOTIFICATION_DECLARATION', accepted: true }
+        ]
       }
     })
     const confirmation = await visit(response.headers.location)
@@ -298,7 +308,10 @@ describe('Confirming a notification', () => {
           title: 'Draft not ready',
           errors: {
             '/notification/arrival/portOfEntry': 'required',
-            '/notification/ched/reference': 'required'
+            '/notification/ched/reference': 'required',
+            '/notification/countryOfExport': 'required',
+            '/notification/exportRegion': 'required',
+            '/notification/commodities/0/species': 'required'
           }
         },
         { status: 422 }
@@ -313,10 +326,29 @@ describe('Confirming a notification', () => {
     expect(summary.text()).toContain(
       'Check the port of entry and expected arrival'
     )
-    expect(summary.find('a').attr('href')).toBe(
-      '/notification/consignment-details'
-    )
-    expect(summary.text()).toContain('Check the CHED reference')
+    expect(
+      summary
+        .find('a')
+        .toArray()
+        .map((link) => [$(link).text().trim(), $(link).attr('href')])
+    ).toEqual([
+      [
+        'Check the port of entry and expected arrival',
+        '/notification/consignment-details'
+      ],
+      [
+        'Check the country of export and CHED reference',
+        '/notification/consignment-details#country-of-export'
+      ],
+      [
+        'Check the country of export',
+        '/notification/consignment-details#country-of-export'
+      ],
+      [
+        'Check the commodity codes, species and net weights',
+        '/notification/commodity-details'
+      ]
+    ])
     expect(response.payload).not.toContain('/notification/ched/reference')
     expect($(`form[action="${declarationUrl}"]`)).toHaveLength(0)
     expect(record.status).toBe('DRAFT')
@@ -334,6 +366,8 @@ describe('Confirming a notification', () => {
     for (const url of [
       transportUrl,
       '/notification/consignment-details',
+      '/notification/commodity-details',
+      summaryUrl,
       declarationUrl
     ]) {
       expect((await visit(url)).headers.location).toBe(confirmationUrl)
@@ -347,19 +381,26 @@ describe('Confirming a notification', () => {
     ).toBe(false)
   })
 
-  test('the declaration provides help about supporting documents without asking for document-specific consent', async () => {
+  test('the declaration shows the signature reminder as a hint for the single confirmation checkbox', async () => {
     await startDraft()
     const $ = cheerio.load((await openDeclaration()).payload)
-    const help = $('main details summary')
-      .toArray()
-      .map((element) => $(element).text().trim())
+    const checkbox = $('main input[type="checkbox"]')
+    const hint = checkbox.siblings('.govuk-checkboxes__hint')
 
-    expect(help).toEqual([
-      'Help with required documents',
-      'Help with additional documents'
-    ])
-    expect($('main input[type="checkbox"]').next('label').text().trim()).toBe(
-      'I confirm the declaration above'
+    expect($('main h1').prev('.govuk-caption-l').text()).toBe(
+      'Import notification'
+    )
+    expect($('main details')).toHaveLength(0)
+    expect(checkbox).toHaveLength(1)
+    expect($('label[for="confirmation"]').text().trim()).toBe(
+      'I confirm the declaration above.'
+    )
+    expect(hint.text().trim()).toBe(
+      'This declaration does not replace any signature, validation or endorsement required on the IUU documents themselves.'
+    )
+    expect(checkbox.attr('aria-describedby')).toBe(hint.attr('id'))
+    expect($('main button[type="submit"]').text().trim()).toBe(
+      'Save and continue'
     )
   })
 

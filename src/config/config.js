@@ -95,38 +95,6 @@ export const config = convict({
     default: '',
     env: 'COMMODITIES_PATH'
   },
-  notificationSubmission: {
-    enabled: {
-      doc: 'Enable the importer declaration and confirmation routes',
-      format: Boolean,
-      default: false,
-      env: 'NOTIFICATION_SUBMISSION_ENABLED'
-    },
-    version: {
-      doc: 'Version of the approved declaration, matching the notification API',
-      format: String,
-      default: '',
-      env: 'NOTIFICATION_SUBMISSION_DECLARATION_VERSION'
-    },
-    statementCode: {
-      doc: 'Approved statement code for the whole declaration',
-      format: String,
-      default: '',
-      env: 'NOTIFICATION_SUBMISSION_STATEMENT_CODE'
-    },
-    wording: {
-      doc: 'Approved declaration wording as plain text',
-      format: String,
-      default: '',
-      env: 'NOTIFICATION_SUBMISSION_DECLARATION_TEXT'
-    },
-    uncheckedMessage: {
-      doc: 'Approved validation message for an unchecked declaration',
-      format: String,
-      default: '',
-      env: 'NOTIFICATION_SUBMISSION_UNCHECKED_MESSAGE'
-    }
-  },
   root: {
     doc: 'Project root',
     format: String,

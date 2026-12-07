@@ -127,26 +127,6 @@ export const reviewExtractedInformationController = {
   }
 }
 
-export const submitReviewExtractedInformationController = {
-  handler(request, h) {
-    const page = Number(request.query.page)
-    const pageQuery =
-      Number.isSafeInteger(page) && page > 0 ? `?page=${page}` : ''
-    return h
-      .redirect(`/notification/next-step${pageQuery}`)
-      .code(statusCodes.seeOther)
-  }
-}
-
-export const declarationPlaceholderController = {
-  handler(request, h) {
-    return h.view('notification/review-extracted-information/declaration', {
-      pageTitle: 'Declaration',
-      backUrl: summaryPageUrl(request.query)
-    })
-  }
-}
-
 export const documentPlaceholderController = {
   handler(request, h) {
     let documentSummary
