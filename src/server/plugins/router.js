@@ -5,6 +5,7 @@ import { about } from '../routes/about/index.js'
 import { guidance } from '../routes/notification/guidance/index.js'
 import { testUserAuth } from '../routes/auth/index.js'
 import { consignmentDetails } from '../routes/notification/consignment-details/index.js'
+import { declaration } from '../routes/notification/declaration/index.js'
 import { health } from '../routes/health/index.js'
 import { cookies } from '../routes/cookies/controller.js'
 import { serveStaticFiles } from './serve-static-files.js'
@@ -33,6 +34,10 @@ export const router = {
         commodityDetails,
         reviewExtractedInformation
       ])
+
+      if (config.get('notificationSubmission.enabled')) {
+        await server.register(declaration)
+      }
 
       if (config.get('auth.testUserSignInEnabled')) {
         await server.register(testUserAuth)
