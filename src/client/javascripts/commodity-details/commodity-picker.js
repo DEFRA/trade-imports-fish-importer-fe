@@ -112,6 +112,7 @@ function navigateCommodityOptions(event, picker) {
   if (event.key === 'Enter' && activeIndex >= 0) {
     event.preventDefault()
     selectCommodity(picker, matches[activeIndex])
+    return -1
   }
 
   return activeIndex

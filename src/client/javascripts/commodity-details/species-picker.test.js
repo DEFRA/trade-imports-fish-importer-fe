@@ -89,6 +89,22 @@ test('clears the selection and options when the commodity is reset', () => {
   expect(options.children[0].textContent).toBe('Select a commodity first')
 })
 
+test.each([
+  [undefined, 'Select a commodity first'],
+  [[], 'No species available for this commodity']
+])(
+  'shows the appropriate empty message on click and keyboard',
+  (items, message) => {
+    const { input, options } = createPicker(() => items)
+
+    input.trigger('click')
+    expect(options.children[0].textContent).toBe(message)
+    input.trigger('click')
+    input.trigger('keydown', { key: 'ArrowDown' })
+    expect(options.children[0].textContent).toBe(message)
+  }
+)
+
 test('starts a new type-ahead search when the commodity is reset', () => {
   const getSpecies = vi.fn().mockReturnValue([species[1]])
   const { input, reset } = createPicker(getSpecies)

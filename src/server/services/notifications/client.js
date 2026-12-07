@@ -217,7 +217,14 @@ async function send(request, id, method, payload) {
       const error = new Error(
         method === 'POST'
           ? 'The notification could not be created because the idempotency key conflicts with an existing request.'
-          : 'The notification could not be updated because its status or organisation conflicts with this request.'
+          : 'You cannot edit this notification right now. Start a new notification or contact support if you need help.',
+        method === 'PATCH'
+          ? {
+              cause: new Error(
+                'Notification API PATCH returned 409: the notification status or organisation may conflict with the request'
+              )
+            }
+          : undefined
       )
       error.statusCode = statusCodes.conflict
       throw error

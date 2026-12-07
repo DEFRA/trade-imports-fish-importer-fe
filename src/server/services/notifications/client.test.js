@@ -182,7 +182,11 @@ describe('notificationsClient', () => {
       notificationsClient.update(request, id, { commodities: [] })
     ).rejects.toMatchObject({
       statusCode: 409,
-      message: expect.stringContaining('conflicts with this request')
+      message:
+        'You cannot edit this notification right now. Start a new notification or contact support if you need help.',
+      cause: expect.objectContaining({
+        message: expect.stringContaining('PATCH returned 409')
+      })
     })
   })
 
@@ -515,7 +519,9 @@ describe('notificationsClient', () => {
       const createExpected =
         status === 409 ? 'idempotency key conflicts' : `status ${status}`
       const updateExpected =
-        status === 409 ? 'status or organisation conflicts' : `status ${status}`
+        status === 409
+          ? 'You cannot edit this notification'
+          : `status ${status}`
       const findExpected = `status ${status}`
       await expect(
         notificationsClient.create(request, id, payload)

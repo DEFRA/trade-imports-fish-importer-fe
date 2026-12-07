@@ -178,3 +178,22 @@ test('finds codes by substring and supports closing and selecting by keyboard', 
   expect(onChange).toHaveBeenCalledWith(commodities[0])
   expect(input.value).toBe('03025110')
 })
+
+test('clears the active option after selecting with Enter', () => {
+  const { input, options, onChange } = createPicker()
+  input.trigger('focus')
+  input.trigger('keydown', { key: 'ArrowDown' })
+  input.trigger('keydown', { key: 'Enter' })
+
+  expect(options.hidden).toBe(true)
+  expect(onChange).toHaveBeenCalledOnce()
+  expect(
+    input.trigger('keydown', { key: 'Enter' }).preventDefault
+  ).not.toHaveBeenCalled()
+  expect(onChange).toHaveBeenCalledOnce()
+
+  input.trigger('keydown', { key: 'ArrowDown' })
+  expect(input.attributes.get('aria-activedescendant')).toBe(
+    'commodity-option-0'
+  )
+})

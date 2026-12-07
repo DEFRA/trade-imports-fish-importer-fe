@@ -394,13 +394,10 @@ describe('commodity details routes', () => {
 
   test('returns a conflict response without redirecting when the draft changed', async () => {
     const visit = await visitCommodityDetailsWithJourney()
+    const message =
+      'You cannot edit this notification right now. Start a new notification or contact support if you need help.'
     notificationsClient.update.mockRejectedValueOnce(
-      Object.assign(
-        new Error('The notification was changed by another user.'),
-        {
-          statusCode: 409
-        }
-      )
+      Object.assign(new Error(message), { statusCode: 409 })
     )
 
     const response = await submitCommodityDetails(
@@ -410,7 +407,7 @@ describe('commodity details routes', () => {
 
     expect(response.statusCode).toBe(409)
     expect(response.headers.location).toBeUndefined()
-    expect(response.result.message).toContain('changed by another user')
+    expect(response.result.message).toBe(message)
   })
 
   test('reports an unconfirmed save without claiming that nothing was saved', async () => {

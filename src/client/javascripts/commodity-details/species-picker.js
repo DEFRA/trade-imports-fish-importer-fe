@@ -16,9 +16,15 @@ function buildSpeciesOption(species, index, onSelect) {
 
 function populateSpeciesOptions(options, species, onSelect) {
   options.replaceChildren()
-  if (!species.length) {
+  if (!species?.length) {
     options.append(
-      createElement('div', 'Select a commodity first', 'app-commodity-option')
+      createElement(
+        'div',
+        species
+          ? 'No species available for this commodity'
+          : 'Select a commodity first',
+        'app-commodity-option'
+      )
     )
     return
   }
@@ -83,7 +89,7 @@ function navigateSpecies(
     if (options.hidden) {
       show(items)
     }
-    if (!items.length) {
+    if (!items?.length) {
       return -1
     }
 
@@ -136,7 +142,7 @@ export function initSpeciesPicker(input, options, getSpecies) {
 
   input.addEventListener('click', () => {
     activeIndex = options.hidden
-      ? show(getSpecies() ?? [])
+      ? show(getSpecies())
       : closeOptions(input, options)
   })
 
@@ -150,9 +156,9 @@ export function initSpeciesPicker(input, options, getSpecies) {
   })
 
   input.addEventListener('keydown', (event) => {
-    const items = getSpecies() ?? []
+    const items = getSpecies()
     if (isSpeciesTypeAheadKey(event)) {
-      const index = findSpeciesByPrefix(event, items)
+      const index = findSpeciesByPrefix(event, items ?? [])
       if (index >= 0) {
         if (options.hidden) {
           show(items)
