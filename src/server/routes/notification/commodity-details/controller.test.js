@@ -95,11 +95,11 @@ describe('commodity details routes', () => {
     return journeyId
   }
 
-  async function visitCommodityDetailsWithJourney(jar = {}) {
+  async function visitCommodityDetailsWithJourney(jar = {}, path = url) {
     const journeyId = await startJourney(jar)
     const response = await server.inject({
       method: 'GET',
-      url,
+      url: path,
       auth,
       headers: { cookie: cookieHeader(jar) }
     })
@@ -284,6 +284,20 @@ describe('commodity details routes', () => {
     expect(load(response.payload)('[data-commodity-form]')).toHaveLength(1)
   })
 
+  test('keeps the review page context when opened from review', async () => {
+    const { response } = await visitCommodityDetailsWithJourney(
+      {},
+      `${url}?from=review&page=2`
+    )
+    const $ = load(response.payload)
+    const form = $('[data-commodity-form]')
+
+    expect(response.statusCode).toBe(200)
+    expect(form.find('input[type="hidden"][name="from"]').val()).toBe('review')
+    expect(form.find('input[type="hidden"][name="reviewPage"]').val()).toBe('2')
+    expect($('.govuk-back-link').attr('href')).toBe(`${reviewUrl}?page=2`)
+  })
+
   test('renders reference data and saved commodities for the form', async () => {
     notificationsClient.find.mockImplementationOnce(async (_request, id) => ({
       ...savedNotification(id),
@@ -401,6 +415,60 @@ describe('commodity details routes', () => {
     )
   })
 
+  test('returns to the same review page after saving from review', async () => {
+    const visit = await visitCommodityDetailsWithJourney(
+      {},
+      `${url}?from=review&page=2`
+    )
+    const form = load(visit.response.payload)('[data-commodity-form]')
+
+    const response = await submitCommodityDetails(
+      visit,
+      JSON.stringify(commodities),
+      {
+        from: form.find('input[name="from"]').val(),
+        reviewPage: form.find('input[name="reviewPage"]').val()
+      }
+    )
+
+    expect(response.statusCode).toBe(200)
+    expect(response.result).toEqual({
+      success: true,
+      redirectUrl: `${reviewUrl}?page=2`
+    })
+  })
+
+  test.each([
+    ['an unknown marker', { from: 'Review', reviewPage: '2' }, reviewUrl],
+    [
+      'a URL instead of the marker',
+      { from: 'https://example.com', reviewPage: '2' },
+      reviewUrl
+    ],
+    ['page zero', { from: 'review', reviewPage: '0' }, `${reviewUrl}?page=1`],
+    [
+      'a non-digit page',
+      { from: 'review', reviewPage: '2abc' },
+      `${reviewUrl}?page=1`
+    ],
+    [
+      'an unsafe page number',
+      { from: 'review', reviewPage: '9007199254740992' },
+      `${reviewUrl}?page=1`
+    ]
+  ])('uses a safe destination for %s', async (_, context, redirectUrl) => {
+    const visit = await visitCommodityDetailsWithJourney()
+
+    const response = await submitCommodityDetails(
+      visit,
+      JSON.stringify(commodities),
+      context
+    )
+
+    expect(response.statusCode).toBe(200)
+    expect(response.result.redirectUrl).toBe(redirectUrl)
+  })
+
   test('shows updated saved values on review after following Change and saving', async () => {
     const jar = {}
     const journeyId = await startJourney(jar)
@@ -421,7 +489,7 @@ describe('commodity details routes', () => {
     })
     const $review = load(review.payload)
     const change = $review('.govuk-summary-card a').attr('href')
-    expect(change).toBe(url)
+    expect(change).toBe(`${url}?from=review&page=1`)
 
     const response = await server.inject({
       url: change,
@@ -435,11 +503,17 @@ describe('commodity details routes', () => {
         totalNetWeightKg: 1234.125
       }
     ]
+    const form = load(response.payload)('[data-commodity-form]')
     const submitted = await submitCommodityDetails(
       { response, cookie },
-      JSON.stringify(updated)
+      JSON.stringify(updated),
+      {
+        from: form.find('input[name="from"]').val(),
+        reviewPage: form.find('input[name="reviewPage"]').val()
+      }
     )
     expect(submitted.statusCode).toBe(200)
+    expect(submitted.result.redirectUrl).toBe(`${reviewUrl}?page=1`)
 
     const updatedReview = await server.inject({
       url: submitted.result.redirectUrl,

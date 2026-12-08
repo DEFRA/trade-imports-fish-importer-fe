@@ -4,7 +4,10 @@
 {% from "govuk/components/button/macro.njk" import govukButton %}
 
 {% block beforeContent %}
-  {{ govukBackLink({ text: "Back", href: "/notification/consignment-details" }) }}
+  {{ govukBackLink({
+    text: "Back",
+    href: review.reviewUrl if review else "/notification/consignment-details"
+  }) }}
 {% endblock %}
 
 {% block content %}
@@ -17,6 +20,10 @@
       <form method="post" data-commodity-form data-reference="{{ referenceData }}" data-saved="{{ savedCommodities }}">
         <input type="hidden" name="crumb" value="{{ crumb }}">
         <input type="hidden" name="journeyId" value="{{ journeyId }}">
+        {% if review %}
+          <input type="hidden" name="from" value="review">
+          <input type="hidden" name="reviewPage" value="{{ review.reviewPage }}">
+        {% endif %}
         <input type="hidden" name="commodities" data-commodities>
         <div data-errors></div>
         <div data-commodity-summary hidden>
