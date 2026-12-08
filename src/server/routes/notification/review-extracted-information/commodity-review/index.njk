@@ -8,6 +8,7 @@
     </div>
   </div>
   <div class="govuk-summary-card__content">
+    <div class="app-table-scroll" role="region" aria-labelledby="commodity-details-heading" tabindex="0">
     {{ govukTable({
       attributes: { "aria-labelledby": "commodity-details-heading" },
       classes: "govuk-!-margin-bottom-0",
@@ -18,5 +19,6 @@
       ],
       rows: commodityRows
     }) }}
+    </div>
   </div>
 </div>

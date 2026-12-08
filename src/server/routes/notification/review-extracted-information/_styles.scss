@@ -1,6 +1,7 @@
 @use "govuk-frontend";
 
-.app-document-summary {
+// Lets a wide table scroll inside its own box instead of the whole page.
+.app-table-scroll {
   overflow-x: auto;
   // Contain hidden labels so they do not create extra horizontal overflow.
   position: relative;

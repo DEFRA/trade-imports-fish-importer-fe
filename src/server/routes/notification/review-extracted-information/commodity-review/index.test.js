@@ -73,4 +73,22 @@ describe('Commodity review', () => {
       '/notification/commodity-details?from=review&page=1'
     )
   })
+
+  test('puts the table in a focusable scroll region labelled by the heading', () => {
+    const { environment } = nunjucksConfig.options.compileOptions
+    const $ = load(
+      environment.render(
+        'notification/review-extracted-information/commodity-review/index.njk',
+        { commodityRows: commodityReviewRows(commodities), page: 1 }
+      )
+    )
+    const region = $('table').parent()
+
+    expect(region.attr('role')).toBe('region')
+    expect(region.attr('tabindex')).toBe('0')
+    expect(region.hasClass('app-table-scroll')).toBe(true)
+    expect($(`#${region.attr('aria-labelledby')}`).text()).toBe(
+      'Commodity details'
+    )
+  })
 })
