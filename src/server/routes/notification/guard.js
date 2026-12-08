@@ -4,9 +4,17 @@ import {
   loadSavedDraft
 } from '#/server/services/notifications/draft-session.js'
 
+export const confirmationPath = '/notification/confirmation'
+
+export function confirmationUrl(id) {
+  return `${confirmationPath}/${id}`
+}
+
 export function notificationJourneyGuard({
   requiresTransport = false,
-  validateWithoutDraft = false
+  validateWithoutDraft = false,
+  readSaved = false,
+  allowSubmitted = false
 } = {}) {
   return {
     async method(request, h) {
@@ -24,9 +32,17 @@ export function notificationJourneyGuard({
           .code(statusCodes.seeOther)
           .takeover()
       }
-      if (requiresTransport) {
-        const notification = await loadSavedDraft(request, draft)
-        if (!notification) {
+      if (requiresTransport || readSaved) {
+        const notification = await loadSavedDraft(request, draft, {
+          allowSubmitted: true
+        })
+        if (notification?.status === 'SUBMITTED' && !allowSubmitted) {
+          return h
+            .redirect(confirmationUrl(notification.id))
+            .code(statusCodes.seeOther)
+            .takeover()
+        }
+        if (requiresTransport && !notification) {
           request.logger.info(
             'Redirecting request without saved transport details'
           )

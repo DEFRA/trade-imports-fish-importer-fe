@@ -45,7 +45,7 @@ async function remember(request, notification) {
   })
 }
 
-async function findDraft(request, draft) {
+async function findDraft(request, draft, { allowSubmitted = false } = {}) {
   const saved = await request.server.app.savedNotificationDrafts.get(draft.id)
   const notification = await notificationsClient.find(request, draft.id)
   if (!notification) {
@@ -59,6 +59,9 @@ async function findDraft(request, draft) {
       'Draft does not belong to the current importer organisation'
     )
   }
+  if (!allowSubmitted && notification.status === 'SUBMITTED') {
+    throw new Error('A submitted notification is not an editable draft')
+  }
   if (
     (draft.reference && notification.reference !== draft.reference) ||
     (saved &&
@@ -70,32 +73,34 @@ async function findDraft(request, draft) {
   return notification
 }
 
-export async function loadDraft(request, draft) {
+export async function loadDraft(request, draft, options) {
   draft ??= await currentDraft(request)
   if (!draft) {
     throw new Error('No active notification journey')
   }
-  const notification = await findDraft(request, draft)
+  const notification = await findDraft(request, draft, options)
   if (notification) {
     await remember(request, notification)
   }
   return notification
 }
 
-export async function loadSavedDraft(request, draft) {
+export async function loadSavedDraft(request, draft, options) {
   draft ??= await currentDraft(request)
-  return draft ? loadDraft(request, draft) : null
+  return draft ? loadDraft(request, draft, options) : null
 }
 
-export async function saveDraft(request, mode, draft) {
+export async function saveDraft(request, mode, draft, existing) {
   draft ??= await currentDraft(request)
   if (!draft) {
     throw new Error('No active notification journey')
   }
-  // Recover a committed first save even when its response was lost.
-  const existing = await findDraft(request, draft)
-  if (existing) {
-    await remember(request, existing)
+  if (existing === undefined) {
+    // Recover a committed first save even when its response was lost.
+    existing = await findDraft(request, draft)
+    if (existing) {
+      await remember(request, existing)
+    }
   }
   const payload = {
     organisationId: organisationOf(request),

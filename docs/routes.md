@@ -17,13 +17,22 @@ The [router plugin](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob
 | GET    | `/notification/commodity-details`                                 | Requires an active saved draft and renders the [commodity details form](notification-journey.md#loading-the-form).                                                                                          |
 | POST   | `/notification/commodity-details`                                 | Checks the active draft ID, then [validates and saves selections](notification-journey.md#validating-and-saving-selections), returning JSON with the next page, or the review page when opened from review. |
 | GET    | `/notification/review-extracted-information`                      | Requires a saved draft and renders a page (`?page=N`) of the seeded [document summary](notification-journey.md#review-extracted-information-page).                                                          |
-| POST   | `/notification/review-extracted-information`                      | Checks the active draft and redirects (303) to `/notification/next-step`, keeping a valid `?page=N`, without saving or submitting the notification.                                                         |
-| GET    | `/notification/next-step`                                         | Requires a saved draft and renders a temporary declaration placeholder.                                                                                                                                     |
+| POST   | `/notification/review-extracted-information`                      | Checks the active draft and redirects importers (303) to `/notification/declaration` without saving or submitting the notification.                                                                         |
 | GET    | `/notification/review-extracted-information/documents/{recordId}` | Requires a saved draft and renders a temporary document review placeholder for a known reviewable record.                                                                                                   |
 
 Application routes require the `session` authentication strategy by default. `/health`, `/cookies` (GET and POST) and the static asset routes set `auth: false`, so they are public. Unauthenticated GET requests are redirected to `/auth/sign-in` when test user sign-in is enabled; other requests receive HTTP 401. See [Security](security.md).
 
 Both GET and POST on transport and consignment details check the [notification journey prerequisites and active draft ID](notification-journey.md#route-guarding). A Transport POST without a draft uses form validation to distinguish the expired-session response from a redirect to guidance; neither path saves anything.
+
+The router registers these submission routes in every environment:
+
+| Method | Path                                     | Behavior                                                                               |
+| ------ | ---------------------------------------- | -------------------------------------------------------------------------------------- |
+| GET    | `/notification/declaration`              | Displays the declaration after the active draft has continued from Extraction Summary. |
+| POST   | `/notification/declaration`              | Validates consent and submits the version covered by the form.                         |
+| GET    | `/notification/confirmation/{journeyId}` | Displays the FIS reference for the active submitted notification, otherwise 404.       |
+
+These routes are importer-only and described in [Notification journey](notification-journey.md#declaration-and-confirmation).
 
 When `TEST_USER_SIGN_IN_ENABLED` is true, the router also registers the [test user auth routes](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/auth/index.js):
 

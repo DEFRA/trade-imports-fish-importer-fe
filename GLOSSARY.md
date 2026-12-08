@@ -12,6 +12,9 @@ _Avoid_: Transport method
 An import notification that has been saved but has not yet been submitted.
 _Avoid_: Journey token
 
+**Import notification declaration**:
+The importer's confirmation that the notification is complete and accurate and that they have provided the documents required for the consignment. It is not a declaration on an individual supporting document.
+
 **Arrival**:
 When and where the consignment is expected to arrive in Great Britain: its port of entry and expected arrival.
 

@@ -1,6 +1,6 @@
 # Notification journey
 
-The [router plugin](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/plugins/router.js) registers the guidance, transport details, consignment details, commodity details and review extracted information pages. Their code lives under [`src/server/routes/notification`](https://github.com/DEFRA/trade-imports-fish-importer-fe/tree/main/src/server/routes/notification).
+The [router plugin](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/plugins/router.js) registers guidance, transport details, consignment details, commodity details, review extracted information, declaration and confirmation. Their code lives under [`src/server/routes/notification`](https://github.com/DEFRA/trade-imports-fish-importer-fe/tree/main/src/server/routes/notification).
 
 The implemented forward journey is guidance -> transport details -> consignment details -> commodity details. Back links normally follow the reverse order, with guidance returning to the home page. The review extracted information page is available at `/notification/review-extracted-information` after a notification has been started and saved; it currently shows seeded document-summary data. After a confirmed save, the commodity details page sends the browser on to it. The destination is a temporary value (`commodityDetailsNextPageUrl`) that is meant to change to `/upload-documents` once that page exists.
 
@@ -8,11 +8,20 @@ The document summary uses a full-width table with wrapping filenames rather than
 
 ## Route guarding
 
-Transport, consignment, commodity and review extracted information routes use the shared [notification journey guard](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/guard.js) through Hapi's route-level `onPostAuth` extension. It runs on GET and POST after session loading, authentication and CSRF checks, but before form validation and the page handler.
+Transport, consignment, commodity, review extracted information, declaration and confirmation routes use the shared [notification journey guard](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/guard.js) through Hapi's route-level `onPostAuth` extension. It runs on GET and POST after session loading, authentication and CSRF checks, but before form validation and the page handler.
+
+The guard factory accepts these options, all defaulting to `false`:
+
+- `requiresTransport`: load the saved notification and redirect with 303 to transport details if none exists (used by consignment, commodity and review extracted information routes).
+- `validateWithoutDraft`: continue without an active draft so the route can validate the form itself (used by Transport POST).
+- `readSaved`: load the saved notification into `request.app.notification` if one exists. Transport GET and POST use it.
+- `allowSubmitted`: let a submitted notification through instead of redirecting with 303 to `/notification/confirmation/{id}`. The confirmation route sets it with `readSaved`; the declaration routes use the guard without these options and load the notification themselves, allowing submitted ones.
+
+A submitted notification is loaded as read-only so editable routes can redirect it to confirmation.
 
 - Without a notification started for the signed-in organisation, these pages redirect with 303 to guidance, except for a valid Transport POST. Transport validates the submitted form in this case: a valid submission shows the existing 400 "Your session has expired" response; an invalid submission redirects to guidance. Neither saves anything.
 - Consignment and commodity details also require a saved notification for the active draft ID. An unsaved draft redirects with 303 to transport details before form validation or commodity reference data is loaded.
-- Review extracted information and its temporary declaration and document-review pages use the shared guard and require a saved notification for the active draft ID.
+- Review extracted information and its temporary document-review page use the shared guard and require a saved notification for the active draft ID.
 - With an active draft, POST forms must carry its `journeyId`. A missing or different ID is rejected without saving or displaying validation errors. Once the page's prerequisites are met, the rejected submission redirects with 303 to that same page for the current notification. No message or banner is added; the rejection is logged. Rendering and saving use the draft checked by the guard, not the result of a second lookup that could pick up a newer Start.
 - Completed pages remain accessible and pre-fill their saved answers. Revisiting or editing transport does not clear saved arrival details. Only persisted answers establish progress; page visits and invalid submissions do not unlock later pages.
 - Viewing guidance does not reset access. Starting a different notification replaces the active draft ID, so the previous notification's saved transport cannot unlock consignment for the new one.
@@ -39,14 +48,14 @@ The card's **Change** link opens Consignment details with a fixed `from=review` 
 - Catch Certificate, Processing Statement and Non-Manipulation Declaration entries with extracted data link to a guarded informational placeholder at `/notification/review-extracted-information/documents/{id}`. Its Back link returns to the summary page the user came from; unknown or non-reviewable IDs return 404, and the same 503 page is shown if the summary cannot be loaded. The link text is "Review" with a visually hidden label of the reference, or the type and file name when there is no reference. Detailed review is not implemented.
 - The Back link goes to `/notification/commodity-details`. Rows for entries from the same file share a row-group header that displays the file name in regular weight.
 - If the summary cannot be loaded, or is empty, the failure is logged and a 503 page offers a retry of the same URL, including `?page=N`. It does not show Save and continue or change the notification. A summary containing only unprocessable files is still shown.
-- Save and continue submits a CSRF-protected form through the shared guard and redirects (303, keeping a valid `?page=N`) to a guarded informational placeholder at `/notification/next-step`. It does not save or submit the notification. The placeholder links back to the same summary page; FISB-67 will replace it with the declaration journey.
+- Save and continue posts a CSRF-protected form through the shared guard and redirects importers (303) to `/notification/declaration`. It does not save or submit the notification. Declaration links back to the same summary page.
 
 ## Guidance page
 
 `GET /notification/guidance` renders a page titled "Submit your seafood import notification" ([controller](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/guidance/controller.js), [tests](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/guidance/controller.test.js)). The home page's "Create a new import notification" button links here.
 
 - Sections: Before you start, Documents you need, What happens when you upload your documents, Check the information carefully, and Related content.
-- Two expandable details panels cover "Help with required documents" and "Help with additional documents".
+- Two expandable details panels cover "Help with required documents" and "Help with additional documents". They come from the [document help partial](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/common/templates/partials/notification-document-help.njk).
 - A "Back" link returns to `/`, and a related-content aside lists four guidance links.
 - Viewing guidance does not start a journey. "Start now" submits a CSRF-protected `POST /notification/guidance`, starts a distinct browser journey and redirects to `/notification/transport-details`. Repeating the same Start request does not create another journey; a later Start from a newly loaded guidance page does.
 
@@ -118,15 +127,35 @@ The draft service saves the selected value as `notification.transport.mode`. Whe
 - A failed PATCH after recovery leaves the recovered draft in the saved-draft cache. If a later GET cannot find it, the service fails explicitly rather than recreating it.
 - Backend creation replays return the original creation representation, which can differ from the current mode after updates. Returning to transport details reads the current state through GET; it does not use a creation replay to restore the selected choice. No original-mode session field or additional recovery state machine is used.
 
+## Declaration and confirmation
+
+- The importer must continue from Review extracted information once per active draft. The review POST hands off to the declaration in every environment.
+  The code is in the [declaration controller](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/declaration/controller.js) and [route plugin](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/declaration/index.js), with [tests](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/declaration/controller.test.js). Only importer sessions can use these routes; other roles receive 403. The declaration version (`v1`), statement code (`IMPORT_NOTIFICATION_DECLARATION`) and wording are constants in the controller. The plugin sets `Cache-Control: no-store` on non-error responses for requests with an active draft.
+
+- Entry: `continueToDeclaration(request, h)` requires an importer, stores the active draft ID and an optional positive integer `page` query value in the session (`notificationDeclarationHandoff`) and redirects with 303 to `/notification/declaration`.
+- Declaration GET loads the latest saved notification, including submitted ones. Without a saved notification it redirects with 303 to transport details. Without a handoff for that draft it redirects with 303 to `/notification/review-extracted-information`. A submitted notification redirects to its confirmation page.
+- The page is titled "Confirm your notification" with the caption "Import notification". It shows the declaration wording followed by one checkbox labelled "I confirm the declaration above." The checkbox hint explains that the declaration does not replace any signature, validation or endorsement required on the IUU documents. Back links to `/notification/review-extracted-information`, with `?page=` when the handoff recorded one.
+- The form carries `crumb`, `journeyId` and a `proof` hidden field. `proof` is an HMAC-SHA256, keyed with the session cookie password, over the Yar session ID, signed-in user ID, notification ID, `concurrencyToken`, declaration version, statement code and wording. If any of these changed since the form was rendered, the submission is not sent and the importer must confirm again.
+- POST without the checkbox value `yes` redirects (303) to a GET showing "Confirm the declaration before continuing" in the error summary (linked to `#confirmation`) and inline, with an `Error:` title prefix and status 400. A mismatched or malformed `proof` redirects the same way with 409 and "The notification or declaration has changed. Check it and confirm the declaration again."
+- A valid POST calls `notificationsClient.submit` with the `concurrencyToken`, declaration version and one accepted statement code. On success the returned reference must match the loaded notification's reference, then the importer is redirected (303) to `/notification/confirmation/{id}`. No frontend PATCH records acceptance.
+- Failures redirect (303) to `/notification/declaration?result={uuid}`, so the browser does not stay on a POST response. The failure is held in the session and is shown only to the same user and draft, and, for the form-submitted POST, only while `proof` matches. Its status code is the outcome:
+  - 422 (not ready from the API): shows "Your notification has not been submitted. Your answers are still saved." Transport and arrival link to their pages; export country, region and CHED link to the Country of export field on Consignment details; commodity, species and weight errors link to Commodity details. Other paths give a generic message. The form is hidden.
+  - 503: for other submit failures the frontend re-reads the notification. A `SUBMITTED` result goes to confirmation; a changed `concurrencyToken` shows the 409 changed message; otherwise it shows "We could not submit your notification. Your answers are still saved. Try again." If the re-read also fails it shows "We could not check whether your notification was submitted. Try again to check or complete the same notification." The checkbox is pre-ticked and the button reads "Try again".
+  - 409: the notification or declaration changed.
+- If the notification cannot be loaded on a retry after a 503 failure for the same draft, the page or POST redirect keeps showing the uncertain-outcome message rather than failing.
+- Confirmation (`GET /notification/confirmation/{journeyId}`) uses the guard with `readSaved` and `allowSubmitted`. It returns 404 unless the journey ID is the active notification's and its status is `SUBMITTED`, and shows "Import notification submitted" with the FIS reference and a "Return to your imports" link to `/`. A new Start makes an older confirmation unavailable.
+- Import agent submission is out of scope. See [Configuration](configuration.md#notification-submission) for the declaration version and wording.
+
 ## Notification API client
 
 [`client.js`](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/services/notifications/client.js) calls the backend at `NOTIFICATION_API_URL`, which defaults to `http://localhost:8085` locally and to `https://trade-imports-fish-be.{ENVIRONMENT}.cdp-int.defra.cloud` in CDP environments; see [Configuration](configuration.md).
 
-| Operation | Request                     | Notes                                                                           |
-| --------- | --------------------------- | ------------------------------------------------------------------------------- |
-| `find`    | `GET /notifications/{id}`   | A 404 returns `null`; other non-200 statuses throw.                             |
-| `create`  | `POST /notifications`       | Sends an `Idempotency-Key` header equal to the draft ID; 200 or 201 accepted.   |
-| `update`  | `PATCH /notifications/{id}` | 200 accepted; transport, consignment and commodity details are sent separately. |
+| Operation | Request                           | Notes                                                                           |
+| --------- | --------------------------------- | ------------------------------------------------------------------------------- |
+| `find`    | `GET /notifications/{id}`         | A 404 returns `null`; other non-200 statuses throw.                             |
+| `create`  | `POST /notifications`             | Sends an `Idempotency-Key` header equal to the draft ID; 200 or 201 accepted.   |
+| `update`  | `PATCH /notifications/{id}`       | 200 accepted; transport, consignment and commodity details are sent separately. |
+| `submit`  | `POST /notifications/{id}/submit` | Submits the active draft once the importer accepts the declaration.             |
 
 Each write sends `Content-Type: application/json` with only the signed-in organisation and the notification section being changed. A transport patch is:
 
@@ -191,13 +220,19 @@ Successful responses include the following required envelope. The optional `arri
 - The matching backend returns 201 for creation and 200 for an identical creation replay, both with `Location`; the journey UUID becomes the notification ID. The client accepts these statuses without adding a separate `Location` validation requirement.
 - PATCH returns 200 even for an unchanged mode. The matching backend contract refreshes `updatedAt` after successful saves; the frontend does not skip unchanged saves or generate timestamps itself.
 - GET returns 200 with current state. Only GET 404 returns `null`; failed writes, other unexpected statuses, malformed responses and network/timeout errors propagate as failures and do not produce a successful browser redirect.
-- A 409 on a write throws an error with `statusCode: 409` and a message specific to creation or update. A 409 on GET is treated like any other unexpected read status.
+- A 409 on create or update throws an error with `statusCode: 409` and an operation-specific message. A 409 on GET is treated like any other unexpected read status.
 - The configured tracing header (`TRACING_HEADER`) is forwarded when present on the incoming request.
 - Redirects are not followed, and requests time out after 10 seconds.
-- Joi requires `id` (UUID), `reference` (pattern `GBN-FIS-NN-XXXXX`), `status` of `DRAFT`, `organisationId`, ISO `createdAt` and `updatedAt`, and nested `notification.transport.mode` in the canonical set. `notification.arrival` is optional; when present its port code, date, time and `expectedArrivalAt` are validated. Additional arrival fields such as `borderControlPost` are accepted and preserved. Legacy flat responses are not an alternative contract.
+- Draft responses require `id` (UUID), `reference` (pattern `GBN-FIS-NN-XXXXX`), `status` of `DRAFT`, `organisationId`, ISO `createdAt` and `updatedAt`, and nested `notification.transport.mode` in the canonical set. `notification.arrival` is optional; when present its port code, date, time and `expectedArrivalAt` are validated. Additional arrival fields such as `borderControlPost` are accepted and preserved. Legacy flat responses are not an alternative contract.
 - Optional `countryOfExport`, `exportRegion` and `ched` are validated when present. The CHED reference can be absent or an older string format on read, so users can correct it; malformed response structures are rejected.
 - The returned `id` must match the request. For writes, the organisation and submitted notification fields must match the response. For export details the client also checks the expected derived region and, for an EU save, that `ched` is absent. For commodities, the client matches by commodity and species code rather than list order and checks weights and names against the values it sent. Codes are trimmed and case-folded for matching, and the check fails if the response repeats a commodity or a species code within a commodity.
 - Validation preserves additional response sections and metadata, including within `notification` and `transport`. It checks the required frontend subset, not the complete backend schema, and does not reject or strip sections simply because the frontend cannot edit them.
+
+### Submission
+
+The client sends the reviewed draft's `concurrencyToken` and the declaration version and statements. It takes the signer and organisation from the signed-in importer's session and does not submit for agent sessions. It checks that a successful response is `SUBMITTED` and matches the requested version, identity and declaration. `find` can re-read a submitted record, but the draft session does not treat it as editable.
+
+The backend validates the full submitted JSON Schema before saving. `409` (conflict) and `422` (not ready) are surfaced as `NotificationSubmissionError`, retaining the API problem details. The declaration controller treats `422` as a readiness failure and recovers from other errors by re-reading the notification; see [Declaration and confirmation](#declaration-and-confirmation).
 
 ## Commodity details page
 
@@ -233,4 +268,4 @@ In `src/server/routes/notification/commodity-details/`, `validation.test.js` che
 
 The existing [API-client tests](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/services/notifications/client.test.js) mock fetch. [Draft-session tests](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/services/notifications/draft-session.test.js) mock the API client, while the [transport-route tests](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/transport-details/controller.test.js) and [consignment-route tests](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/consignment-details/controller.test.js) exercise the real frontend through `server.inject()` with that client mocked. The [arrival-validation tests](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/consignment-details/validation.test.js) cover form validation and API formatting; [transport-model tests](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/transport-details/model.test.js) exercise transport form presentation. These tests cover the frontend contract and recovery safeguards; they do not prove compatibility with a running backend or backend timestamp refresh behaviour. Real frontend-backend checks must be reported separately.
 
-This frontend requires a backend that supports nested canonical transport creation, PATCH for transport, consignment and commodity details, and GET as described above. It has no legacy API compatibility path. See [Deployment](deployment.md#notification-api-release-dependency) for the release dependency; coordination remains a separate team decision.
+This frontend requires a backend that supports nested canonical transport creation, PATCH for transport, consignment (including export country and CHED) and commodity details, and GET as described above. Declaration also requires the submit endpoint and a version increment on every draft PATCH. It has no legacy API compatibility path. See [Deployment](deployment.md#notification-api-release-dependency) for the release dependency; coordination remains a separate team decision.
