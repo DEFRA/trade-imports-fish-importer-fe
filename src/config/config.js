@@ -83,6 +83,24 @@ export const config = convict({
     default: defaultNotificationApiUrl(),
     env: 'NOTIFICATION_API_URL'
   },
+  cdpUploaderUrl: {
+    doc: 'Base URL for the CDP Uploader',
+    format: String,
+    default: '',
+    env: 'CDP_UPLOADER_URL'
+  },
+  cdpDocumentsBucket: {
+    doc: 'S3 bucket used by the CDP Uploader',
+    format: String,
+    default: '',
+    env: 'CDP_DOCUMENTS_BUCKET'
+  },
+  cdpUploaderMaxFileSize: {
+    doc: 'Maximum supporting document size in bytes',
+    format: 'nat',
+    default: 10000000,
+    env: 'CDP_UPLOADER_MAX_FILE_SIZE'
+  },
   referenceDataApiUrl: {
     doc: 'Base URL for the commodity reference data API',
     format: String,

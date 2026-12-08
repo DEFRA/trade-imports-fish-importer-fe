@@ -1,4 +1,5 @@
 import Blankie from 'blankie'
+import { config } from '#/config/config.js'
 
 /**
  * Manage content security policies.
@@ -36,4 +37,21 @@ const contentSecurityPolicy = {
   }
 }
 
-export { contentSecurityPolicy }
+function getUploadFormCspOptions() {
+  const { options } = contentSecurityPolicy
+  const uploader = URL.parse(config.get('cdpUploaderUrl'))
+  if (
+    !uploader ||
+    !['http:', 'https:'].includes(uploader.protocol) ||
+    uploader.username ||
+    uploader.password
+  ) {
+    return options
+  }
+  return {
+    ...options,
+    formAction: [...options.formAction, uploader.origin]
+  }
+}
+
+export { contentSecurityPolicy, getUploadFormCspOptions }
