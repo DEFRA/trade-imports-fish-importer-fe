@@ -79,6 +79,11 @@ export async function createServer() {
     segment: 'saved-notification-drafts',
     expiresIn: config.get('session.cache.ttl')
   })
+  server.app.supportingDocumentUploads = server.cache({
+    cache: config.get('session.cache.name'),
+    segment: 'supporting-document-uploads',
+    expiresIn: config.get('session.cache.ttl')
+  })
   server.app.notificationJourneyStore = createJourneyStore(
     config.get('session.cache.ttl'),
     // Catbox attaches the Redis client when Hapi initializes its caches.

@@ -1,0 +1,29 @@
+@use "govuk-frontend";
+
+.app-upload-file-name {
+  overflow-wrap: anywhere;
+}
+
+@include govuk-frontend.govuk-media-query($until: tablet) {
+  .app-upload-table :is(.govuk-table__header, .govuk-table__cell):not(:last-child) {
+    padding-right: govuk-frontend.govuk-spacing(2);
+  }
+}
+
+.app-upload-remove {
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: govuk-frontend.govuk-functional-colour("error");
+  font: inherit;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+
+  &:focus-visible {
+    @include govuk-frontend.govuk-focused-text;
+  }
+}

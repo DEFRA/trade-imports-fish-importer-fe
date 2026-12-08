@@ -1,0 +1,171 @@
+import { randomUUID } from 'node:crypto'
+import { config } from '#/config/config.js'
+import { FileStatus } from '#/server/common/constants/file-status.js'
+
+const acceptedExtensions = ['.pdf', '.jpg', '.jpeg', '.png']
+const acceptedMimeTypes = ['application/pdf', 'image/jpeg', 'image/png']
+const requestTimeoutMs = 10000
+
+function uploaderUrl(path) {
+  const base = config.get('cdpUploaderUrl')
+  if (!base) {
+    throw new Error('CDP Uploader URL is not configured')
+  }
+  if (cdpEnvironmentIsDeployed() && !config.get('cdpDocumentsBucket')) {
+    throw new Error('CDP Uploader S3 bucket is not configured')
+  }
+  return new URL(path, base.endsWith('/') ? base : `${base}/`).toString()
+}
+
+function cdpEnvironmentIsDeployed() {
+  return config.get('cdpEnvironment') !== 'local'
+}
+
+export async function initiateUpload(
+  draftId,
+  notificationReference,
+  redirectUrl
+) {
+  const redirect = new URL(redirectUrl)
+  const returnId = randomUUID()
+  redirect.searchParams.set('draftId', draftId)
+  redirect.searchParams.set('returnId', returnId)
+  const initiateUrl = uploaderUrl('initiate')
+  const response = await fetch(initiateUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      redirect: redirect.toString(),
+      s3Bucket: config.get('cdpDocumentsBucket'),
+      s3Path: `notifications/${notificationReference}`,
+      mimeTypes: acceptedMimeTypes,
+      maxFileSize: config.get('cdpUploaderMaxFileSize')
+    }),
+    signal: AbortSignal.timeout(requestTimeoutMs)
+  })
+  if (!response.ok) {
+    throw new Error(
+      `CDP Uploader initiate failed with status ${response.status}`
+    )
+  }
+  const result = await response.json()
+  if (
+    !result?.uploadId ||
+    !result.uploadUrl ||
+    typeof result.statusUrl !== 'string' ||
+    !result.statusUrl.trim()
+  ) {
+    throw new Error('CDP Uploader initiate returned an incomplete response')
+  }
+  const statusUrl = new URL(result.statusUrl, initiateUrl)
+  if (
+    !['http:', 'https:'].includes(statusUrl.protocol) ||
+    statusUrl.username ||
+    statusUrl.password
+  ) {
+    throw new Error('CDP Uploader initiate returned an invalid status URL')
+  }
+  const uploadUrl = new URL(result.uploadUrl, uploaderUrl('/')).toString()
+
+  return {
+    uploadId: result.uploadId,
+    uploadUrl,
+    statusUrl: statusUrl.toString(),
+    returnId
+  }
+}
+
+export async function getUploadStatus(statusUrl) {
+  if (!statusUrl) {
+    throw new Error('No status URL saved for this CDP upload')
+  }
+  const response = await fetch(statusUrl, {
+    redirect: 'error',
+    signal: AbortSignal.timeout(requestTimeoutMs)
+  })
+  if (response.status === 404) {
+    return { uploadStatus: 'lost' }
+  }
+  if (!response.ok) {
+    throw new Error(`CDP Uploader status failed with status ${response.status}`)
+  }
+  return response.json()
+}
+
+function classifyFile(file) {
+  const {
+    fileId,
+    filename,
+    contentType,
+    fileStatus,
+    contentLength,
+    checksumSha256,
+    detectedContentType,
+    s3Key,
+    s3Bucket,
+    errorCode,
+    errorMessage
+  } = file
+  const uploadFile = {
+    fileId,
+    filename,
+    contentType,
+    fileStatus,
+    contentLength,
+    checksumSha256,
+    detectedContentType,
+    s3Key,
+    s3Bucket,
+    errorCode,
+    errorMessage
+  }
+  const details = { fileId, filename, uploadFile }
+  if (fileStatus === FileStatus.complete) {
+    if (
+      acceptedMimeTypes.includes(file.detectedContentType) ||
+      acceptedExtensions.some((extension) =>
+        filename?.toLowerCase().endsWith(extension)
+      )
+    ) {
+      return { ...details, status: FileStatus.accepted }
+    }
+    const errorMessage = 'The selected file must be a PDF, JPG or PNG'
+    return {
+      ...details,
+      uploadFile: {
+        ...uploadFile,
+        fileStatus: FileStatus.rejected,
+        s3Key: undefined,
+        s3Bucket: undefined,
+        errorMessage
+      },
+      status: FileStatus.rejected,
+      errorMessage
+    }
+  }
+  if (fileStatus === FileStatus.rejected) {
+    return {
+      ...details,
+      status: FileStatus.rejected,
+      errorMessage: file.errorMessage ?? 'This file was rejected'
+    }
+  }
+  return { ...details, status: FileStatus.pending }
+}
+
+export function classifyUploadStatus({ uploadStatus, form }) {
+  if (uploadStatus === 'lost' || uploadStatus === 'initiated') {
+    return { status: uploadStatus }
+  }
+  if (uploadStatus !== 'pending' && uploadStatus !== 'ready') {
+    throw new Error('CDP Uploader returned an unknown upload status')
+  }
+  const files = Object.values(form ?? {})
+    .flat()
+    .filter((field) => typeof field?.fileId === 'string')
+    .map(classifyFile)
+  const ready =
+    uploadStatus === 'ready' &&
+    files.every((file) => file.status !== FileStatus.pending)
+  return { status: ready ? 'ready' : 'pending', files }
+}
