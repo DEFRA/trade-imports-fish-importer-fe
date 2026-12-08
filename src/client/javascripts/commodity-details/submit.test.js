@@ -1,6 +1,6 @@
 import { submitCommodityForm } from './submit.js'
 
-function createForm() {
+function createForm(fields = {}) {
   const enabled = { disabled: false }
   const disabled = { disabled: true }
   const form = {
@@ -11,6 +11,9 @@ function createForm() {
   data.set('crumb', 'csrf-token')
   data.set('journeyId', 'draft-id')
   data.set('commodities', '[{"commodityCode":"03025110"}]')
+  for (const [name, value] of Object.entries(fields)) {
+    data.set(name, value)
+  }
   vi.stubGlobal('FormData', function () {
     expect(enabled.disabled).toBe(false)
     return data
@@ -60,6 +63,24 @@ test('returns the next page URL from a successful save', async () => {
 
   await expect(submitCommodityForm(form)).resolves.toEqual({
     redirectUrl: '/notification/review-extracted-information'
+  })
+})
+
+test('posts the review return fields and returns the review page URL', async () => {
+  const { form, fetch } = createForm({ from: 'review', reviewPage: '2' })
+  fetch.mockResolvedValue(
+    Response.json({
+      success: true,
+      redirectUrl: '/notification/review-extracted-information?page=2'
+    })
+  )
+
+  await expect(submitCommodityForm(form)).resolves.toEqual({
+    redirectUrl: '/notification/review-extracted-information?page=2'
+  })
+  expect(Object.fromEntries(fetch.mock.lastCall[1].body)).toMatchObject({
+    from: 'review',
+    reviewPage: '2'
   })
 })
 

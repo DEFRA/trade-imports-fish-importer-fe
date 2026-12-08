@@ -259,7 +259,9 @@ describe('Review extracted information route', () => {
       expect(change.find('.govuk-visually-hidden').text()).toBe(
         ' commodity details'
       )
-      expect(change.attr('href')).toBe('/notification/commodity-details')
+      expect(change.attr('href')).toBe(
+        '/notification/commodity-details?from=review&page=1'
+      )
       expect(
         table
           .find('thead th')
@@ -272,6 +274,15 @@ describe('Review extracted information route', () => {
       expect(rows.find('td').attr('colspan')).toBe('3')
     }
   )
+
+  test('commodity Change link returns to the current review page', async () => {
+    const response = await visitWithDraft({}, `${url}?page=2`)
+    const $ = load(response.payload)
+
+    expect($('.govuk-summary-card__actions a').attr('href')).toBe(
+      '/notification/commodity-details?from=review&page=2'
+    )
+  })
 
   test('redirects to guidance when no notification has been started', async () => {
     const response = await server.inject({ method: 'GET', url, auth })

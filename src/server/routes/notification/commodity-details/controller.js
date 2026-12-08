@@ -1,6 +1,7 @@
 import { getCommodities } from '#/server/services/reference-data/commodities.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { saveCommodities } from '#/server/services/notifications/draft-session.js'
+import { reviewReturnContext } from '../review-extracted-information/review-return.js'
 import {
   resolveCommoditySelections,
   validateSubmittedCommodities
@@ -21,10 +22,11 @@ function renderReferenceDataUnavailable(h, logger, error) {
     .code(statusCodes.serviceUnavailable)
 }
 
-function renderCommodityDetailsForm(h, referenceData, notification) {
+function renderCommodityDetailsForm(h, referenceData, notification, review) {
   return h.view('notification/commodity-details/index', {
     pageTitle: 'Tell us about the seafood you are importing',
     journeyId: notification.id,
+    review,
     referenceData: JSON.stringify(referenceData),
     savedCommodities: JSON.stringify(notification.commodities ?? [])
   })
@@ -72,7 +74,8 @@ export const commodityDetailsController = {
     return renderCommodityDetailsForm(
       h,
       referenceData,
-      request.app.notification
+      request.app.notification,
+      reviewReturnContext(request.query.from, request.query.page)
     )
   }
 }
@@ -81,8 +84,15 @@ export const submitCommodityDetailsController = {
   async handler(request, h) {
     try {
       await saveSubmittedCommodities(request)
+      const review = reviewReturnContext(
+        request.payload.from,
+        request.payload.reviewPage
+      )
       return h
-        .response({ success: true, redirectUrl: commodityDetailsNextPageUrl })
+        .response({
+          success: true,
+          redirectUrl: review?.reviewUrl ?? commodityDetailsNextPageUrl
+        })
         .type('application/json')
         .code(statusCodes.ok)
     } catch (error) {

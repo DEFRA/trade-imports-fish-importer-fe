@@ -49,7 +49,7 @@ describe('Commodity review', () => {
     const $ = load(
       environment.render(
         'notification/review-extracted-information/commodity-review/index.njk',
-        { commodityRows: commodityReviewRows(commodities) }
+        { commodityRows: commodityReviewRows(commodities), page: 1 }
       )
     )
     const table = $('table')
@@ -69,6 +69,8 @@ describe('Commodity review', () => {
       '12,345.126'
     )
     expect(change.text()).toBe('Change commodity details')
-    expect(change.attr('href')).toBe('/notification/commodity-details')
+    expect(change.attr('href')).toBe(
+      '/notification/commodity-details?from=review&page=1'
+    )
   })
 })
