@@ -339,7 +339,18 @@ describe('commodity details routes', () => {
     expect($('[data-commodity-summary] [data-rows] tr')).toHaveLength(0)
   })
 
-  test('patches committed commodities with an exact decimal total and redirects to upload documents', async () => {
+  test('redirects to upload supporting documents after a successful save', async () => {
+    const visit = await visitCommodityDetailsWithJourney()
+    const response = await submitCommodityDetails(
+      visit,
+      JSON.stringify(commodities)
+    )
+
+    expect(response.statusCode).toBe(303)
+    expect(response.headers.location).toBe('/notification/upload-documents')
+  })
+
+  test('patches committed commodities with an exact decimal total and redirects', async () => {
     const [reference] = referenceData
     getCommodities.mockResolvedValue([
       {

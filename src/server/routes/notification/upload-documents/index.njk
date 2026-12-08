@@ -1,0 +1,156 @@
+{% extends 'layouts/page.njk' %}
+
+{% from "govuk/components/back-link/macro.njk" import govukBackLink %}
+{% from "govuk/components/button/macro.njk" import govukButton %}
+{% from "govuk/components/error-summary/macro.njk" import govukErrorSummary %}
+{% from "govuk/components/file-upload/macro.njk" import govukFileUpload %}
+{% from "govuk/components/table/macro.njk" import govukTable %}
+{% from "govuk/components/tag/macro.njk" import govukTag %}
+
+{% set actionColumnClasses = "govuk-!-text-align-right" %}
+{% set statusTags = {
+  accepted: { text: "Accepted", classes: "govuk-tag--green" },
+  pending: { text: "Uploading", classes: "govuk-tag--yellow" },
+  rejected: { text: "Rejected", classes: "govuk-tag--red" },
+  ready: { text: "Not uploaded", classes: "govuk-tag--grey" },
+  lost: { text: "Lost", classes: "govuk-tag--red" },
+  expired: { text: "Expired", classes: "govuk-tag--red" }
+} %}
+
+{% block beforeContent %}
+  {{ govukBackLink({ text: "Back", href: "/notification/commodity-details" }) }}
+{% endblock %}
+
+{% block content %}
+  <div class="govuk-grid-row">
+    <div class="govuk-grid-column-two-thirds">
+      {% if errorList.length %}
+        {{ govukErrorSummary({
+          titleText: "There is a problem",
+          errorList: errorList
+        }) }}
+      {% endif %}
+
+      <span class="govuk-caption-l">Import notification</span>
+      <h1 class="govuk-heading-l">Upload supporting documents</h1>
+      <p class="govuk-body">You can choose more than one file. Accepted file formats: {{ acceptedFormats }}. The maximum size is {{ maxFileSize }} per file.</p>
+
+      {% if uploadUrl %}
+        <form method="post" action="{{ uploadUrl }}" enctype="multipart/form-data">
+          {{ govukFileUpload({
+            id: "supporting-document",
+            name: "file",
+            javascript: true,
+            multiple: true,
+            label: {
+              text: "Choose supporting documents",
+              classes: "govuk-label--m"
+            },
+            hint: {
+              text: "PDF, JPG or PNG"
+            },
+            attributes: {
+              accept: ".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+            }
+          }) }}
+          {{ govukButton({ text: "Upload documents" }) }}
+        </form>
+      {% elif not hasPending %}
+        <form method="post" action="/notification/upload-documents/initiate">
+          <input type="hidden" name="crumb" value="{{ crumb }}">
+          <input type="hidden" name="journeyId" value="{{ journeyId }}">
+          {{ govukButton({ text: "Choose more files" if uploads.length else "Choose files", attributes: { id: "choose-files" } }) }}
+        </form>
+      {% endif %}
+
+      <h2 class="govuk-heading-m" id="supporting-documents" tabindex="-1">Supporting documents</h2>
+      {% set rows = [] %}
+      {% for upload in uploads %}
+        {% set files = upload.files if upload.files.length else [{ filename: "File details unavailable", status: upload.status }] %}
+        {% for file in files %}
+          {% set status = upload.status if upload.status in ["lost", "expired"] else file.status %}
+          {% set actionCell %}
+            {% if upload.status == "ready" and upload.files.length %}
+              <form method="post" action="/notification/upload-documents/remove/{{ upload.uploadId | urlencode }}{% if file.fileId %}/{{ file.fileId | urlencode }}{% endif %}">
+                <input type="hidden" name="crumb" value="{{ crumb }}">
+                <input type="hidden" name="journeyId" value="{{ journeyId }}">
+                <button type="submit" class="app-upload-remove" aria-label="Remove {{ file.filename }}">Remove</button>
+              </form>
+            {% endif %}
+          {% endset %}
+          {% set statusCell %}
+            {{ govukTag(statusTags[status]) }}
+            {% if file.errorMessage %}
+              <p class="govuk-body-s govuk-!-margin-top-1 govuk-!-margin-bottom-0">{{ file.errorMessage }}</p>
+            {% elif upload.status == "ready" and not upload.files.length %}
+              <p class="govuk-body-s govuk-!-margin-top-1 govuk-!-margin-bottom-0">No files were uploaded. Choose files and try again.</p>
+            {% endif %}
+          {% endset %}
+          {% set row = rows.push([
+            { text: file.filename, classes: "app-upload-file-name" },
+            { html: statusCell },
+            { text: upload.uploadDate or "Not available" },
+            { html: actionCell, classes: actionColumnClasses }
+          ]) %}
+        {% endfor %}
+      {% endfor %}
+      {{ govukTable({
+        classes: "app-upload-table govuk-table--small-text-until-tablet",
+        attributes: { "aria-labelledby": "supporting-documents", "data-upload-table": "", hidden: { value: not rows.length, optional: true } },
+        firstCellIsHeader: true,
+        head: [
+          { text: "File name" },
+          { text: "Status" },
+          { text: "Upload date" },
+          { html: '<span class="govuk-visually-hidden">Actions</span>', classes: actionColumnClasses }
+        ],
+        rows: rows
+      }) }}
+
+      {% if uploadUrl %}
+        <template data-upload-preview>
+          <tr class="govuk-table__row" data-selected-file>
+            <th scope="row" class="govuk-table__header app-upload-file-name"></th>
+            <td class="govuk-table__cell">{{ govukTag({ text: "Selected", classes: "govuk-tag--grey" }) }}</td>
+            <td class="govuk-table__cell">Not uploaded</td>
+            <td class="govuk-table__cell {{ actionColumnClasses }}">
+              <button type="button" class="app-upload-remove">Remove</button>
+            </td>
+          </tr>
+        </template>
+      {% endif %}
+      {% if hasPending %}
+        <p class="govuk-body" data-upload-poll-message role="status"></p>
+        <noscript>
+          <form method="get" action="/notification/upload-documents">
+            <input type="hidden" name="draftId" value="{{ journeyId }}">
+            <input type="hidden" name="check" value="1">
+            {{ govukButton({ text: "Check upload status", classes: "govuk-button--secondary" }) }}
+          </form>
+        </noscript>
+      {% endif %}
+      {% for upload in uploads %}
+        {% if upload.status != "ready" or not upload.files.length %}
+          <form method="post" action="/notification/upload-documents/remove/{{ upload.uploadId | urlencode }}"
+            {% if upload.status == "pending" %}
+              data-upload-status-id="{{ upload.uploadId }}" data-file-statuses="{{ upload.fileStatuses }}"
+            {% endif %}
+          >
+            {% if upload.statusFailure and upload.status == "pending" %}
+              <p class="govuk-body">We could not check the upload status. Try again shortly.</p>
+            {% endif %}
+            <input type="hidden" name="crumb" value="{{ crumb }}">
+            <input type="hidden" name="journeyId" value="{{ journeyId }}">
+            {{ govukButton({ text: "Discard upload", classes: "govuk-button--secondary" }) }}
+          </form>
+        {% endif %}
+      {% endfor %}
+
+      <form method="post" action="/notification/upload-documents">
+        <input type="hidden" name="crumb" value="{{ crumb }}">
+        <input type="hidden" name="journeyId" value="{{ journeyId }}">
+        {{ govukButton({ text: "Save and continue" }) }}
+      </form>
+    </div>
+  </div>
+{% endblock %}

@@ -11,6 +11,7 @@ import { serveStaticFiles } from './serve-static-files.js'
 import { config } from '#/config/config.js'
 import { transportDetails } from '../routes/notification/transport-details/index.js'
 import { commodityDetails } from '../routes/notification/commodity-details/index.js'
+import { uploadDocuments } from '../routes/notification/upload-documents/index.js'
 
 export const router = {
   plugin: {
@@ -29,7 +30,8 @@ export const router = {
         guidance,
         transportDetails,
         consignmentDetails,
-        commodityDetails
+        commodityDetails,
+        uploadDocuments
       ])
 
       if (config.get('auth.testUserSignInEnabled')) {

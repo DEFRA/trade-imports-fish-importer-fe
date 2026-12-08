@@ -1,14 +1,18 @@
+import { config } from '#/config/config.js'
 import { createServer } from '#/server/server.js'
 
 describe('#contentSecurityPolicy', () => {
   let server
+  const originalUploaderUrl = config.get('cdpUploaderUrl')
 
   beforeAll(async () => {
+    config.set('cdpUploaderUrl', 'https://uploader.example.test')
     server = await createServer()
     await server.initialize()
   })
 
   afterAll(async () => {
+    config.set('cdpUploaderUrl', originalUploaderUrl)
     await server.stop({ timeout: 0 })
   })
 
@@ -19,6 +23,8 @@ describe('#contentSecurityPolicy', () => {
       url: '/cookies'
     })
 
-    expect(resp.headers['content-security-policy']).toBeDefined()
+    expect(resp.headers['content-security-policy'].split(';')).toContain(
+      "form-action 'self'"
+    )
   })
 })

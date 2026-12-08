@@ -1,6 +1,6 @@
 # Client assets
 
-The browser entry point, `src/client/javascripts/application.js`, initializes the cookie-consent client module, the CHED reference module, the [commodity details module](#commodity-details-module) and the GOV.UK Button, Checkboxes, ErrorSummary, Radios and SkipLink components. The cookie behavior is documented in [Cookie consent](cookie-consent.md).
+The browser entry point, `src/client/javascripts/application.js`, initializes the cookie-consent client module, the CHED reference module, the [commodity details module](#commodity-details-module), the [upload documents module](#upload-documents-module) and the GOV.UK Button, Checkboxes, ErrorSummary, FileUpload, Radios and SkipLink components. The cookie behavior is documented in [Cookie consent](cookie-consent.md).
 
 ## CHED reference module
 
@@ -27,17 +27,25 @@ Validation rules for the field are owned by the [Notification journey](notificat
 
 "Save and continue" requires at least one added row, no unfinished entry in the fields, and an exact total weight that can be sent as a JSON number for each commodity. The script groups rows by commodity code, ignoring case and surrounding whitespace, and sets each group's `totalNetWeightKg` to the exact decimal sum of its species weights, calculated by `sumSpeciesWeights()` in `src/common/commodity-weights.js` (shared with the server validation). If a total would overflow or lose precision when sent, the form shows a weight error without submitting. It serializes valid groups as JSON in the `commodities` field and sends a URL-encoded POST with `crumb` and `journeyId`, requesting JSON. While the request is pending, the controls are disabled and repeat submissions are ignored. The controls' previous disabled states are restored when the request finishes.
 
-After a confirmed save, the server redirects to `/notification/upload-documents`. The browser navigates to the redirect destination instead of parsing JSON, even though the upload page currently returns 404. A failed save keeps the rows and displays the response's `message` in the error summary, or "We could not confirm that your commodity details were saved. Try again later." if no message is provided or the request or JSON parsing fails.
+After a confirmed save, the server redirects to `/notification/upload-documents`. The browser navigates to the redirect destination instead of parsing JSON. A failed save keeps the rows and displays the response's `message` in the error summary, or "We could not confirm that your commodity details were saved. Try again later." if no message is provided or the request or JSON parsing fails.
 
 The script focuses the error summary and adds `Error:` to the page title when it displays errors. Each invalid control is marked and linked via `aria-describedby` to its own inline error message, which appears immediately below its field label and matches its entry in the error summary. Clearing the errors removes the title prefix.
 
 See the [notification journey](notification-journey.md#validating-and-saving-selections) for server validation and save responses. The client modules and their matching tests are in `src/client/javascripts/commodity-details/`. `application.js` imports and calls `initCommodityDetails()` from `index.js`. `commodity-picker.js` and `species-picker.js` handle selection and keyboard interaction, `dom.js` provides shared element and listbox helpers, `rows.js` validates and groups the entries, `errors.js` displays validation and save errors, and `submit.js` sends the request. Shared DOM fixtures for the tests are in `test-helpers/commodity-details-dom.js`. `index.test.js` covers the wiring between them, including repeat-submit prevention.
+
+## Upload documents module
+
+[`upload-documents.js`](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/client/javascripts/upload-documents.js) exports `initUploadDocuments()`, called from `application.js`. Each new selection or drop appends files to the table without replacing files already selected. Users can remove individual files before submitting. The module keeps the native file input in sync with the list, so one multipart form submission sends all remaining files.
+
+For each pending batch, the module checks `GET /notification/upload-documents/status/{uploadId}?journeyId=…`, waiting 3 seconds between checks, up to 20 times per page display. It returns to the GET page when the batch or its file statuses change. Failed checks are retried; if polling stops without an update, the page asks the user to reload. See the [supporting documents page](notification-journey.md#supporting-documents-page) for the server behavior.
 
 ## Build
 
 [Vite configuration](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/vite.config.js) builds three entries: `src/client/assets.html`, the application JavaScript and `src/client/stylesheets/application.scss`. Build output goes to `.public`, includes a manifest and source maps, and uses `/public` as the base path. Run `npm run build:frontend` to build the assets.
 
 The asset HTML entry declares GOV.UK Frontend icons and manifests for Vite to emit; those files are referenced directly from templates. The application stylesheet imports GOV.UK Frontend and local styles, including `src/client/stylesheets/_commodity-details.scss`. That partial styles the commodity and species dropdowns (`app-commodity-dropdown*`, `app-commodity-option`, `app-commodity-species`), the Remove button (`app-remove-commodity`) and, from the tablet breakpoint, the species and weight column widths.
+
+The `src/client/stylesheets/_upload-documents.scss` partial styles the supporting documents table and its Remove buttons.
 
 ## Serving and resolving asset URLs
 

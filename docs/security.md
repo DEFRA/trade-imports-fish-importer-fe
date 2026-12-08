@@ -34,6 +34,8 @@ vulnerable versions.
 
 The application registers Blankie with generated nonces for inline scripts. The policy defaults resources to the same origin; allows connections to Google Analytics and Tag Manager origins; restricts images, media, fonts, forms and manifests; sets `object-src` to `none`; and sets `frame-ancestors` to `none`. The exact directives are maintained in the [CSP plugin](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/plugins/content-security-policy.js).
 
+The supporting documents GET and POST routes also allow forms to submit to the origin configured in `CDP_UPLOADER_URL` so the browser can upload files directly. The form policy is unchanged on other routes.
+
 ## CSRF
 
 The application registers `@hapi/crumb` for CSRF protection. Cookie preferences,

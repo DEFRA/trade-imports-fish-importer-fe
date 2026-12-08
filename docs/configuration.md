@@ -22,6 +22,16 @@ The service name is fixed in configuration as `trade-imports-fish-importer-fe`. 
 
 Config exposes `HTTP_PROXY`; the application code does not itself configure an outbound HTTP client with this value.
 
+## CDP Uploader
+
+| Variable                     | Default      | Purpose                                                                             |
+| ---------------------------- | ------------ | ----------------------------------------------------------------------------------- |
+| `CDP_UPLOADER_URL`           | Empty string | Base URL of the CDP Uploader. Required; initiating an upload throws if it is empty. |
+| `CDP_DOCUMENTS_BUCKET`       | Empty string | S3 bucket passed to the uploader. Required when `ENVIRONMENT` is not `local`.       |
+| `CDP_UPLOADER_MAX_FILE_SIZE` | `10000000`   | Maximum supporting document size in bytes; also displayed on the upload page.       |
+
+See the [supporting documents page](notification-journey.md#supporting-documents-page) for how these are used.
+
 Logging and tracing settings are described in [Logging and observability](logging-and-observability.md).
 
 ## Environment mode flags
