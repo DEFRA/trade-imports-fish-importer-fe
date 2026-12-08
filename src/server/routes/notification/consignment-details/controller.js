@@ -4,6 +4,7 @@ import { countries, isRestOfWorld } from './countries.js'
 import { ports } from './ports.js'
 import { ukDate } from './uk-date.js'
 import { validateConsignmentDetails } from './validation.js'
+import { reviewReturnContext } from '../review-extracted-information/review-return.js'
 
 // GOV.UK date examples use an unambiguous day and a single-digit month.
 const minExampleDay = 13
@@ -30,20 +31,6 @@ function countryItems(selectedValue) {
       attributes: { 'data-rest-of-world': String(isRestOfWorld(country)) }
     }))
   ].map((item) => ({ ...item, selected: item.value === selectedValue }))
-}
-
-function reviewContext(from, page) {
-  if (from !== 'review') {
-    return undefined
-  }
-  const parsedPage =
-    typeof page === 'string' && /^\d+$/.test(page) ? Number(page) : 1
-  const reviewPage =
-    Number.isSafeInteger(parsedPage) && parsedPage > 0 ? parsedPage : 1
-  return {
-    reviewPage,
-    reviewUrl: `/notification/review-extracted-information?page=${reviewPage}`
-  }
 }
 
 function pageModel({ values = {}, errors = {}, journeyId, review } = {}) {
@@ -104,7 +91,7 @@ export const consignmentDetailsController = {
       pageModel({
         values: consignmentValues(request.app.notification),
         journeyId: request.app.notification.id,
-        review: reviewContext(request.query.from, request.query.page)
+        review: reviewReturnContext(request.query.from, request.query.page)
       })
     )
   }
@@ -117,7 +104,10 @@ export const submitConsignmentDetailsController = {
     const model = pageModel({
       ...result,
       journeyId: notification.id,
-      review: reviewContext(request.payload.from, request.payload.reviewPage)
+      review: reviewReturnContext(
+        request.payload.from,
+        request.payload.reviewPage
+      )
     })
     if (model.errorList.length) {
       return h

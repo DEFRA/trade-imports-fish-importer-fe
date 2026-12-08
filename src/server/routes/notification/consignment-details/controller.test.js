@@ -271,47 +271,23 @@ describe('Consignment details journey', () => {
     )
   })
 
-  test.each(['Review', 'review-extra', 'https://example.com'])(
-    'does not treat an unrecognised return marker %s as review mode',
-    async (from) => {
-      const jar = await startDraft()
-      const page = await server.inject({
-        method: 'GET',
-        url: `${url}?from=${encodeURIComponent(from)}`,
-        auth,
-        headers: { cookie: cookieHeader(jar) }
-      })
-      const $ = cheerio.load(page.payload)
-      expect($('.govuk-back-link').attr('href')).toBe(transportUrl)
-      expect($('input[name="from"]')).toHaveLength(0)
-      const saved = await submitArrivalForm(jar, $, { from })
-      expect(saved.headers.location).toBe('/notification/commodity-details')
-    }
-  )
-
-  test.each(['0', '-1', 'https://example.com', '9007199254740992'])(
-    'uses review page 1 for an invalid return page %s',
-    async (reviewPage) => {
-      const jar = await startDraft()
-      const page = await server.inject({
-        method: 'GET',
-        url: `${url}?from=review&page=${encodeURIComponent(reviewPage)}`,
-        auth,
-        headers: { cookie: cookieHeader(jar) }
-      })
-      const $ = cheerio.load(page.payload)
-      expect($('.govuk-back-link').attr('href')).toBe(
-        '/notification/review-extracted-information?page=1'
-      )
-      const saved = await submitArrivalForm(jar, $, {
-        from: 'review',
-        reviewPage
-      })
-      expect(saved.headers.location).toBe(
-        '/notification/review-extracted-information?page=1'
-      )
-    }
-  )
+  test('stays on the normal journey for an unrecognised return marker', async () => {
+    const jar = await startDraft()
+    const page = await server.inject({
+      method: 'GET',
+      url: `${url}?from=${encodeURIComponent('https://example.com')}&page=2`,
+      auth,
+      headers: { cookie: cookieHeader(jar) }
+    })
+    const $ = cheerio.load(page.payload)
+    expect($('.govuk-back-link').attr('href')).toBe(transportUrl)
+    expect($('input[name="from"]')).toHaveLength(0)
+    const saved = await submitArrivalForm(jar, $, {
+      from: 'https://example.com',
+      reviewPage: '2'
+    })
+    expect(saved.headers.location).toBe('/notification/commodity-details')
+  })
 
   test.each([
     ['2027-06-18T10:00:00Z', '20 6 2027'],
