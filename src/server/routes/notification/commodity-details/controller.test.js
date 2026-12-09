@@ -379,8 +379,13 @@ describe('commodity details routes', () => {
       JSON.stringify(submitted)
     )
 
-    expect(response.statusCode).toBe(303)
-    expect(response.headers.location).toBe('/notification/upload-documents')
+    expect(response.statusCode).toBe(200)
+    expect(response.headers['content-type']).toContain('application/json')
+    expect(response.result).toEqual({
+      success: true,
+      redirectUrl: '/notification/review-extracted-information'
+    })
+    expect(response.headers.location).toBeUndefined()
     expect(notificationsClient.find).toHaveBeenCalledExactlyOnceWith(
       expect.anything(),
       visit.journeyId
@@ -489,6 +494,7 @@ describe('commodity details routes', () => {
     expect(response.statusCode).toBe(409)
     expect(response.headers.location).toBeUndefined()
     expect(response.result.message).toBe(message)
+    expect(response.result).not.toHaveProperty('redirectUrl')
   })
 
   test('reports an unconfirmed save without claiming that nothing was saved', async () => {
