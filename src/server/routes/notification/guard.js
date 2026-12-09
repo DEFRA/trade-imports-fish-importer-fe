@@ -10,6 +10,10 @@ export function confirmationUrl(id) {
   return `${confirmationPath}/${id}`
 }
 
+function isStaleForm(request, draft) {
+  return request.method === 'post' && request.payload?.journeyId !== draft.id
+}
+
 export function notificationJourneyGuard({
   requiresTransport = false,
   validateWithoutDraft = false,
@@ -53,10 +57,7 @@ export function notificationJourneyGuard({
         }
         request.app.notification = notification
       }
-      if (
-        request.method === 'post' &&
-        request.payload?.journeyId !== draft.id
-      ) {
+      if (isStaleForm(request, draft)) {
         request.logger.warn('Rejecting form for an inactive notification')
         return h.redirect(request.path).code(statusCodes.seeOther).takeover()
       }

@@ -45,6 +45,17 @@ async function remember(request, notification) {
   })
 }
 
+function verifyDraftReference(notification, draft, saved) {
+  if (
+    (draft.reference && notification.reference !== draft.reference) ||
+    (saved &&
+      (notification.reference !== saved.reference ||
+        notification.organisationId !== saved.organisationId))
+  ) {
+    throw new Error('Draft reference has unexpectedly changed')
+  }
+}
+
 async function findDraft(request, draft, { allowSubmitted = false } = {}) {
   const saved = await request.server.app.savedNotificationDrafts.get(draft.id)
   const notification = await notificationsClient.find(request, draft.id)
@@ -62,14 +73,7 @@ async function findDraft(request, draft, { allowSubmitted = false } = {}) {
   if (!allowSubmitted && notification.status === 'SUBMITTED') {
     throw new Error('A submitted notification is not an editable draft')
   }
-  if (
-    (draft.reference && notification.reference !== draft.reference) ||
-    (saved &&
-      (notification.reference !== saved.reference ||
-        notification.organisationId !== saved.organisationId))
-  ) {
-    throw new Error('Draft reference has unexpectedly changed')
-  }
+  verifyDraftReference(notification, draft, saved)
   return notification
 }
 

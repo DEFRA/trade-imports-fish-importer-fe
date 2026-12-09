@@ -11,6 +11,7 @@ import { confirmationUrl } from '../guard.js'
 
 export const declarationUrl = '/notification/declaration'
 const summaryUrl = '/notification/review-extracted-information'
+const exportCountryUrl = '/notification/consignment-details#country-of-export'
 const handoffKey = 'notificationDeclarationHandoff'
 const failureKey = 'notificationDeclarationFailure'
 const heading = 'Confirm your notification'
@@ -44,21 +45,21 @@ const correctionPages = new Map([
     'countryOfExport',
     {
       text: 'Check the country of export',
-      href: '/notification/consignment-details#country-of-export'
+      href: exportCountryUrl
     }
   ],
   [
     'exportRegion',
     {
       text: 'Check the country of export',
-      href: '/notification/consignment-details#country-of-export'
+      href: exportCountryUrl
     }
   ],
   [
     'ched',
     {
       text: 'Check the country of export and CHED reference',
-      href: '/notification/consignment-details#country-of-export'
+      href: exportCountryUrl
     }
   ],
   [
@@ -88,7 +89,7 @@ export function continueToDeclaration(request, h) {
 
 function declarationProof(request, notification) {
   if (!Number.isSafeInteger(notification.concurrencyToken)) {
-    throw new Error(
+    throw new TypeError(
       'The saved notification has no valid version for declaration'
     )
   }

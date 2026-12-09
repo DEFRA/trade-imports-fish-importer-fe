@@ -254,7 +254,7 @@ function verifySubmission(notification, id, payload) {
   verifyNotification(notification, id)
   const { declaration } = notification.notification
   const expected = payload.declaration
-  const accepted = new Map(
+  const acceptedByCode = new Map(
     declaration.statements.map(({ code, accepted }) => [code, accepted])
   )
   if (
@@ -262,9 +262,9 @@ function verifySubmission(notification, id, payload) {
     notification.concurrencyToken !== payload.concurrencyToken + 1 ||
     declaration.acceptedByUserId !== payload.acceptedByUserId ||
     declaration.optionVersion !== expected.optionVersion ||
-    accepted.size !== expected.statements.length ||
+    acceptedByCode.size !== expected.statements.length ||
     expected.statements.some(
-      (statement) => accepted.get(statement.code) !== statement.accepted
+      (statement) => acceptedByCode.get(statement.code) !== statement.accepted
     )
   ) {
     throw new Error(
@@ -281,23 +281,7 @@ function notificationPath(id, operation) {
   return operation === 'submit' ? `${path}/submit` : path
 }
 
-async function send(request, id, operation, payload) {
-  const method = methods[operation]
-  const response = await fetch(
-    new URL(notificationPath(id, operation), config.get('notificationApiUrl')),
-    {
-      method,
-      headers: buildHeaders(request, id, operation, payload),
-      redirect: 'manual',
-      body: payload ? JSON.stringify(payload) : undefined,
-      signal: AbortSignal.timeout(requestTimeoutMs)
-    }
-  )
-
-  if (operation === 'find' && response.status === statusCodes.notFound) {
-    await response.body?.cancel()
-    return null
-  }
+async function throwResponseError(response, operation) {
   if (
     operation === 'submit' &&
     [statusCodes.conflict, statusCodes.unprocessableEntity].includes(
@@ -314,20 +298,40 @@ async function send(request, id, operation, payload) {
     }
     throw new NotificationSubmissionError(problem)
   }
-  if (!expectedStatuses(operation).includes(response.status)) {
-    await response.body?.cancel()
-    if (response.status === statusCodes.conflict && method !== 'GET') {
-      const error = new Error(
-        method === 'POST'
-          ? 'The notification could not be created because the idempotency key conflicts with an existing request.'
-          : 'The notification could not be updated because its status or organisation conflicts with this request.'
-      )
-      error.statusCode = statusCodes.conflict
-      throw error
-    }
-    throw new Error(
-      `Notification API ${method} failed with status ${response.status}`
+  await response.body?.cancel()
+  const method = methods[operation]
+  if (response.status === statusCodes.conflict && method !== 'GET') {
+    const error = new Error(
+      method === 'POST'
+        ? 'The notification could not be created because the idempotency key conflicts with an existing request.'
+        : 'The notification could not be updated because its status or organisation conflicts with this request.'
     )
+    error.statusCode = statusCodes.conflict
+    throw error
+  }
+  throw new Error(
+    `Notification API ${method} failed with status ${response.status}`
+  )
+}
+
+async function send(request, id, operation, payload) {
+  const response = await fetch(
+    new URL(notificationPath(id, operation), config.get('notificationApiUrl')),
+    {
+      method: methods[operation],
+      headers: buildHeaders(request, id, operation, payload),
+      redirect: 'manual',
+      body: payload ? JSON.stringify(payload) : undefined,
+      signal: AbortSignal.timeout(requestTimeoutMs)
+    }
+  )
+
+  if (operation === 'find' && response.status === statusCodes.notFound) {
+    await response.body?.cancel()
+    return null
+  }
+  if (!expectedStatuses(operation).includes(response.status)) {
+    return throwResponseError(response, operation)
   }
 
   const result = await response.json()
