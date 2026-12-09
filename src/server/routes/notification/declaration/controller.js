@@ -302,7 +302,12 @@ async function recoverSubmission(request, h, notification, submission, error) {
     return retrySubmission(request, h, notification, uncertainOutcome)
   }
   if (current.status === 'SUBMITTED') {
-    verifyRecoveredSubmission(request, notification.id, submission, current)
+    await verifyRecoveredSubmission(
+      request,
+      notification.id,
+      submission,
+      current
+    )
     return confirmSubmission(h, notification, current)
   }
   if (current.concurrencyToken !== notification.concurrencyToken) {
@@ -384,20 +389,5 @@ export function submitDeclaration(request, h) {
       return recoverSubmission(request, h, notification, submission, error)
     }
     return confirmSubmission(h, notification, submitted)
-  })
-}
-
-export function showConfirmation(request, h) {
-  requireImporterOrAgent(request)
-  const notification = request.app.notification
-  if (
-    notification?.id !== request.params.journeyId ||
-    notification.status !== 'SUBMITTED'
-  ) {
-    throw Boom.notFound()
-  }
-  return h.view('notification/declaration/confirmation', {
-    pageTitle: 'Import notification submitted',
-    reference: notification.reference
   })
 }

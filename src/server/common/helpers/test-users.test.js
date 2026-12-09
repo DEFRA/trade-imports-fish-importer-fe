@@ -5,7 +5,8 @@ const user = {
   name: 'North Quay Importer',
   role: 'importer',
   organisationId: 'test-org-001',
-  organisationName: 'North Quay Seafood Ltd'
+  organisationName: 'North Quay Seafood Ltd',
+  organisationEmail: 'north-quay-seafood@example.com'
 }
 
 describe('Test user catalogue validation', () => {
