@@ -4,6 +4,20 @@ import { config } from '#/config/config.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { transportModes } from '#/server/common/constants/transport-methods.js'
 
+const speciesSchema = Joi.object({
+  speciesCode: Joi.string().required(),
+  commonName: Joi.string().required(),
+  netWeightKg: Joi.number().required(),
+  scientificName: Joi.string().allow(null).optional()
+}).unknown(true)
+
+const commoditySchema = Joi.object({
+  commodityCode: Joi.string().required(),
+  description: Joi.string().allow(null).optional(),
+  species: Joi.array().items(speciesSchema).min(1).required(),
+  totalNetWeightKg: Joi.number().required()
+}).unknown(true)
+
 const notificationSchema = Joi.object({
   id: Joi.string().uuid().required(),
   reference: Joi.string()
@@ -37,7 +51,8 @@ const notificationSchema = Joi.object({
     exportRegion: Joi.string().valid('EU', 'REST_OF_WORLD').strict(),
     ched: Joi.object({
       reference: Joi.string().allow('').strict()
-    }).unknown(true)
+    }).unknown(true),
+    commodities: Joi.array().items(commoditySchema).allow(null).optional()
   })
     .unknown(true)
     .required(),
@@ -69,38 +84,113 @@ function expectedStatuses(method) {
     : [statusCodes.ok]
 }
 
+function normalize(value) {
+  return value.trim().toLowerCase()
+}
+
+function indexUniqueCodes(values, key) {
+  const byCode = new Map(values.map((value) => [normalize(value[key]), value]))
+  if (byCode.size !== values.length) {
+    throw new Error('Returned commodities or species are duplicated')
+  }
+  return byCode
+}
+
+function verifyCommoditySpecies(submitted, returned) {
+  const returnedByCode = indexUniqueCodes(returned, 'speciesCode')
+  indexUniqueCodes(submitted, 'speciesCode')
+
+  for (const submittedSpecies of submitted) {
+    const species = returnedByCode.get(normalize(submittedSpecies.speciesCode))
+    if (
+      !species ||
+      species.commonName !== submittedSpecies.commonName ||
+      species.netWeightKg !== submittedSpecies.netWeightKg ||
+      (submittedSpecies.scientificName !== undefined &&
+        species.scientificName !== submittedSpecies.scientificName)
+    ) {
+      throw new Error('Returned species do not match submitted list')
+    }
+  }
+}
+
+function verifyCommodities(submitted, returned) {
+  if (!Array.isArray(returned) || submitted.length !== returned.length) {
+    throw new Error('Returned commodities do not match submitted list')
+  }
+  indexUniqueCodes(submitted, 'commodityCode')
+  const returnedByCode = indexUniqueCodes(returned, 'commodityCode')
+
+  for (const submittedCommodity of submitted) {
+    const commodity = returnedByCode.get(
+      normalize(submittedCommodity.commodityCode)
+    )
+    if (
+      !commodity ||
+      commodity.totalNetWeightKg !== submittedCommodity.totalNetWeightKg ||
+      (submittedCommodity.description !== undefined &&
+        commodity.description !== submittedCommodity.description) ||
+      !Array.isArray(commodity.species) ||
+      commodity.species.length !== submittedCommodity.species.length
+    ) {
+      throw new Error('Returned commodities do not match submitted list')
+    }
+
+    verifyCommoditySpecies(submittedCommodity.species, commodity.species)
+  }
+}
+
+function hasDifferentSubmittedDetails(sentDetails, returnedDetails) {
+  if (!sentDetails) {
+    return false
+  }
+  return Object.entries(sentDetails).some(([section, fields]) => {
+    // Commodities are verified separately by code, not by position.
+    if (section === 'commodities') {
+      return false
+    }
+    const returned = returnedDetails[section]
+    if (typeof fields !== 'object' || fields === null) {
+      return returned !== fields
+    }
+    return Object.entries(fields).some(
+      ([field, value]) => returned?.[field] !== value
+    )
+  })
+}
+
+function hasDifferentExportDetails(sentDetails, returnedDetails) {
+  return (
+    sentDetails?.countryOfExport !== undefined &&
+    (returnedDetails.exportRegion !==
+      (sentDetails.ched ? 'REST_OF_WORLD' : 'EU') ||
+      (!sentDetails.ched && returnedDetails.ched !== undefined))
+  )
+}
+
 function verifyNotification(notification, id, payload) {
   if (notification.id !== id) {
     throw new Error('Notification API returned a different draft identity')
   }
-  if (payload) {
-    const sentDetails = payload.notification
-    const returnedDetails = notification.notification
-    const detailsDiffer = Object.entries(payload.notification).some(
-      ([section, fields]) => {
-        const returned = notification.notification[section]
-        if (typeof fields !== 'object' || fields === null) {
-          return returned !== fields
-        }
-        return Object.entries(fields).some(
-          ([field, value]) => returned?.[field] !== value
-        )
-      }
+  if (
+    payload &&
+    (notification.organisationId !== payload.organisationId ||
+      hasDifferentSubmittedDetails(
+        payload.notification,
+        notification.notification
+      ) ||
+      hasDifferentExportDetails(
+        payload.notification,
+        notification.notification
+      ))
+  ) {
+    throw new Error(
+      'Notification API response does not match the saved details'
     )
-    const exportDetailsDiffer =
-      sentDetails.countryOfExport !== undefined &&
-      (returnedDetails.exportRegion !==
-        (sentDetails.ched ? 'REST_OF_WORLD' : 'EU') ||
-        (!sentDetails.ched && returnedDetails.ched !== undefined))
-    if (
-      notification.organisationId !== payload.organisationId ||
-      detailsDiffer ||
-      exportDetailsDiffer
-    ) {
-      throw new Error(
-        'Notification API response does not match the saved details'
-      )
-    }
+  }
+  const commodities = payload?.commodities ?? payload?.notification?.commodities
+  if (commodities) {
+    verifyCommodities(commodities, notification.commodities)
   }
 }
 
@@ -123,14 +213,34 @@ async function send(request, id, method, payload) {
   }
   if (!expectedStatuses(method).includes(response.status)) {
     await response.body?.cancel()
+    if (response.status === statusCodes.conflict && method !== 'GET') {
+      const error = new Error(
+        method === 'POST'
+          ? 'The notification could not be created because the idempotency key conflicts with an existing request.'
+          : 'You cannot edit this notification right now. Start a new notification or contact support if you need help.',
+        method === 'PATCH'
+          ? {
+              cause: new Error(
+                'Notification API PATCH returned 409: the notification status or organisation may conflict with the request'
+              )
+            }
+          : undefined
+      )
+      error.statusCode = statusCodes.conflict
+      throw error
+    }
     throw new Error(
       `Notification API ${method} failed with status ${response.status}`
     )
   }
 
-  const notification = await notificationSchema.validateAsync(
+  const responseBody = await notificationSchema.validateAsync(
     await response.json()
   )
+  const notification = {
+    ...responseBody,
+    commodities: responseBody.notification.commodities
+  }
   verifyNotification(notification, id, payload)
   return notification
 }
