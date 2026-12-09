@@ -46,7 +46,16 @@ async function validateTestUserSession(request, session) {
     return { isValid: false }
   }
 
-  return { isValid: true, credentials }
+  return {
+    isValid: true,
+    credentials: {
+      ...credentials,
+      organisationContact: {
+        name: user.organisationName,
+        email: user.organisationEmail
+      }
+    }
+  }
 }
 
 async function loadAuthSession(request, h, authCookieName) {

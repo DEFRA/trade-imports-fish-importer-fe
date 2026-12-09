@@ -16,7 +16,8 @@ const catalogueSchema = Joi.array()
         .valid(...Object.keys(testUserRoleLabels))
         .required(),
       organisationId: requiredText,
-      organisationName: requiredText
+      organisationName: requiredText,
+      organisationEmail: requiredText.email()
     })
   )
   .min(1)
@@ -34,15 +35,19 @@ export function validateTestUsers(users) {
       convert: false
     }
   )
-  const organisationNames = new Map()
+  const organisations = new Map()
   for (const user of validated) {
-    const name = organisationNames.get(user.organisationId)
-    if (name && name !== user.organisationName) {
+    const organisation = organisations.get(user.organisationId)
+    if (
+      organisation &&
+      (organisation.organisationName !== user.organisationName ||
+        organisation.organisationEmail !== user.organisationEmail)
+    ) {
       throw new Error(
-        'Invalid test user catalogue: each organisation ID must have a consistent name'
+        'Invalid test user catalogue: each organisation ID must have a consistent name and email'
       )
     }
-    organisationNames.set(user.organisationId, user.organisationName)
+    organisations.set(user.organisationId, user)
   }
   return validated
 }

@@ -1,4 +1,7 @@
+import Boom from '@hapi/boom'
+import Joi from 'joi'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
+import { notificationsClient } from '#/server/services/notifications/client.js'
 import {
   currentDraft,
   loadSavedDraft
@@ -13,6 +16,7 @@ function hasSavedConsignmentDetails({ arrival, countryOfExport, ched }) {
 }
 
 export const confirmationPath = '/notification/confirmation'
+const receiptId = Joi.string().uuid({ separator: '-' }).lowercase().required()
 
 export function confirmationUrl(id) {
   return `${confirmationPath}/${id}`
@@ -26,9 +30,9 @@ function savedNotificationRedirect(
   request,
   h,
   notification,
-  { allowSubmitted, requiresSaved, requiresConsignment, requiresCommodities }
+  { requiresSaved, requiresConsignment, requiresCommodities }
 ) {
-  if (notification?.status === 'SUBMITTED' && !allowSubmitted) {
+  if (notification?.status === 'SUBMITTED') {
     return redirectTo(h, confirmationUrl(notification.id))
   }
   if (requiresSaved && !notification) {
@@ -61,15 +65,34 @@ function withoutDraft(request, h, validateWithoutDraft) {
   return redirectTo(h, '/notification/guidance')
 }
 
+async function guardReceipt(request, h) {
+  if (!['importer', 'importer-agent'].includes(request.auth.credentials.role)) {
+    throw Boom.forbidden()
+  }
+  const { value: id, error } = receiptId.validate(request.params.journeyId)
+  if (error) {
+    throw Boom.notFound()
+  }
+  const notification = await notificationsClient.findSubmitted(request, id)
+  if (!notification) {
+    throw Boom.notFound()
+  }
+  request.app.notification = notification
+  return h.continue
+}
+
 export function notificationJourneyGuard({
   requiresTransport = false,
   requiresConsignment = false,
   requiresCommodities = false,
   validateWithoutDraft = false,
   readSaved = false,
-  allowSubmitted = false,
+  submittedReceipt = false,
   staleFormRedirect
 } = {}) {
+  if (submittedReceipt) {
+    return { method: guardReceipt }
+  }
   return {
     async method(request, h) {
       const draft = await currentDraft(request)
@@ -84,7 +107,6 @@ export function notificationJourneyGuard({
           allowSubmitted: true
         })
         const redirect = savedNotificationRedirect(request, h, notification, {
-          allowSubmitted,
           requiresSaved,
           requiresConsignment,
           requiresCommodities

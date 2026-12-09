@@ -1,0 +1,88 @@
+@use "govuk-frontend";
+
+.app-receipt {
+  .govuk-summary-list__key,
+  .govuk-table__header {
+    font-weight: normal;
+  }
+
+  .govuk-table__cell,
+  .govuk-table__header {
+    border: 0;
+    vertical-align: top;
+  }
+
+  .govuk-summary-list__value {
+    overflow-wrap: anywhere;
+  }
+}
+
+.app-receipt-goods {
+  min-width: 18em;
+  overflow-wrap: break-word;
+  table-layout: fixed;
+
+  .govuk-table__header[scope="col"]:first-child {
+    width: 30%;
+  }
+
+  .govuk-table__header--numeric {
+    width: 8em;
+  }
+
+  .govuk-table__header[scope="rowgroup"] {
+    white-space: nowrap;
+  }
+
+  .govuk-table__cell,
+  .govuk-table__header {
+    padding-block: govuk-frontend.govuk-spacing(1);
+
+    &:not(:last-child) {
+      padding-inline-end: govuk-frontend.govuk-spacing(2);
+    }
+  }
+}
+
+.app-receipt-action {
+  background: none;
+  border: 0;
+  color: govuk-frontend.govuk-functional-colour(link);
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+}
+
+.app-receipt-references {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: govuk-frontend.govuk-spacing(1);
+  margin: 0;
+
+  > li {
+    max-width: 100%;
+    margin-bottom: 0;
+  }
+}
+
+@media screen {
+  .app-receipt-collapsed .app-receipt-extra {
+    display: none;
+  }
+
+  .app-receipt-collapsed
+    > li:has(+ .app-receipt-extra)
+    .app-receipt-reference-separator {
+    display: none;
+  }
+}
+
+@media print {
+  .app-receipt {
+    width: 100%;
+
+    .app-table-scroll {
+      overflow: visible;
+    }
+  }
+}

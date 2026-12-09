@@ -1,6 +1,12 @@
 import seededDocumentSummary from './seeded-document-summary.js'
 
 const pageSize = 10
+export const documentTypeLabels = {
+  'catch-certificate': 'Catch Certificate',
+  'processing-statement': 'Processing Statement',
+  'non-manipulation-declaration': 'Non-Manipulation Declaration',
+  other: 'Other'
+}
 
 export function getDocumentSummary() {
   return structuredClone(seededDocumentSummary)
