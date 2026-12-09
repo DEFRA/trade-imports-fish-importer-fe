@@ -15,7 +15,11 @@ const auth = {
   credentials: {
     userId: 'test-importer',
     role: 'importer',
-    organisationId: 'test-organisation'
+    organisationId: 'test-organisation',
+    organisationContact: {
+      name: 'North Quay Seafood Ltd',
+      email: 'north-quay-seafood@example.com'
+    }
   }
 }
 
@@ -49,6 +53,7 @@ describe('Confirming a notification', () => {
         submittedAt,
         notification: {
           ...record.notification,
+          importer: payload.importer,
           declaration: {
             ...payload.declaration,
             acceptedByUserId: payload.acceptedByUserId,
@@ -97,7 +102,10 @@ describe('Confirming a notification', () => {
         return Response.json(record, { status: 201 })
       }
       if (method === 'GET') {
-        return url.pathname === `/notifications/${record?.id}`
+        const status = url.searchParams.get('status')
+        return url.pathname === `/notifications/${record?.id}` &&
+          record.organisationId === headers['X-Organisation-Id'] &&
+          (!status || record.status === status)
           ? Response.json(record)
           : new Response(null, { status: 404 })
       }
@@ -117,11 +125,11 @@ describe('Confirming a notification', () => {
     config.set('cdpEnvironment', originalEnvironment)
   })
 
-  async function visit(url, payload) {
+  async function visit(url, payload, viewer = auth) {
     const response = await server.inject({
       method: payload ? 'POST' : 'GET',
       url,
-      auth,
+      auth: viewer,
       headers: {
         cookie: cookieHeader(jar),
         ...(payload && { 'content-type': 'application/x-www-form-urlencoded' })
@@ -236,6 +244,10 @@ describe('Confirming a notification', () => {
     expect(submit).toHaveBeenCalledWith({
       organisationId: 'test-organisation',
       acceptedByUserId: 'test-importer',
+      importer: {
+        name: 'North Quay Seafood Ltd',
+        email: 'north-quay-seafood@example.com'
+      },
       concurrencyToken: 0,
       declaration: {
         optionVersion: 'v1',
@@ -464,7 +476,7 @@ describe('Confirming a notification', () => {
     expect(submit).not.toHaveBeenCalled()
   })
 
-  test('starting a different journey makes the previous confirmation unavailable', async () => {
+  test('a colleague can reopen a bookmarked receipt without replacing another active draft', async () => {
     await startDraft()
     const page = await openDeclaration()
     const completed = await post(declarationUrl, page, { confirmation: 'yes' })
@@ -472,9 +484,31 @@ describe('Confirming a notification', () => {
     const started = await post(guidanceUrl, await visit(guidanceUrl))
     expect(started.headers.location).toBe(transportUrl)
 
-    const response = await visit(confirmationUrl)
-
-    expect(response.statusCode).toBe(404)
-    expect(response.payload).not.toContain('GBN-FIS-26-AXN04')
+    const activeId = () =>
+      visit(transportUrl).then(({ payload }) =>
+        cheerio.load(payload)('input[name="journeyId"]').val()
+      )
+    const nextDraft = await activeId()
+    expect(nextDraft).toBeTruthy()
+    expect(nextDraft).not.toBe(record.id)
+    const colleague = {
+      ...auth,
+      credentials: {
+        ...auth.credentials,
+        userId: 'colleague',
+        role: 'importer-agent'
+      }
+    }
+    const response = await visit(confirmationUrl, undefined, colleague)
+    expect(response.statusCode).toBe(200)
+    expect(response.headers['cache-control']).toContain('no-store')
+    expect(cheerio.load(response.payload)('.govuk-panel strong').text()).toBe(
+      record.reference
+    )
+    expect(await activeId()).toBe(nextDraft)
+    jar = {}
+    expect(
+      (await visit(confirmationUrl, undefined, colleague)).statusCode
+    ).toBe(200)
   })
 })

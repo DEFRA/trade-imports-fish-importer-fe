@@ -1,19 +1,96 @@
 {% extends 'layouts/page.njk' %}
 
 {% from "govuk/components/panel/macro.njk" import govukPanel %}
+{% from "govuk/components/button/macro.njk" import govukButton %}
+{% from "govuk/components/summary-list/macro.njk" import govukSummaryList %}
+
+{# Use the standard GOV.UK main wrapper spacing. #}
+{% set mainClasses = "" %}
 
 {% block content %}
   <div class="govuk-grid-row">
-    <div class="govuk-grid-column-two-thirds">
+    <div class="govuk-grid-column-two-thirds app-receipt">
       {% set referenceHtml %}
-        Your FIS reference<br><strong>{{ reference }}</strong>
+        Your reference number<br><strong>{{ reference }}</strong>
       {% endset %}
       {{ govukPanel({
         titleText: pageTitle,
         html: referenceHtml
       }) }}
-      <p class="govuk-body">Keep a record of your FIS reference.</p>
-      <p class="govuk-body"><a class="govuk-link" href="/">Return to your imports</a></p>
+      <p class="govuk-body">We have received your seafood import notification.</p>
+      <p class="govuk-body">Keep a record of your reference number. You&rsquo;ll need it if you contact the Port Health Authority about this import notification.</p>
+      <p class="govuk-body">You can check the status of your notification anytime using your reference number: <a class="govuk-link" href="{{ detailUrl }}">{{ reference }}</a></p>
+      <h2 class="govuk-heading-m">What happens next</h2>
+      <p class="govuk-body">We have sent your notification to the Port Health Authority.</p>
+      <p class="govuk-body">The Port Health Authority will review your notification and supporting documents. They may contact you if they need more information.</p>
+      <p class="govuk-body">You should make sure the driver or vessel master has a copy of this reference number when arriving at the border.</p>
+      <p class="govuk-body">A confirmation email has been sent to <a class="govuk-link" href="mailto:{{ importer.email }}">{{ importer.email }}</a>.</p>
+
+      <h2 class="govuk-heading-m" id="notification-details">Notification details</h2>
+      {% set goodsLabel %}
+        Goods
+        <span class="govuk-body-s govuk-!-display-block govuk-!-margin-bottom-0">{{ goods.length }} commodity code{% if goods.length != 1 %}s{% endif %}</span>
+        <span class="govuk-body-s govuk-!-display-block">{{ speciesCount }} species</span>
+      {% endset %}
+      {% set goodsHtml %}
+        <div class="app-table-scroll" role="region" aria-label="Submitted goods" tabindex="0">
+          <table class="govuk-table govuk-!-margin-bottom-0 app-receipt-goods" id="receipt-goods">
+            <caption class="govuk-visually-hidden">Submitted goods</caption>
+            <thead class="govuk-table__head"><tr class="govuk-table__row">
+              <th class="govuk-table__header" scope="col">Code</th>
+              <th class="govuk-table__header" scope="col">Species</th>
+              <th class="govuk-table__header govuk-table__header--numeric" scope="col">Weight</th>
+            </tr></thead>
+            {% for group in goods %}
+              <tbody class="govuk-table__body">
+                {% for entry in group.species %}
+                  <tr class="govuk-table__row">
+                    {% if loop.first %}
+                      <th class="govuk-table__header" scope="rowgroup" rowspan="{{ group.species.length }}">{{ group.code }}</th>
+                    {% endif %}
+                    <td class="govuk-table__cell">{{ entry.name }}</td>
+                    <td class="govuk-table__cell govuk-table__cell--numeric">{{ entry.weight }}&nbsp;kg</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            {% endfor %}
+          </table>
+        </div>
+      {% endset %}
+      {% set rows = [
+        { key: { text: "Reference number" }, value: { text: reference } },
+        { key: { text: "Importer" }, value: { text: importer.name } },
+        { key: { html: goodsLabel }, value: { html: goodsHtml } },
+        { key: { text: "Total net weight" }, value: { text: totalWeight + " kg" } }
+      ].concat(consignment) %}
+      {% if chedReference %}
+        {% set unused = rows.push({ key: { text: "CHED reference" }, value: { text: chedReference } }) %}
+      {% endif %}
+      {% for doc in documents %}
+        {% set referencesHtml %}
+          {% if doc.notProvided %}
+            Not provided
+          {% elif doc.references.length %}
+            <ul class="govuk-list app-receipt-references" id="{{ doc.type }}-references" aria-label="{{ doc.label }} references">
+              {% for reference in doc.references %}
+                <li>{{ reference }}{% if not loop.last %}<span class="app-receipt-reference-separator">,</span>{% endif %}</li>
+              {% endfor %}
+            </ul>
+          {% endif %}
+        {% endset %}
+        {% set unused = rows.push({ key: { text: doc.label }, value: { html: referencesHtml } }) %}
+      {% endfor %}
+      {{ govukSummaryList({ rows: rows, attributes: { "aria-labelledby": "notification-details" } }) }}
+
+      <div class="govuk-!-display-none-print">
+        <h2 class="govuk-heading-m">Keep a record</h2>
+        <p class="govuk-body" id="receipt-print">Use your browser&rsquo;s print option to print this page or save it as a PDF.</p>
+        <p class="govuk-body" id="receipt-print-action" hidden>
+          <button type="button" class="govuk-link app-receipt-action">Save</button> or
+          <button type="button" class="govuk-link app-receipt-action">print this page</button> for your records.
+        </p>
+        {{ govukButton({ text: "View submitted notification", href: detailUrl }) }}
+      </div>
     </div>
   </div>
 {% endblock %}

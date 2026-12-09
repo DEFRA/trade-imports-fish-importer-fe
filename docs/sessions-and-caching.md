@@ -5,7 +5,7 @@ The application registers Yar for server-side sessions and names its Catbox cach
 Authentication separately uses `@hapi/cookie` and the same configured cache's
 `auth-sessions` segment. Its protected browser cookie contains only a random
 session reference. Cached credentials contain the selected user's ID, name,
-organisation ID and name, identity source `test-user` and internal session ID.
+role, organisation ID, name and confirmation email, identity source `test-user` and internal session ID.
 Yar and unrelated session data remain unchanged.
 
 Sign-in renews the session and invalidates the previous reference; sign-out
@@ -13,7 +13,9 @@ drops that authentication cache entry and clears the cookie. Separate browsers
 have independent sessions even when they select the same test user. Each request
 checks catalogue membership and organisation assignment. Removed users, changed
 organisation assignments and the former `stub-user-1` identity are rejected;
-display-label changes remain a snapshot until the next sign-in. No migration or
+the identity page's display labels remain a snapshot until the next sign-in.
+Separately, authentication supplies the current catalogue organisation contact for
+[submission](notification-journey.md#submission); reading a receipt uses the saved contact instead. No migration or
 Redis-wide flush is performed.
 
 Existing cache/cookie TTL settings also apply to authentication. Memory-backed

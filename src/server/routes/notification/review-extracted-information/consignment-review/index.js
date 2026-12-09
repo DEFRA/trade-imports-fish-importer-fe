@@ -11,18 +11,17 @@ function formatArrivalDateTime(arrival) {
   return `${day}/${month}/${year} at ${arrival.expectedArrivalTime}`
 }
 
-export function consignmentReviewRows(notification) {
-  const { arrival, countryOfExport, ched } = notification
+export function consignmentRows({ arrival, countryOfExport }, arrivalLabel) {
   const port = ports.find((item) => item.value === arrival?.portOfEntry)
   const country = findCountry(countryOfExport)
 
-  const rows = [
+  return [
     {
       key: { text: 'Port of entry' },
       value: { text: port?.text ?? arrival?.portOfEntry ?? notProvided }
     },
     {
-      key: { text: 'Expected arrival date and time' },
+      key: { text: arrivalLabel },
       value: { text: formatArrivalDateTime(arrival) }
     },
     {
@@ -30,6 +29,11 @@ export function consignmentReviewRows(notification) {
       value: { text: country?.text ?? countryOfExport ?? notProvided }
     }
   ]
+}
+
+export function consignmentReviewRows(notification) {
+  const { ched } = notification
+  const rows = consignmentRows(notification, 'Expected arrival date and time')
   if (ched?.reference?.trim()) {
     rows.push({
       key: { text: 'CHED reference' },

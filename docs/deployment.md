@@ -14,7 +14,9 @@ Pull requests to `main` run security audit, frontend build, formatting, lint, te
 
 ## Notification API release dependency
 
-The notification journey requires the matching backend release implementing nested canonical transport creation, transport, arrival and export-details PATCH, and GET in the [notification API contract](notification-journey.md#notification-api-client). There is no legacy API compatibility path. Include this dependency in the frontend PR description when creating a PR; release coordination is a separate team decision.
+Deploy compatible frontend and backend versions together. Every notification GET now requires `X-Organisation-Id`; receipt reads also filter on `status=SUBMITTED`. The submit endpoint requires `importer.name` and `importer.email` and returns them in the submitted notification. The receipt does not substitute today's contact for missing historical data. Check any existing submitted records before rollout.
+
+The draft creation and PATCH contracts remain in force; see the [notification API contract](notification-journey.md#notification-api-client). There is no legacy compatibility path. Include this dependency in the frontend PR description when creating a PR.
 
 ## Local Compose environment
 

@@ -15,6 +15,9 @@ _Avoid_: Journey token
 **Import notification declaration**:
 The importer's confirmation that the notification is complete and accurate and that they have provided the documents required for the consignment. It is not a declaration on an individual supporting document.
 
+**Organisation confirmation email address**:
+The submitting organisation's contact address for notification confirmations. For a submitted notification, it is the address in use at submission, even if the organisation later changes it.
+
 **Arrival**:
 When and where the consignment is expected to arrive in Great Britain: its port of entry and expected arrival.
 

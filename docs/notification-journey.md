@@ -15,11 +15,11 @@ The guard factory accepts these options, all defaulting to `false`:
 - `requiresTransport`: load the saved notification and redirect with 303 to transport details if none exists (used by consignment, commodity and review extracted information routes).
 - `validateWithoutDraft`: continue without an active draft so the route can validate the form itself (used by Transport POST).
 - `readSaved`: load the saved notification into `request.app.notification` if one exists. Transport GET and POST use it.
-- `allowSubmitted`: let a submitted notification through instead of redirecting with 303 to `/notification/confirmation/{id}`. The confirmation route sets it with `readSaved`; the declaration routes use the guard without these options and load the notification themselves, allowing submitted ones.
+- `submittedReceipt`: check the notification ID in the URL against the signed-in organisation and `SUBMITTED` status, without looking up or changing the browser's draft. Only the confirmation GET uses this mode.
 
 A submitted notification is loaded as read-only so editable routes can redirect it to confirmation.
 
-- Without a notification started for the signed-in organisation, these pages redirect with 303 to guidance, except for a valid Transport POST. Transport validates the submitted form in this case: a valid submission shows the existing 400 "Your session has expired" response; an invalid submission redirects to guidance. Neither saves anything.
+- Without a notification started for the signed-in organisation, the draft pages redirect with 303 to guidance, except for a valid Transport POST. Transport validates the submitted form in this case: a valid submission shows the existing 400 "Your session has expired" response; an invalid submission redirects to guidance. Neither saves anything. Viewing a receipt does not require a started draft.
 - Consignment and commodity details also require a saved notification for the active draft ID. An unsaved draft redirects with 303 to transport details before form validation or commodity reference data is loaded.
 - Review extracted information and its temporary document-review page use the shared guard and require a saved notification for the active draft ID.
 - With an active draft, POST forms must carry its `journeyId`. A missing or different ID is rejected without saving or displaying validation errors. Once the page's prerequisites are met, the rejected submission redirects with 303 to that same page for the current notification. No message or banner is added; the rejection is logged. Rendering and saving use the draft checked by the guard, not the result of a second lookup that could pick up a newer Start.
@@ -130,7 +130,7 @@ The draft service saves the selected value as `notification.transport.mode`. Whe
 ## Declaration and confirmation
 
 - The importer must continue from Review extracted information once per active draft. The review POST hands off to the declaration in every environment.
-  The code is in the [declaration controller](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/declaration/controller.js) and [route plugin](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/declaration/index.js), with [tests](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/declaration/controller.test.js). Only importer sessions can use these routes; other roles receive 403. The declaration version (`v1`), statement code (`IMPORT_NOTIFICATION_DECLARATION`) and wording are constants in the controller. The plugin sets `Cache-Control: no-store` on non-error responses for requests with an active draft.
+  The code is in the [declaration controller](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/declaration/controller.js) and [route plugin](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/declaration/index.js), with [tests](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/declaration/controller.test.js). Only importers may make the declaration; other roles receive 403. The declaration version (`v1`), statement code (`IMPORT_NOTIFICATION_DECLARATION`) and wording are constants in the controller. The plugin sets `Cache-Control: no-store` on non-error responses for requests with an active draft.
 
 - Entry: `continueToDeclaration(request, h)` requires an importer, stores the active draft ID and an optional positive integer `page` query value in the session (`notificationDeclarationHandoff`) and redirects with 303 to `/notification/declaration`.
 - Declaration GET loads the latest saved notification, including submitted ones. Without a saved notification it redirects with 303 to transport details. Without a handoff for that draft it redirects with 303 to `/notification/review-extracted-information`. A submitted notification redirects to its confirmation page.
@@ -143,21 +143,31 @@ The draft service saves the selected value as `notification.transport.mode`. Whe
   - 503: for other submit failures the frontend re-reads the notification. A `SUBMITTED` result goes to confirmation; a changed `concurrencyToken` shows the 409 changed message; otherwise it shows "We could not submit your notification. Your answers are still saved. Try again." If the re-read also fails it shows "We could not check whether your notification was submitted. Try again to check or complete the same notification." The checkbox is pre-ticked and the button reads "Try again".
   - 409: the notification or declaration changed.
 - If the notification cannot be loaded on a retry after a 503 failure for the same draft, the page or POST redirect keeps showing the uncertain-outcome message rather than failing.
-- Confirmation (`GET /notification/confirmation/{journeyId}`) uses the guard with `readSaved` and `allowSubmitted`. It returns 404 unless the journey ID is the active notification's and its status is `SUBMITTED`, and shows "Import notification submitted" with the FIS reference and a "Return to your imports" link to `/`. A new Start makes an older confirmation unavailable.
 - Import agent submission is out of scope. See [Configuration](configuration.md#notification-submission) for the declaration version and wording.
+
+### Submitted receipt
+
+`GET /notification/confirmation/{journeyId}` is read-only. Each visit requires a signed-in importer or importer agent in the submitting organisation. The guard reads the submitted record by the URL ID: an invalid ID, a draft, an unknown notification and another organisation's notification all return 404. The signer and browser session need not be the same as at submission. A bookmark still works after a new Start and does not change the newer draft. Successful responses send `Cache-Control: no-store`.
+
+The [receipt](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/declaration/confirmation.js) shows the saved FIS reference, submitting organisation and a link to its saved confirmation email address, not the current viewer's contact details. The next-steps copy matches the prototype; this frontend does not send the notification to a Port Health Authority or send a confirmation email. Goods are grouped by commodity code in submitted order, with one weight per species row and counts for both. Total net weight immediately follows Goods and includes every row, including those collapsed on screen. Both individual and total weights retain their saved numeric precision. Port, arrival and country use the same display formatting as review. The CHED reference follows Country of export and is shown only for `REST_OF_WORLD`.
+
+The document references are examples: they use the entire [FISB-58 document list](document-summary.md), not a review page, session snapshot or saved upload history. The receipt shows Catch Certificate, Processing Statement and finally Non-Manipulation Declaration. “Not provided” means an optional type is absent, not that extraction failed. No known-type entry in the seed lacks a reference. How to present such an entry is deferred to Product, and **Other** is deferred on screen and in print until per-notification uploads are available.
+
+The [browser enhancements](client-assets.md#submitted-receipt) offer Show more/less and printing. There is no Back link to the declaration or option to edit or resubmit. The linked status reference and **View submitted notification** both lead to `/dashboard/notifications/{reference}`, which returns the standard 404 until the dashboard detail page is implemented.
 
 ## Notification API client
 
 [`client.js`](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/services/notifications/client.js) calls the backend at `NOTIFICATION_API_URL`, which defaults to `http://localhost:8085` locally and to `https://trade-imports-fish-be.{ENVIRONMENT}.cdp-int.defra.cloud` in CDP environments; see [Configuration](configuration.md).
 
-| Operation | Request                           | Notes                                                                           |
-| --------- | --------------------------------- | ------------------------------------------------------------------------------- |
-| `find`    | `GET /notifications/{id}`         | A 404 returns `null`; other non-200 statuses throw.                             |
-| `create`  | `POST /notifications`             | Sends an `Idempotency-Key` header equal to the draft ID; 200 or 201 accepted.   |
-| `update`  | `PATCH /notifications/{id}`       | 200 accepted; transport, consignment and commodity details are sent separately. |
-| `submit`  | `POST /notifications/{id}/submit` | Submits the active draft once the importer accepts the declaration.             |
+| Operation       | Request                                    | Notes                                                                           |
+| --------------- | ------------------------------------------ | ------------------------------------------------------------------------------- |
+| `find`          | `GET /notifications/{id}`                  | A 404 returns `null`; other non-200 statuses throw.                             |
+| `findSubmitted` | `GET /notifications/{id}?status=SUBMITTED` | Reads only a submitted receipt; a 404 returns `null`.                           |
+| `create`        | `POST /notifications`                      | Sends an `Idempotency-Key` header equal to the draft ID; 200 or 201 accepted.   |
+| `update`        | `PATCH /notifications/{id}`                | 200 accepted; transport, consignment and commodity details are sent separately. |
+| `submit`        | `POST /notifications/{id}/submit`          | Submits the active draft once the importer accepts the declaration.             |
 
-Each write sends `Content-Type: application/json` with only the signed-in organisation and the notification section being changed. A transport patch is:
+Both reads send `X-Organisation-Id` from the authenticated server-side credentials, never from a browser header or query field. The response ID and organisation must match. Each write sends `Content-Type: application/json`. A transport patch is:
 
 ```json
 {
@@ -230,7 +240,7 @@ Successful responses include the following required envelope. The optional `arri
 
 ### Submission
 
-The client sends the reviewed draft's `concurrencyToken` and the declaration version and statements. It takes the signer and organisation from the signed-in importer's session and does not submit for agent sessions. A successful response must have status `SUBMITTED`, a `submittedAt` timestamp, a required integer `concurrencyToken`, a required `arrival` and a `declaration` with `optionVersion`, `acceptedByUserId`, `acceptedAt` and unique accepted statement codes. It must also match the request: same notification ID and organisation, a `concurrencyToken` one higher than the one sent, the signer's user ID, the declaration version and the same accepted statements. `find` can re-read a submitted record (validated against the same submitted schema), but the draft session does not treat it as editable unless the caller sets `allowSubmitted`. Draft responses may include an integer `concurrencyToken`; the declaration controller throws if the saved notification has no valid one.
+The client sends the reviewed `concurrencyToken`, declaration version and statements, authenticated signer and organisation ID, and `importer: { name, email }` from that organisation's verified contact. An agent cannot submit. A successful response must be `SUBMITTED`, include its submission timestamp, arrival, export details, commodities, saved importer contact and accepted declaration, and match the request's ID, organisation, contact, signer, version and statements. Its token must be one higher than the reviewed version. `find` can re-read that record for submission recovery, but cannot make it editable. Drafts may omit `concurrencyToken`; declaration requires a valid token.
 
 The backend validates the full submitted JSON Schema before saving. `409` (conflict) and `422` (not ready) responses must carry a problem body whose `status` matches the HTTP status, with an `errors` object required for `422`. They are surfaced as `NotificationSubmissionError`, retaining the API problem details; other statuses throw a generic error. The declaration controller treats `422` as a readiness failure and recovers from other errors by re-reading the notification; see [Declaration and confirmation](#declaration-and-confirmation).
 

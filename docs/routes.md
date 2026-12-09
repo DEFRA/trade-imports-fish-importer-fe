@@ -26,13 +26,13 @@ Both GET and POST on transport and consignment details check the [notification j
 
 The router registers these submission routes in every environment:
 
-| Method | Path                                     | Behavior                                                                               |
-| ------ | ---------------------------------------- | -------------------------------------------------------------------------------------- |
-| GET    | `/notification/declaration`              | Displays the declaration after the active draft has continued from Extraction Summary. |
-| POST   | `/notification/declaration`              | Validates consent and submits the version covered by the form.                         |
-| GET    | `/notification/confirmation/{journeyId}` | Displays the FIS reference for the active submitted notification, otherwise 404.       |
+| Method | Path                                     | Behavior                                                                                |
+| ------ | ---------------------------------------- | --------------------------------------------------------------------------------------- |
+| GET    | `/notification/declaration`              | Displays the declaration after the active draft has continued from Extraction Summary.  |
+| POST   | `/notification/declaration`              | Validates consent and submits the version covered by the form.                          |
+| GET    | `/notification/confirmation/{journeyId}` | Displays the organisation's submitted receipt by ID, independently of the active draft. |
 
-These routes are importer-only and described in [Notification journey](notification-journey.md#declaration-and-confirmation).
+Only an importer may make the declaration. An importer or importer agent in the submitting organisation may read the [submitted receipt](notification-journey.md#submitted-receipt).
 
 When `TEST_USER_SIGN_IN_ENABLED` is true, the router also registers the [test user auth routes](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/auth/index.js):
 

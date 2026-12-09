@@ -33,8 +33,8 @@ The descriptive IDs make test identities recognisable in saved data:
 Each user belongs to a separate fictional organisation. All users and IDs are
 synthetic. The catalogue covers the importer journey only: two importers and one
 importer agent. Inspector/PHA/PHI users belong to the separate inspector journey
-and are not included. Roles are mock identity data; they do not introduce
-role-based access rules. The sign-in options show each user's role and organisation.
+and are not included. The [declaration and receipt](notification-journey.md#declaration-and-confirmation)
+use the signed-in role and organisation. The sign-in options show each user's role and organisation.
 No user is preselected and an invalid selection returns an
 accessible validation error without changing an existing session.
 
@@ -42,6 +42,7 @@ The server-only catalogue is
 `src/server/common/helpers/test-users.json`. Edit test-user labels, roles and synthetic IDs there
 and restart/redeploy; invalid records reject startup. Do not add real personal
 information or secrets. Every user must have a role of `importer` or `importer-agent`.
+Entries for the same organisation must have the same name and valid synthetic `organisationEmail`.
 Role and organisation assignments come only from this catalogue;
 the former `TEST_ORGANISATION_ID` override is no longer read.
 Sessions whose role or organisation assignment no longer matches the catalogue

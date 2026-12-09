@@ -2,7 +2,10 @@ import { notificationsClient } from './client.js'
 import { config } from '#/config/config.js'
 
 const id = 'a495eae6-c0c8-4b79-b032-f0bb8f2f377e'
-const request = { headers: { 'x-cdp-request-id': 'test-trace' } }
+const request = {
+  headers: { 'x-cdp-request-id': 'test-trace' },
+  auth: { credentials: { organisationId: 'represented-importer' } }
+}
 const payload = {
   organisationId: 'represented-importer',
   notification: { transport: { mode: 'AIR_FREIGHT' } }
@@ -45,6 +48,10 @@ const signedInRequest = {
     credentials: {
       organisationId: 'represented-importer',
       userId: 'test-signer',
+      organisationContact: {
+        name: 'North Quay Seafood Ltd',
+        email: 'north-quay-seafood@example.com'
+      },
       role: 'importer'
     }
   }
@@ -57,6 +64,10 @@ const submittedNotification = {
   updatedAt: '2026-11-16T17:00:00.123Z',
   notification: {
     ...notification.notification,
+    importer: {
+      name: 'North Quay Seafood Ltd',
+      email: 'north-quay-seafood@example.com'
+    },
     arrival: {
       ...arrivalPayload.notification.arrival,
       expectedArrivalAt: '2027-06-15T08:05:00Z'
@@ -111,6 +122,10 @@ describe('notificationsClient', () => {
       organisationId: 'represented-importer',
       acceptedByUserId: 'test-signer',
       concurrencyToken: 2,
+      importer: {
+        name: 'North Quay Seafood Ltd',
+        email: 'north-quay-seafood@example.com'
+      },
       declaration
     })
     await expect(notificationsClient.find(request, id)).resolves.toEqual(
@@ -199,7 +214,7 @@ describe('notificationsClient', () => {
 
   test('reads and updates the same draft without sending another creation key', async () => {
     fetchMock.mockImplementation(async () => Response.json(notification))
-    await notificationsClient.find({ headers: {} }, id)
+    await notificationsClient.find({ ...request, headers: {} }, id)
     await notificationsClient.update(request, id, payload)
     for (const [url, options] of fetchMock.mock.calls) {
       expect(url.pathname).toBe(`/notifications/${id}`)

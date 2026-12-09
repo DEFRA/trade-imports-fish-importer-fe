@@ -1,5 +1,6 @@
 import Boom from '@hapi/boom'
 import {
+  documentTypeLabels,
   getDocumentSummary,
   paginateDocumentSummary
 } from '#/server/services/document-summary/index.js'
@@ -8,14 +9,7 @@ import { commodityReviewRows } from './commodity-review/index.js'
 import { consignmentReviewRows } from './consignment-review/index.js'
 
 function documentTypeLabel(type) {
-  const labels = {
-    'catch-certificate': 'Catch Certificate',
-    'processing-statement': 'Processing Statement',
-    'non-manipulation-declaration': 'Non-Manipulation Declaration',
-    other: 'Other'
-  }
-
-  return labels[type] ?? 'Other'
+  return documentTypeLabels[type] ?? 'Other'
 }
 
 function hasExtractedData(entry) {
