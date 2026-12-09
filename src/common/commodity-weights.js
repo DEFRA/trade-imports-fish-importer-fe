@@ -12,7 +12,7 @@ function unitsAtScale({ units, scale }, targetScale) {
   return units * 10n ** BigInt(targetScale - scale)
 }
 
-export function sumSpeciesWeights(species) {
+export function sumWeightParts(species) {
   let sum = { units: 0n, scale: 0 }
 
   for (const { netWeightKg } of species) {
@@ -24,6 +24,11 @@ export function sumSpeciesWeights(species) {
     }
   }
 
+  return sum
+}
+
+export function sumSpeciesWeights(species) {
+  const sum = sumWeightParts(species)
   const totalNetWeightKg = Number(`${sum.units}e${-sum.scale}`)
   if (!Number.isFinite(totalNetWeightKg)) {
     return { error: 'overflow' }

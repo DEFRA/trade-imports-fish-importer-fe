@@ -351,18 +351,3 @@ export function submitDeclaration(request, h) {
     return redirectToConfirmation(h, submitted.id)
   })
 }
-
-export function showConfirmation(request, h) {
-  requireImporter(request)
-  const notification = request.app.notification
-  if (
-    notification?.id !== request.params.journeyId ||
-    notification.status !== 'SUBMITTED'
-  ) {
-    throw Boom.notFound()
-  }
-  return h.view('notification/declaration/confirmation', {
-    pageTitle: 'Import notification submitted',
-    reference: notification.reference
-  })
-}

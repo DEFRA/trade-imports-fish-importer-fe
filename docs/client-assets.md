@@ -1,6 +1,6 @@
 # Client assets
 
-The browser entry point, `src/client/javascripts/application.js`, initializes the cookie-consent client module, the CHED reference module, the [commodity details module](#commodity-details-module) and the GOV.UK Button, Checkboxes, ErrorSummary, Radios and SkipLink components. The cookie behavior is documented in [Cookie consent](cookie-consent.md).
+The browser entry point, `src/client/javascripts/application.js`, initializes the cookie-consent, CHED reference, [commodity details](#commodity-details-module) and [submitted receipt](#submitted-receipt) modules and the GOV.UK Button, Checkboxes, ErrorSummary, Radios and SkipLink components. The cookie behavior is documented in [Cookie consent](cookie-consent.md).
 
 ## CHED reference module
 
@@ -32,6 +32,14 @@ If the request follows a redirect, the browser navigates to the destination inst
 The script focuses the error summary and adds `Error:` to the page title when it displays errors. Field errors also mark and describe the affected controls, with a shared inline message below the entry row. Clearing the errors removes the title prefix.
 
 See the [notification journey](notification-journey.md#validating-and-saving-selections) for server validation and save responses. The client modules and their matching tests are in `src/client/javascripts/commodity-details/`. `application.js` imports and calls `initCommodityDetails()` from `index.js`. `commodity-picker.js` and `species-picker.js` handle selection and keyboard interaction, `dom.js` provides shared element and listbox helpers, `rows.js` validates and groups the entries, `errors.js` displays validation and save errors, and `submit.js` sends the request. Shared DOM fixtures for the tests are in `test-helpers/commodity-details-dom.js`. `index.test.js` covers the wiring between them, including repeat-submit prevention.
+
+## Submitted receipt
+
+The [confirmation page](notification-journey.md#submitted-receipt) uses the standard GOV.UK main wrapper spacing within the shared Beta layout. The Goods label shows the commodity code and species counts on consecutive lines, without an extra gap. The server renders all submitted goods and references, and `src/client/javascripts/receipt.js` initially shows two species rows across all commodity groups. The Goods table keeps the same column widths when expanded and can scroll within its labelled region on narrow screens. Each document list shows as many whole, comma-separated references as fit on the first line, without a trailing comma. The module measures the rendered entries when fonts are ready and when the available width changes. A disclosure button appears only if there are additional entries; it names the list it controls and exposes its expanded state.
+
+**Save** and **print this page** both open the browser's print dialog. Collapsing applies only to screen media, so printing or saving a PDF includes every row and reference, without the page actions. Without JavaScript, the full details and onward link remain available, with instructions for using the browser's print option.
+
+Run `CHROMIUM_EXECUTABLE_PATH=/path/to/chrome npm run test:receipt-browser` with a local Chromium executable to check keyboard operation, different viewport widths, print media and no-JavaScript navigation. The tests start the real frontend with a loopback notification backend double.
 
 ## Build
 

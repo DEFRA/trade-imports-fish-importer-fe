@@ -1,0 +1,73 @@
+import { sumWeightParts } from '#/common/commodity-weights.js'
+import {
+  documentTypeLabels,
+  getDocumentSummary
+} from '#/server/services/document-summary/index.js'
+import { consignmentRows } from '../review-extracted-information/consignment-review/index.js'
+
+const weightFormat = new Intl.NumberFormat('en-GB', {
+  maximumSignificantDigits: 21
+})
+const integerFormat = new Intl.NumberFormat('en-GB')
+
+function totalWeight(species) {
+  // The combined decimal total need not fit in one JavaScript number.
+  const { units, scale } = sumWeightParts(species)
+  const digits = units.toString().padStart(scale + 1, '0')
+  const point = digits.length - scale
+  const whole = integerFormat.format(BigInt(digits.slice(0, point)))
+  const fraction = digits.slice(point).replace(/0+$/, '')
+  return fraction ? `${whole}.${fraction}` : whole
+}
+
+function documentRows() {
+  const entries = getDocumentSummary().flatMap((file) =>
+    file.records.length ? file.records : [file]
+  )
+  return [
+    'catch-certificate',
+    'processing-statement',
+    'non-manipulation-declaration'
+  ].map((type) => {
+    const supplied = entries.filter((entry) => entry.type === type)
+    return {
+      type,
+      label: documentTypeLabels[type],
+      notProvided: type !== 'catch-certificate' && supplied.length === 0,
+      references: supplied
+        .map((entry) => entry.reference)
+        .filter((reference) => reference?.trim())
+    }
+  })
+}
+
+export function showConfirmation(request, h) {
+  const { reference, notification } = request.app.notification
+  const species = notification.commodities.flatMap(
+    (commodity) => commodity.species
+  )
+  const goods = notification.commodities.map((commodity) => ({
+    code: commodity.commodityCode,
+    species: commodity.species.map((entry) => ({
+      name: entry.commonName ?? entry.speciesCode,
+      weight: weightFormat.format(entry.netWeightKg)
+    }))
+  }))
+  return h
+    .view('notification/declaration/confirmation', {
+      pageTitle: 'Import notification submitted',
+      reference,
+      detailUrl: `/dashboard/notifications/${encodeURIComponent(reference)}`,
+      importer: notification.importer,
+      goods,
+      speciesCount: species.length,
+      totalWeight: totalWeight(species),
+      consignment: consignmentRows(notification, 'Estimated arrival'),
+      documents: documentRows(),
+      chedReference:
+        notification.exportRegion === 'REST_OF_WORLD'
+          ? notification.ched.reference
+          : null
+    })
+    .header('Cache-Control', 'no-store')
+}

@@ -3,6 +3,7 @@ import Joi from 'joi'
 import { config } from '#/config/config.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { transportModes } from '#/server/common/constants/transport-methods.js'
+import { organisationOf } from './organisation.js'
 
 const speciesSchema = Joi.object({
   speciesCode: Joi.string().required(),
@@ -73,6 +74,36 @@ const submittedNotificationSchema = draftNotificationSchema.keys({
   concurrencyToken: concurrencyTokenSchema.required(),
   notification: notificationContentSchema.keys({
     arrival: arrivalSchema.required(),
+    countryOfExport: Joi.string()
+      .pattern(/^[A-Z]{2}$/)
+      .required(),
+    exportRegion: Joi.string().valid('EU', 'REST_OF_WORLD').required(),
+    ched: Joi.object({ reference: Joi.string().required() })
+      .unknown(true)
+      .when('exportRegion', { is: 'REST_OF_WORLD', then: Joi.required() }),
+    commodities: Joi.array()
+      .items(
+        commoditySchema.keys({
+          totalNetWeightKg: Joi.number().positive(),
+          species: Joi.array()
+            .items(
+              speciesSchema.keys({
+                commonName: Joi.string(),
+                netWeightKg: Joi.number().strict().positive().required()
+              })
+            )
+            .min(1)
+            .required()
+        })
+      )
+      .min(1)
+      .required(),
+    importer: Joi.object({
+      name: Joi.string().required(),
+      email: Joi.string().email().required()
+    })
+      .unknown(true)
+      .required(),
     declaration: Joi.object({
       optionVersion: Joi.string().required(),
       acceptedByUserId: Joi.string().required(),
@@ -92,7 +123,13 @@ const submittedNotificationSchema = draftNotificationSchema.keys({
 })
 
 const requestTimeoutMs = 10000
-const methods = { find: 'GET', create: 'POST', update: 'PATCH', submit: 'POST' }
+const methods = {
+  find: 'GET',
+  receipt: 'GET',
+  create: 'POST',
+  update: 'PATCH',
+  submit: 'POST'
+}
 const submissionProblemSchema = Joi.object({
   status: Joi.number()
     .valid(statusCodes.conflict, statusCodes.unprocessableEntity)
@@ -130,6 +167,9 @@ function buildHeaders(request, id, operation, payload) {
   }
   if (operation === 'create') {
     headers['Idempotency-Key'] = id
+  }
+  if (methods[operation] === 'GET') {
+    headers['X-Organisation-Id'] = organisationOf(request)
   }
   return headers
 }
@@ -259,6 +299,8 @@ function verifySubmission(notification, id, payload) {
   )
   if (
     notification.organisationId !== payload.organisationId ||
+    notification.notification.importer.name !== payload.importer.name ||
+    notification.notification.importer.email !== payload.importer.email ||
     notification.concurrencyToken !== payload.concurrencyToken + 1 ||
     declaration.acceptedByUserId !== payload.acceptedByUserId ||
     declaration.optionVersion !== expected.optionVersion ||
@@ -278,6 +320,9 @@ function notificationPath(id, operation) {
     return '/notifications'
   }
   const path = `/notifications/${id}`
+  if (operation === 'receipt') {
+    return `${path}?status=SUBMITTED`
+  }
   return operation === 'submit' ? `${path}/submit` : path
 }
 
@@ -326,7 +371,8 @@ async function send(request, id, operation, payload) {
     }
   )
 
-  if (operation === 'find' && response.status === statusCodes.notFound) {
+  const isRead = methods[operation] === 'GET'
+  if (isRead && response.status === statusCodes.notFound) {
     await response.body?.cancel()
     return null
   }
@@ -337,6 +383,7 @@ async function send(request, id, operation, payload) {
   const result = await response.json()
   const expectsSubmission =
     operation === 'submit' ||
+    operation === 'receipt' ||
     (operation === 'find' && result?.status === 'SUBMITTED')
   const schema = expectsSubmission
     ? submittedNotificationSchema
@@ -348,7 +395,11 @@ async function send(request, id, operation, payload) {
   if (operation === 'submit') {
     verifySubmission(notification, id, payload)
   } else {
-    verifyNotification(notification, id, payload)
+    verifyNotification(
+      notification,
+      id,
+      isRead ? { organisationId: organisationOf(request) } : payload
+    )
   }
   return notification
 }
@@ -356,6 +407,9 @@ async function send(request, id, operation, payload) {
 export const notificationsClient = {
   find(request, id) {
     return send(request, id, 'find')
+  },
+  findSubmitted(request, id) {
+    return send(request, id, 'receipt')
   },
   create(request, id, payload) {
     return send(request, id, 'create', payload)
@@ -377,6 +431,7 @@ export const notificationsClient = {
     return send(request, id, 'submit', {
       organisationId: credentials.organisationId,
       acceptedByUserId: credentials.userId,
+      importer: credentials.organisationContact,
       concurrencyToken,
       declaration
     })
