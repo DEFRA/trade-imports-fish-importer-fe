@@ -200,9 +200,6 @@ describe('upload supporting documents routes', () => {
     const initiatePayload = JSON.parse(fetch.mock.calls[0][1].body)
     expect(initiatePayload).not.toHaveProperty('metadata')
     expect(initiatePayload.s3Path).toBe('notifications/GBN-FIS-26-AXN04')
-    const correlationId = new URL(initiatePayload.redirect).searchParams.get(
-      'returnId'
-    )
     expect(fetch).toHaveBeenNthCalledWith(
       2,
       new URL(
@@ -216,8 +213,7 @@ describe('upload supporting documents routes', () => {
     )
     expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({
       organisationId: auth.credentials.organisationId,
-      uploadId: 'upload-1',
-      correlationId
+      uploadId: 'upload-1'
     })
     const uploadForm = $('form[enctype="multipart/form-data"]')
     const fileInput = uploadForm.find(
@@ -701,10 +697,7 @@ describe('upload supporting documents routes', () => {
     )
     expect(JSON.parse(fetch.mock.lastCall[1].body)).toEqual({
       organisationId: auth.credentials.organisationId,
-      uploadId: 'upload-2',
-      correlationId: new URL(initiatePayload.redirect).searchParams.get(
-        'returnId'
-      )
+      uploadId: 'upload-2'
     })
     fetch.mockResolvedValueOnce(Response.json({ uploadStatus: 'pending' }))
     const status = await server.inject({
