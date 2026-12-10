@@ -42,7 +42,7 @@ test('restores saved rows and uses the first description when grouping a new spe
 
 test.each([
   ['0.1', '0.2', 0.3],
-  ['0.0000001', '0.00000001', 1.1e-7]
+  ['0.001', '0.002', 0.003]
 ])('sums %s kg and %s kg as exact decimals', (first, second, total) => {
   const rows = []
   expect(addCommodityRow(rows, commodity, cod, first)).toEqual([])
@@ -101,6 +101,29 @@ test.each(['1.00000000000000001', '9007199254740993'])(
   }
 )
 
+test.each(['1', '1.2', '1.234', '0.001'])(
+  'accepts weight %s with no more than 3 decimal places',
+  (weight) => {
+    const rows = []
+    expect(addCommodityRow(rows, commodity, cod, weight)).toEqual([])
+    expect(rows).toHaveLength(1)
+  }
+)
+
+test.each(['1.2345', '0.0004'])(
+  'rejects weight %s with more than 3 decimal places without adding a row',
+  (weight) => {
+    const rows = []
+    expect(addCommodityRow(rows, commodity, cod, weight)).toEqual([
+      {
+        id: 'weight',
+        message: 'Enter a weight with no more than 3 decimal places'
+      }
+    ])
+    expect(rows).toEqual([])
+  }
+)
+
 test('rejects submission with an unfinished entry or no rows', () => {
   expect(
     prepareCommoditySubmission(flattenSavedCommodities(saved), {
@@ -128,10 +151,8 @@ test('rejects individually finite weights that overflow their commodity total', 
 
 test('rejects weights whose exact total cannot be sent as a JSON number', () => {
   const rows = []
-  expect(addCommodityRow(rows, commodity, cod, '1')).toEqual([])
-  expect(
-    addCommodityRow(rows, commodity, haddock, '0.00000000000000001')
-  ).toEqual([])
+  expect(addCommodityRow(rows, commodity, cod, '9007199254740992')).toEqual([])
+  expect(addCommodityRow(rows, commodity, haddock, '1')).toEqual([])
 
   expect(prepareCommoditySubmission(rows, emptyFields)).toEqual({
     error: {

@@ -1,6 +1,9 @@
 import Joi from 'joi'
 
-import { sumSpeciesWeights } from '#/common/commodity-weights.js'
+import {
+  hasAtMostWeightDecimalPlaces,
+  sumSpeciesWeights
+} from '#/common/commodity-weights.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 
 const speciesSchema = Joi.object({
@@ -58,6 +61,16 @@ function assertUniqueCodes(entries, codeField) {
   }
 }
 
+function assertWeightDecimalPlaces(commodity) {
+  if (
+    !commodity.species.every(({ netWeightKg }) =>
+      hasAtMostWeightDecimalPlaces(netWeightKg)
+    )
+  ) {
+    throw invalidCommodityDetails()
+  }
+}
+
 function assertTotalMatchesSpeciesWeights(commodity) {
   const { totalNetWeightKg, error } = sumSpeciesWeights(commodity.species)
   if (error || totalNetWeightKg !== commodity.totalNetWeightKg) {
@@ -72,6 +85,7 @@ export function validateSubmittedCommodities(payload) {
   assertUniqueCodes(commodities, 'commodityCode')
   for (const commodity of commodities) {
     assertUniqueCodes(commodity.species, 'speciesCode')
+    assertWeightDecimalPlaces(commodity)
     assertTotalMatchesSpeciesWeights(commodity)
   }
   return commodities

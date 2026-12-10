@@ -54,7 +54,7 @@ describe('Commodity details validation', () => {
 
   test.each([
     [0.1, 0.2, 0.30000000000000004],
-    [1, 1e-17, 1]
+    [9007199254740992, 1, 9007199254740992]
   ])('rejects an inexact total for %s kg and %s kg', (first, second, total) => {
     const commodities = JSON.stringify([
       {
@@ -71,6 +71,38 @@ describe('Commodity details validation', () => {
       expect.objectContaining({ statusCode: 400 })
     )
   })
+
+  function commodityWithWeight(netWeightKg) {
+    return JSON.stringify([
+      {
+        ...salmon,
+        species: [{ ...salmon.species[0], netWeightKg }],
+        totalNetWeightKg: netWeightKg
+      }
+    ])
+  }
+
+  test.each([1, 1.2, 1.234, 0.001])(
+    'accepts weight %s with no more than 3 decimal places',
+    (netWeightKg) => {
+      const [validated] = validateSubmittedCommodities({
+        commodities: commodityWithWeight(netWeightKg)
+      })
+
+      expect(validated.species[0].netWeightKg).toBe(netWeightKg)
+    }
+  )
+
+  test.each([1.2345, 0.0004])(
+    'rejects weight %s with more than 3 decimal places',
+    (netWeightKg) => {
+      expect(() =>
+        validateSubmittedCommodities({
+          commodities: commodityWithWeight(netWeightKg)
+        })
+      ).toThrow(expect.objectContaining({ statusCode: 400 }))
+    }
+  )
 
   test('rejects duplicate species codes regardless of casing or whitespace', () => {
     const [species] = salmon.species
