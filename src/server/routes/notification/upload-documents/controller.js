@@ -110,8 +110,7 @@ async function newUpload(request) {
   )
   await registerUploadSession(request, notification.id, {
     organisationId: request.auth.credentials.organisationId,
-    uploadId: initiation.uploadId,
-    correlationId: initiation.returnId
+    uploadId: initiation.uploadId
   })
   return {
     ...initiation,
