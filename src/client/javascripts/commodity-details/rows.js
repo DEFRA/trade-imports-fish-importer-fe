@@ -1,4 +1,7 @@
-import { sumSpeciesWeights } from '#/common/commodity-weights.js'
+import {
+  hasAtMostWeightDecimalPlaces,
+  sumSpeciesWeights
+} from '#/common/commodity-weights.js'
 
 const WEIGHT_DECIMAL_PATTERN = /^\d+(?:\.\d+)?$/
 
@@ -18,6 +21,9 @@ function getWeightError(trimmedWeight, netWeightKg) {
   }
   if (sumSpeciesWeights([{ netWeightKg: trimmedWeight }]).error) {
     return 'Enter a weight with fewer digits'
+  }
+  if (!hasAtMostWeightDecimalPlaces(trimmedWeight)) {
+    return 'Enter a weight with no more than 3 decimal places'
   }
   return null
 }

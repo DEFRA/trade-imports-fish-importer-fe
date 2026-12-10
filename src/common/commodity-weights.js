@@ -8,6 +8,18 @@ function decimalParts(weight) {
   }
 }
 
+export const MAX_WEIGHT_DECIMAL_PLACES = 3
+
+// Ignores trailing zeros, so 1.2340 counts as 3 decimal places.
+export function hasAtMostWeightDecimalPlaces(weight) {
+  let { units, scale } = decimalParts(weight)
+  while (scale > 0 && units % 10n === 0n) {
+    units /= 10n
+    scale -= 1
+  }
+  return scale <= MAX_WEIGHT_DECIMAL_PLACES
+}
+
 function unitsAtScale({ units, scale }, targetScale) {
   return units * 10n ** BigInt(targetScale - scale)
 }
