@@ -24,6 +24,8 @@
         titleText: "Documents ready to review",
         html: "<p class=\"govuk-body\">We have analysed your uploaded documents. Check the summary and review any documents that need attention before you continue.</p>"
       }) }}
+
+      {% include "notification/review-extracted-information/commodity-review/index.njk" %}
     </div>
   </div>
 
@@ -31,7 +33,7 @@
     <div class="govuk-grid-column-full">
       <h2 class="govuk-heading-m" id="document-summary-heading">Document summary</h2>
       <p class="govuk-body">Showing {{ firstEntry }} to {{ lastEntry }} of {{ totalEntries }} documents</p>
-      <div class="app-document-summary" role="region" aria-labelledby="document-summary-heading" tabindex="0">
+      <div class="app-document-summary app-table-scroll" role="region" aria-labelledby="document-summary-heading" tabindex="0">
         <table class="govuk-table">
           <caption class="govuk-visually-hidden">Document summary</caption>
           <thead class="govuk-table__head">

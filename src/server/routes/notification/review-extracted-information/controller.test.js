@@ -85,9 +85,10 @@ describe('Review extracted information route', () => {
   test('shows the seeded document summary in accessible file groups', async () => {
     const response = await visitWithDraft()
     const $ = load(response.payload)
-    const table = $('table')
+    const table = $('.app-document-summary table')
 
     expect(response.statusCode).toBe(200)
+    expect($('.govuk-summary-card')).toHaveLength(1)
     expect($('title').text()).toContain('Review extracted information')
     expect($('main h1').text()).toBe('Review extracted information')
     expect($('.govuk-caption-l').text()).toBe('Import notification')
@@ -192,6 +193,97 @@ describe('Review extracted information route', () => {
     )
   })
 
+  test('embeds saved commodities before the document summary', async () => {
+    notificationsClient.find.mockImplementation(async (_request, id) => ({
+      id,
+      reference: 'GBN-FIS-26-AXN04',
+      status: 'DRAFT',
+      organisationId: auth.credentials.organisationId,
+      notification: { transport: { mode: 'ROAD_VEHICLE' } },
+      commodities: [
+        {
+          commodityCode: '03036611',
+          species: [{ commonName: 'Pollock', netWeightKg: 1234 }]
+        }
+      ]
+    }))
+
+    const response = await visitWithDraft()
+    const $ = load(response.payload)
+    expect(response.statusCode).toBe(200)
+    expect(
+      $('main h2')
+        .map((_, heading) => $(heading).text().trim())
+        .get()
+    ).toEqual([
+      'Documents ready to review',
+      'Commodity details',
+      'Document summary'
+    ])
+    expect(
+      $('.govuk-summary-card tbody td')
+        .map((_, cell) => $(cell).text())
+        .get()
+    ).toEqual(['03036611', 'Pollock', '1,234'])
+  })
+
+  test.each([
+    ['missing', {}],
+    ['empty', { commodities: [] }]
+  ])(
+    'shows the commodity card empty state when commodities are %s',
+    async (_, saved) => {
+      notificationsClient.find.mockImplementation(async (_request, id) => ({
+        id,
+        reference: 'GBN-FIS-26-AXN04',
+        status: 'DRAFT',
+        organisationId: auth.credentials.organisationId,
+        notification: { transport: { mode: 'ROAD_VEHICLE' } },
+        ...saved
+      }))
+
+      const response = await visitWithDraft()
+      const $ = load(response.payload)
+      const card = $('.govuk-summary-card')
+      const table = card.find('table')
+      const change = card.find('.govuk-summary-card__actions a')
+      const rows = table.find('tbody tr')
+
+      expect(response.statusCode).toBe(200)
+      expect(card).toHaveLength(1)
+      expect(card.find('h2').text().trim()).toBe('Commodity details')
+      expect($(`#${table.attr('aria-labelledby')}`).text()).toBe(
+        'Commodity details'
+      )
+      expect(change.text()).toBe('Change commodity details')
+      expect(change.find('.govuk-visually-hidden').text()).toBe(
+        ' commodity details'
+      )
+      expect(change.attr('href')).toBe(
+        '/notification/commodity-details?from=review&page=1'
+      )
+      expect(
+        table
+          .find('thead th')
+          .map((_, cell) => $(cell).text().trim())
+          .get()
+      ).toEqual(['Commodity code', 'Species', 'Weight (kg)'])
+      expect(rows).toHaveLength(1)
+      expect(rows.find('td')).toHaveLength(1)
+      expect(rows.find('td').text().trim()).toBe('No commodity details added.')
+      expect(rows.find('td').attr('colspan')).toBe('3')
+    }
+  )
+
+  test('commodity Change link returns to the current review page', async () => {
+    const response = await visitWithDraft({}, `${url}?page=2`)
+    const $ = load(response.payload)
+
+    expect($('.govuk-summary-card__actions a').attr('href')).toBe(
+      '/notification/commodity-details?from=review&page=2'
+    )
+  })
+
   test('redirects to guidance when no notification has been started', async () => {
     const response = await server.inject({ method: 'GET', url, auth })
 
@@ -212,7 +304,7 @@ describe('Review extracted information route', () => {
     expect($('main p.govuk-body').text()).toContain(
       'Showing 11 to 20 of 23 documents'
     )
-    expect($('table tbody tr')).toHaveLength(10)
+    expect($('.app-document-summary table tbody tr')).toHaveLength(10)
     expect(pagination.find('[aria-current="page"]').text().trim()).toBe('2')
     expect(pagination.find('a[rel="prev"]').attr('href')).toBe(`${url}?page=1`)
     expect(pagination.find('a[rel="next"]').attr('href')).toBe(`${url}?page=3`)
@@ -243,9 +335,13 @@ describe('Review extracted information route', () => {
         .get()
 
     const firstPage = load((await visitWithDraft()).payload)
-    const lastGroupOnPage1 = firstPage('table tbody').last()
+    const lastGroupOnPage1 = firstPage(
+      '.app-document-summary table tbody'
+    ).last()
     const secondPage = load((await visitWithDraft({}, `${url}?page=2`)).payload)
-    const firstGroupOnPage2 = secondPage('table tbody').first()
+    const firstGroupOnPage2 = secondPage(
+      '.app-document-summary table tbody'
+    ).first()
 
     expect(lastGroupOnPage1.find('th[scope="rowgroup"]').text().trim()).toBe(
       spain
@@ -290,7 +386,7 @@ describe('Review extracted information route', () => {
     expect($('main p.govuk-body').text()).toContain(
       'Showing 21 to 23 of 23 documents'
     )
-    expect($('table tbody tr')).toHaveLength(3)
+    expect($('.app-document-summary table tbody tr')).toHaveLength(3)
     expect(pagination.find('[aria-current="page"]').text().trim()).toBe('3')
     expect(pagination.find('a[rel="prev"]').attr('href')).toBe(`${url}?page=2`)
     expect(pagination.find('a[rel="next"]')).toHaveLength(0)
@@ -313,7 +409,7 @@ describe('Review extracted information route', () => {
     const $ = load(response.payload)
 
     expect(response.statusCode).toBe(200)
-    expect($('table tbody tr')).toHaveLength(10)
+    expect($('.app-document-summary table tbody tr')).toHaveLength(10)
     expect($('main p.govuk-body').text()).toContain(
       'Showing 1 to 10 of 10 documents'
     )
@@ -379,7 +475,7 @@ describe('Review extracted information route', () => {
 
     const response = await visitWithDraft()
     const $ = load(response.payload)
-    const group = $('table tbody')
+    const group = $('.app-document-summary table tbody')
     const fileName = group.find('th[scope="rowgroup"]')
 
     expect(response.statusCode).toBe(200)
@@ -413,7 +509,7 @@ describe('Review extracted information route', () => {
 
     const response = await visitWithDraft()
     const $ = load(response.payload)
-    const group = $('table tbody')
+    const group = $('.app-document-summary table tbody')
 
     expect(response.statusCode).toBe(200)
     expect(group).toHaveLength(1)
@@ -435,7 +531,7 @@ describe('Review extracted information route', () => {
   test('shows fields extracted counts as plain text without tags', async () => {
     const response = await visitWithDraft()
     const $ = load(response.payload)
-    const counts = $('table tbody tr')
+    const counts = $('.app-document-summary table tbody tr')
       .map((_, row) => $(row).find('td').eq(2).text().trim())
       .get()
 
@@ -451,7 +547,7 @@ describe('Review extracted information route', () => {
       '15/42',
       '36/42'
     ])
-    expect($('table .govuk-tag')).toHaveLength(0)
+    expect($('.app-document-summary table .govuk-tag')).toHaveLength(0)
   })
 
   test('allows retrying a failed summary load without changing the draft', async () => {
@@ -590,7 +686,7 @@ describe('Review extracted information route', () => {
     const jar = {}
     const page = await visitWithDraft(jar, `${url}?page=2`)
     const $ = load(page.payload)
-    const reviewLink = $('table tbody a').first()
+    const reviewLink = $('.app-document-summary table tbody a').first()
 
     expect(reviewLink).toHaveLength(1)
     const response = await server.inject({
