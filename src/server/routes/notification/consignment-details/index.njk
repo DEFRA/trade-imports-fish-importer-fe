@@ -13,7 +13,7 @@
 {% block beforeContent %}
   {{ govukBackLink({
     text: "Back",
-    href: "/notification/transport-details"
+    href: review.reviewUrl if review else "/notification/transport-details"
   }) }}
 {% endblock %}
 
@@ -35,6 +35,10 @@
       <form method="post" action="/notification/consignment-details" novalidate>
         <input type="hidden" name="crumb" value="{{ crumb }}">
         <input type="hidden" name="journeyId" value="{{ journeyId }}">
+        {% if review %}
+          <input type="hidden" name="from" value="review">
+          <input type="hidden" name="reviewPage" value="{{ review.reviewPage }}">
+        {% endif %}
 
         {{ govukSelect({
           id: "port",
