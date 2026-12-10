@@ -136,6 +136,65 @@ test('rejects submission with an unfinished entry or no rows', () => {
   )
 })
 
+function savedCod(netWeightKg) {
+  return [
+    {
+      commodityCode: '03025110',
+      description: 'Fresh cod',
+      species: [{ speciesCode: 'COD', commonName: 'Cod', netWeightKg }]
+    }
+  ]
+}
+
+const restoredWeightError = {
+  error: {
+    id: 'weight',
+    message:
+      'Cod (03025110) has a weight with more than 3 decimal places. Remove it and add it again with a weight to no more than 3 decimal places'
+  }
+}
+
+test('rejects a restored row with more than 3 decimal places before submitting', () => {
+  const rows = flattenSavedCommodities(savedCod(1.2345))
+
+  expect(prepareCommoditySubmission(rows, emptyFields)).toEqual(
+    restoredWeightError
+  )
+})
+
+test('rejects a restored row with more than 3 decimal places alongside a valid row', () => {
+  const rows = [
+    ...flattenSavedCommodities([
+      {
+        commodityCode: '03025200',
+        description: 'Fresh haddock',
+        species: [{ speciesCode: 'HAD', commonName: 'Haddock', netWeightKg: 2 }]
+      }
+    ]),
+    ...flattenSavedCommodities(savedCod(1.2345))
+  ]
+
+  expect(prepareCommoditySubmission(rows, emptyFields)).toEqual(
+    restoredWeightError
+  )
+})
+
+test.each([1, 1.2, 1.234, 0.001])(
+  'submits a restored row with weight %s',
+  (netWeightKg) => {
+    const rows = flattenSavedCommodities(savedCod(netWeightKg))
+
+    expect(prepareCommoditySubmission(rows, emptyFields)).toEqual({
+      commodities: [
+        {
+          ...savedCod(netWeightKg)[0],
+          totalNetWeightKg: netWeightKg
+        }
+      ]
+    })
+  }
+)
+
 test('rejects individually finite weights that overflow their commodity total', () => {
   const rows = []
   const weight = '1' + '0'.repeat(308)

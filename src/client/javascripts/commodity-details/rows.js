@@ -127,6 +127,20 @@ export function prepareCommoditySubmission(rows, { code, species, weight }) {
     }
   }
 
+  // Rows restored from a saved draft skip the Add commodity weight check.
+  const tooPrecise = rows.find(
+    (row) => !hasAtMostWeightDecimalPlaces(row.netWeightKg)
+  )
+  if (tooPrecise) {
+    const name = tooPrecise.commonName || tooPrecise.speciesCode
+    return {
+      error: {
+        id: 'weight',
+        message: `${name} (${tooPrecise.commodityCode}) has a weight with more than 3 decimal places. Remove it and add it again with a weight to no more than 3 decimal places`
+      }
+    }
+  }
+
   const commodities = groupCommodityRows(rows)
   for (const commodity of commodities) {
     const { totalNetWeightKg, error } = sumSpeciesWeights(commodity.species)
