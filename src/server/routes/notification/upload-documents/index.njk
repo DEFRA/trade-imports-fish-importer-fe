@@ -44,7 +44,8 @@
       </ul>
       <p class="govuk-body">The Port Health Authority may ask for additional information if further evidence is needed.</p>
 
-      {% if uploadUrl %}
+      {% if restoreFailed %}
+      {% elif uploadUrl %}
         <form method="post" action="{{ uploadUrl }}" enctype="multipart/form-data">
           {{ govukFileUpload({
             id: "supporting-document",
@@ -76,7 +77,9 @@
           </form>
         {% endif %}
       {% endif %}
-      <p class="govuk-body" id="uploaded-documents-count">{{ uploadedCount }}</p>
+      {% if not restoreFailed %}
+        <p class="govuk-body" id="uploaded-documents-count">{{ uploadedCount }}</p>
+      {% endif %}
 
       <h2 class="govuk-heading-m" id="supporting-documents" tabindex="-1">Uploaded documents</h2>
       {% set rows = [] %}
@@ -85,7 +88,7 @@
         {% for file in files %}
           {% set status = upload.status if upload.status in ["lost", "expired"] else file.status %}
           {% set actionCell %}
-            {% if upload.status == "ready" and upload.files.length %}
+            {% if (upload.status == "ready" and upload.files.length) or (upload.status == "pending" and file.fileId) %}
               <form method="post" action="/notification/upload-documents/remove/{{ upload.uploadId | urlencode }}{% if file.fileId %}/{{ file.fileId | urlencode }}{% endif %}">
                 <input type="hidden" name="crumb" value="{{ crumb }}">
                 <input type="hidden" name="journeyId" value="{{ journeyId }}">
@@ -142,6 +145,9 @@
           </form>
         </noscript>
       {% endif %}
+      {% for uploadId in removalChecks %}
+        <span hidden data-upload-status-id="{{ uploadId }}" data-file-statuses="" data-upload-removed></span>
+      {% endfor %}
       {% for upload in uploads %}
         {% if upload.inProgress %}
           <span hidden data-upload-status-id="{{ upload.uploadId }}" data-file-statuses="{{ upload.fileStatuses }}"></span>
