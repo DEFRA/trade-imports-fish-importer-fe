@@ -9,7 +9,7 @@
 
 {% set actionColumnClasses = "govuk-!-text-align-right" %}
 {% set statusTags = {
-  accepted: { text: "Accepted", classes: "govuk-tag--green" },
+  uploaded: { text: "Uploaded", classes: "govuk-tag--green" },
   pending: { text: "Uploading", classes: "govuk-tag--purple" },
   rejected: { text: "Rejected", classes: "govuk-tag--red" },
   ready: { text: "Not uploaded", classes: "govuk-tag--grey" },
@@ -62,6 +62,7 @@
               accept: ".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
             }
           }) }}
+          <input type="hidden" name="uploadStartedAt" value="" data-upload-started-at>
           {{ govukButton({ text: "Upload documents", attributes: { "data-upload-submit": "" } }) }}
           <p class="govuk-visually-hidden" role="status" data-upload-progress></p>
         </form>
@@ -103,7 +104,7 @@
           {% set row = rows.push([
             { text: file.filename, classes: "app-upload-file-name" },
             { html: statusCell },
-            { text: upload.uploadDate or "Not available" },
+            { text: file.uploadDate or "" },
             { html: actionCell, classes: actionColumnClasses }
           ]) %}
         {% endfor %}
@@ -142,12 +143,11 @@
         </noscript>
       {% endif %}
       {% for upload in uploads %}
+        {% if upload.inProgress %}
+          <span hidden data-upload-status-id="{{ upload.uploadId }}" data-file-statuses="{{ upload.fileStatuses }}"></span>
+        {% endif %}
         {% if upload.status != "ready" or not upload.files.length %}
-          <form method="post" action="/notification/upload-documents/remove/{{ upload.uploadId | urlencode }}"
-            {% if upload.status == "pending" %}
-              data-upload-status-id="{{ upload.uploadId }}" data-file-statuses="{{ upload.fileStatuses }}"
-            {% endif %}
-          >
+          <form method="post" action="/notification/upload-documents/remove/{{ upload.uploadId | urlencode }}">
             {% if upload.statusFailure and upload.status == "pending" %}
               <p class="govuk-body">We could not check the upload status. Try again shortly.</p>
             {% endif %}

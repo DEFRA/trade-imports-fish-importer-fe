@@ -22,6 +22,7 @@ function initUploadOnSelection() {
   const input = upload?.querySelector('input[type="file"]')
   const form = input?.form
   const submitButton = document.querySelector('[data-upload-submit]')
+  const startedAtField = document.querySelector('[data-upload-started-at]')
   const progress = document.querySelector('[data-upload-progress]')
   const table = document.querySelector('[data-upload-table]')
   const template = document.querySelector('[data-upload-preview]')
@@ -39,7 +40,9 @@ function initUploadOnSelection() {
   input.addEventListener('change', () => {
     const files = Array.from(input.files)
     if (files.length === 0) return
-    const startedAt = formatUploadDate(new Date())
+    const selectedAt = new Date()
+    const startedAt = formatUploadDate(selectedAt)
+    startedAtField.value = selectedAt.toISOString()
     const rows = table.tBodies[0]
     for (const file of files) {
       const row = template.content.cloneNode(true)
@@ -83,7 +86,7 @@ function initStatusPolling() {
         if (response.ok) {
           const result = await response.json()
           if (
-            result.status !== 'pending' ||
+            !['pending', 'attaching'].includes(result.status) ||
             result.fileStatuses.join(',') !== item.dataset.fileStatuses
           ) {
             window.location.replace(uploadPath)

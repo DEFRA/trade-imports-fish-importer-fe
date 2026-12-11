@@ -11,6 +11,7 @@ function setup({ canSubmit = true } = {}) {
     disabled: false,
     form
   })
+  const startedAtField = { value: '' }
   const submitButton = new FakeElement()
   submitButton.hidden = false
   const progress = new FakeElement()
@@ -34,6 +35,7 @@ function setup({ canSubmit = true } = {}) {
   const elements = {
     '[data-module="govuk-file-upload"]': upload,
     '[data-upload-submit]': submitButton,
+    '[data-upload-started-at]': startedAtField,
     '[data-upload-progress]': progress,
     '[data-upload-table]': table,
     '[data-upload-preview]': template
@@ -45,6 +47,7 @@ function setup({ canSubmit = true } = {}) {
   return {
     form,
     input,
+    startedAtField,
     submitButton,
     progress,
     table,
@@ -80,6 +83,7 @@ test('starts uploading as soon as files are selected and lists each as uploading
   page.select(new File(['one'], 'catch.pdf'), new File(['two'], 'invoice.png'))
 
   expect(page.form.requestSubmit).toHaveBeenCalledOnce()
+  expect(page.startedAtField.value).toBe('2026-07-02T09:10:00.000Z')
   expect(page.displayedRows()).toEqual([
     ['catch.pdf', '02/07/2026 10:10'],
     ['invoice.png', '02/07/2026 10:10']
@@ -103,6 +107,36 @@ test('does not upload when the selection is cleared', () => {
   page.select()
 
   expect(page.form.requestSubmit).not.toHaveBeenCalled()
+  expect(page.startedAtField.value).toBe('')
   expect(page.displayedRows()).toEqual([])
   expect(page.input.disabled).toBe(false)
+})
+
+test('keeps checking while a ready upload is being attached and reloads once it is', async () => {
+  vi.useFakeTimers()
+  const replace = vi.fn()
+  vi.stubGlobal('window', { setTimeout, location: { replace } })
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ status: 'attaching', fileStatuses: ['accepted'] })
+      )
+      .mockResolvedValueOnce(
+        Response.json({ status: 'ready', fileStatuses: ['accepted'] })
+      )
+  )
+  stubDocument(() => null)
+  document.querySelectorAll = () => [
+    { dataset: { uploadStatusId: 'upload-1', fileStatuses: 'accepted' } }
+  ]
+  initUploadDocuments()
+
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(replace).not.toHaveBeenCalled()
+
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(fetch).toHaveBeenCalledTimes(2)
+  expect(replace).toHaveBeenCalledWith('/notification/upload-documents')
 })
