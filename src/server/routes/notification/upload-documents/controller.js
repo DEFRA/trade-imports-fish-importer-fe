@@ -2,24 +2,80 @@ import { FileStatus } from '#/server/common/constants/file-status.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { config } from '#/config/config.js'
 import {
+  acceptedMimeTypes,
   classifyUploadStatus,
   getUploadStatus,
   initiateUpload
 } from '#/server/services/supporting-documents/uploader.js'
 import {
+  getAttachedDocuments,
   registerUploadSession,
   removeSavedDocument,
   saveDocumentSet
 } from '#/server/services/supporting-documents/client.js'
 
 const pagePath = '/notification/upload-documents'
+const saveFailureMessage =
+  'We could not save your supporting documents. Try again later.'
+const restoreFailureMessage =
+  'We could not load your supporting documents. Refresh the page to try again.'
+const maxAttachAttempts = 2
 const uploadExpiryMs = 10 * 60 * 1000
-const uploadDate = new Intl.DateTimeFormat('en-GB', {
-  day: 'numeric',
-  month: 'long',
+const uploadDateParts = new Intl.DateTimeFormat('en-GB', {
+  day: '2-digit',
+  month: '2-digit',
   year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
   timeZone: 'Europe/London'
 })
+const fileTypeNames = {
+  'application/pdf': 'PDF',
+  'image/jpeg': 'JPEG',
+  'image/png': 'PNG'
+}
+
+function formatUploadDate(timestamp) {
+  const part = Object.fromEntries(
+    uploadDateParts
+      .formatToParts(Date.parse(timestamp))
+      .map(({ type, value }) => [type, value])
+  )
+  return `${part.day}/${part.month}/${part.year} ${part.hour}:${part.minute}`
+}
+
+function uploadDate(timestamp) {
+  return timestamp && !Number.isNaN(Date.parse(timestamp))
+    ? formatUploadDate(timestamp)
+    : ''
+}
+
+function acceptedFileTypes() {
+  const names = acceptedMimeTypes.map((type) => fileTypeNames[type] ?? type)
+  return names.length > 1
+    ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`
+    : names.join('')
+}
+
+// Files removed before attachment stay on the batch so the set write can send removed: true.
+function visibleFiles({ files, removedFileIds }) {
+  return (files ?? []).filter(
+    ({ fileId }) => !fileId || !(removedFileIds ?? []).includes(fileId)
+  )
+}
+
+function allRemoved(record) {
+  return (record.files ?? []).length > 0 && visibleFiles(record).length === 0
+}
+
+function uploadedCount(records) {
+  const count = records
+    .filter(({ status, saved }) => status === 'ready' && saved)
+    .flatMap(visibleFiles)
+    .filter(({ status }) => status === FileStatus.accepted).length
+  return `${count} ${count === 1 ? 'document' : 'documents'} uploaded`
+}
 
 function requireSavedCommodities(request, h) {
   if (
@@ -39,13 +95,17 @@ const initiationFailure = {
   error: initiationFailureMessage,
   errorHref: '#choose-files'
 }
+const noUploadsMessage =
+  'Upload at least one document successfully before continuing'
+const uploadingMessage =
+  'Wait for all files to finish uploading before continuing'
 
 function maximumFileSize() {
   const bytes = config.get('cdpUploaderMaxFileSize')
   if (bytes % 1000000 === 0) {
-    return `${bytes / 1000000} MB`
+    return `${bytes / 1000000}MB`
   }
-  return `${Math.ceil(bytes / 1000)} KB`
+  return `${Math.ceil(bytes / 1000)}KB`
 }
 
 function toUploaderFileStatus(status) {
@@ -93,6 +153,184 @@ async function uploads(request) {
   })
 }
 
+function needsAttachment({ status, saved, files }) {
+  return (
+    status === 'ready' &&
+    !saved &&
+    (files ?? []).some((file) => file.status === FileStatus.accepted)
+  )
+}
+
+// A fully removed batch has no visible row or error, so only a conflict stops its retries.
+function attachStuck(record) {
+  return (
+    needsAttachment(record) &&
+    (record.attachConflict ||
+      (!allRemoved(record) &&
+        (record.attachFailures ?? 0) >= maxAttachAttempts))
+  )
+}
+
+// Hidden batches whose removed: true write still has to reach the BE.
+function awaitingRemovalWrite(record) {
+  return (
+    allRemoved(record) &&
+    !record.saved &&
+    !record.attachConflict &&
+    (record.status === 'pending' || needsAttachment(record))
+  )
+}
+
+async function refreshRemovedBatches(request, records) {
+  const batches = records.filter(
+    (record) => allRemoved(record) && record.status === 'pending'
+  )
+  return batches.length ? refreshUploads(request, batches) : records
+}
+
+function inProgress(record) {
+  return (
+    !allRemoved(record) &&
+    (record.status === 'pending' ||
+      (needsAttachment(record) && !attachStuck(record)))
+  )
+}
+
+function blocksSave(record) {
+  return attachStuck(record) && !allRemoved(record)
+}
+
+// Absent values are omitted, never sent as null; the BE rejects null.
+function documentSet(request, record) {
+  const removed = record.removedFileIds ?? []
+  return {
+    organisationId: request.auth.credentials.organisationId,
+    uploadStatus: 'ready',
+    files: record.files.map(
+      ({ status, uploadFile, uploadStartedAt, ...file }) => ({
+        ...(uploadFile ?? {
+          ...file,
+          fileStatus: file.fileStatus ?? toUploaderFileStatus(status)
+        }),
+        ...(uploadStartedAt && { uploadStartedAt }),
+        ...(removed.includes(file.fileId) && { removed: true })
+      })
+    )
+  }
+}
+
+function restoredRecords(documents) {
+  const batches = new Map()
+  for (const { uploadId, fileId, filename, uploadStartedAt } of documents) {
+    if (!batches.has(uploadId)) {
+      batches.set(uploadId, {
+        uploadId,
+        status: 'ready',
+        saved: true,
+        files: []
+      })
+    }
+    batches.get(uploadId).files.push({
+      fileId,
+      filename,
+      status: FileStatus.accepted,
+      fileStatus: FileStatus.complete,
+      uploadStartedAt
+    })
+  }
+  return [...batches.values()]
+}
+
+// The FE cache is short-lived, so rows attached in earlier visits come back from the BE.
+async function loadUploads(request) {
+  const records = await uploads(request)
+  if (records.length) {
+    return { records, cacheWasEmpty: false }
+  }
+  try {
+    const documents = await getAttachedDocuments(
+      request,
+      request.app.notification.id,
+      request.auth.credentials.organisationId
+    )
+    const restored = restoredRecords(documents)
+    if (restored.length) {
+      await saveUploads(request, restored)
+    }
+    return { records: restored, cacheWasEmpty: true }
+  } catch (error) {
+    request.logger.error(
+      { err: error, status: error.status },
+      'Failed to restore supporting documents'
+    )
+    return {
+      records: [],
+      restoreFailure: {
+        error: restoreFailureMessage,
+        restoreFailed: true,
+        statusCode:
+          error.status >= 400 && error.status < 500
+            ? statusCodes.internalServerError
+            : statusCodes.serviceUnavailable
+      }
+    }
+  }
+}
+
+function restoreFailurePage(h, request, { statusCode, ...options }) {
+  return renderUploadPage(h, request, [], options).code(statusCode)
+}
+
+async function attachUploads(request, records, include = () => true) {
+  const candidates = records.filter(
+    (record) =>
+      needsAttachment(record) && !attachStuck(record) && include(record)
+  )
+  if (!candidates.length) {
+    return records
+  }
+  const outcomes = new Map(
+    await Promise.all(
+      candidates.map(async (record) => {
+        try {
+          await saveDocumentSet(
+            request,
+            record.uploadId,
+            documentSet(request, record)
+          )
+          return [record.uploadId, { saved: true }]
+        } catch (error) {
+          request.logger.error(
+            { err: error },
+            'Failed to attach supporting documents'
+          )
+          return [
+            record.uploadId,
+            error.status === statusCodes.conflict
+              ? { attachConflict: true }
+              : { attachFailures: (record.attachFailures ?? 0) + 1 }
+          ]
+        }
+      })
+    )
+  )
+  // Re-read so a batch removed while attaching is not restored.
+  const latest = (await uploads(request)).map((record) =>
+    outcomes.has(record.uploadId)
+      ? { ...record, ...outcomes.get(record.uploadId) }
+      : record
+  )
+  await saveUploads(request, latest)
+  return latest
+}
+
+function displayFileStatus(record, file) {
+  if (record.status !== 'ready' || file.status !== FileStatus.accepted) {
+    return file.status
+  }
+  return record.saved ? 'uploaded' : 'pending'
+}
+
 async function saveUploads(request, records) {
   await request.server.app.supportingDocumentUploads.set(
     request.app.notificationDraft.id,
@@ -123,28 +361,62 @@ function renderUploadPage(
   h,
   request,
   records,
-  { uploadUrl, error, errorHref = '#supporting-documents' } = {}
+  {
+    uploadUrl,
+    error: summaryError,
+    errorHref: summaryErrorHref = '#supporting-documents',
+    fileSelectorError,
+    tableError,
+    restoreFailed = false
+  } = {}
 ) {
-  const hasPending = records.some(({ status }) => status === 'pending')
+  const hasPending = records.some(inProgress)
+  const stuck = records.some(blocksSave)
   const openUploadUrl =
     uploadUrl ?? records.find(({ status }) => status === 'initiated')?.uploadUrl
+  const selectorShown = Boolean(openUploadUrl) && !hasPending
+  const error = fileSelectorError ?? tableError ?? summaryError
+  // Link the summary to whichever file control is on the page (Decision 17),
+  // or to the inline error above the table (Decision 14).
+  let errorHref = summaryErrorHref
+  if (fileSelectorError) {
+    errorHref = selectorShown ? '#supporting-document' : '#choose-files'
+  } else if (tableError) {
+    errorHref = '#supporting-documents-error'
+  }
+  const errorList = [
+    ...(error ? [{ text: error, href: errorHref }] : []),
+    ...(stuck && error !== saveFailureMessage
+      ? [{ text: saveFailureMessage, href: '#supporting-documents' }]
+      : [])
+  ]
   return h.view('notification/upload-documents/index', {
-    pageTitle: `${error ? 'Error: ' : ''}Upload supporting documents`,
+    pageTitle: `${errorList.length ? 'Error: ' : ''}Supporting documents`,
     journeyId: request.app.notificationDraft.id,
+    restoreFailed,
     uploads: records
       .filter(({ status }) => status !== 'initiated')
+      .filter((record) => !allRemoved(record))
       .map((record) => ({
         ...record,
-        uploadDate: record.uploadedAt
-          ? uploadDate.format(Date.parse(record.uploadedAt))
-          : null,
+        files: visibleFiles(record).map((file) => ({
+          ...file,
+          status: displayFileStatus(record, file),
+          uploadDate: uploadDate(file.uploadStartedAt)
+        })),
+        inProgress: inProgress(record),
         fileStatuses: fileStatuses(record).join(',')
       })),
+    removalChecks: records
+      .filter(awaitingRemovalWrite)
+      .map(({ uploadId }) => uploadId),
     hasPending,
     uploadUrl: hasPending ? undefined : openUploadUrl,
-    acceptedFormats: 'PDF, JPG and PNG',
-    maxFileSize: maximumFileSize(),
-    errorList: error ? [{ text: error, href: errorHref }] : []
+    uploadHint: `Upload files in ${acceptedFileTypes()} format. Maximum file size: ${maximumFileSize()} per file.`,
+    uploadedCount: uploadedCount(records),
+    fileSelectorError,
+    tableError,
+    errorList
   })
 }
 
@@ -152,8 +424,8 @@ function canCheck({ status }) {
   return status === 'initiated' || status === 'pending'
 }
 
-function fileStatuses({ files }) {
-  return (files ?? []).map(({ status }) => status)
+function fileStatuses(record) {
+  return visibleFiles(record).map(({ status }) => status)
 }
 
 async function fetchUploadUpdate(request, record, returned) {
@@ -213,9 +485,13 @@ export const uploadDocumentsController = {
     const prerequisite = requireSavedCommodities(request, h)
     if (prerequisite) return prerequisite
 
-    let records = await uploads(request)
+    const loaded = await loadUploads(request)
+    if (loaded.restoreFailure) {
+      return restoreFailurePage(h, request, loaded.restoreFailure)
+    }
+    let records = loaded.records
     let initiationFailed = false
-    if (records.length === 0) {
+    if (loaded.cacheWasEmpty) {
       let batch
       try {
         batch = await newUpload(request)
@@ -227,7 +503,7 @@ export const uploadDocumentsController = {
         initiationFailed = true
       }
       if (batch) {
-        records = [batch]
+        records = [...records, batch]
         await saveUploads(request, records)
       }
     }
@@ -249,6 +525,7 @@ export const uploadDocumentsController = {
         records.filter(({ status }) => status === 'pending')
       )
     }
+    records = await refreshRemovedBatches(request, records)
 
     const now = Date.now()
     const expired = records.map((record) =>
@@ -261,6 +538,7 @@ export const uploadDocumentsController = {
       records = expired
       await saveUploads(request, records)
     }
+    records = await attachUploads(request, records)
 
     const open = records.find(({ status }) => status === 'initiated')
     const page = renderUploadPage(h, request, records, {
@@ -275,7 +553,16 @@ export const initiateUploadController = {
   async handler(request, h) {
     const prerequisite = requireSavedCommodities(request, h)
     if (prerequisite) return prerequisite
-    const records = await uploads(request)
+    const { records, restoreFailure } = await loadUploads(request)
+    if (restoreFailure) {
+      if (request.headers.accept?.includes('application/json')) {
+        return h
+          .response({ message: restoreFailure.error })
+          .type('application/json')
+          .code(restoreFailure.statusCode)
+      }
+      return restoreFailurePage(h, request, restoreFailure)
+    }
     let batch = records.find(({ status }) => status === 'initiated')
     if (!batch) {
       try {
@@ -314,16 +601,25 @@ export const uploadStatusController = {
     if (!record) {
       return h.response({ status: 'lost' }).code(statusCodes.notFound)
     }
-    const updated = canCheck(record)
+    const refreshed = canCheck(record)
       ? await refreshUpload(request, record)
       : record
-    if (updated.statusFailure && canCheck(updated)) {
+    if (refreshed.statusFailure && canCheck(refreshed)) {
       return h
-        .response({ status: updated.status, statusFailure: true })
+        .response({ status: refreshed.status, statusFailure: true })
         .code(statusCodes.serviceUnavailable)
     }
+    const updated =
+      (await attachUploads(request, await uploads(request))).find(
+        ({ uploadId }) => uploadId === record.uploadId
+      ) ?? refreshed
+    const status =
+      updated.status === 'ready' &&
+      (inProgress(updated) || awaitingRemovalWrite(updated))
+        ? 'attaching'
+        : updated.status
     return h
-      .response({ status: updated.status, fileStatuses: fileStatuses(updated) })
+      .response({ status, fileStatuses: fileStatuses(updated) })
       .code(statusCodes.ok)
   }
 }
@@ -358,7 +654,18 @@ export const removeUploadController = {
     const updated = records.flatMap((record) => {
       if (record.uploadId !== uploadId) return [record]
       if (!fileId) return []
-      if (record.status !== 'ready') return [record]
+      if (!record.saved) {
+        return record.status === 'pending' || record.status === 'ready'
+          ? [
+              {
+                ...record,
+                removedFileIds: [
+                  ...new Set([...(record.removedFileIds ?? []), fileId])
+                ]
+              }
+            ]
+          : [record]
+      }
       const files = record.files.filter((file) => file.fileId !== fileId)
       return files.length ? [{ ...record, files }] : []
     })
@@ -371,73 +678,37 @@ export const saveUploadsController = {
   async handler(request, h) {
     const prerequisite = requireSavedCommodities(request, h)
     if (prerequisite) return prerequisite
-    const records = await uploads(request)
-    const hasPending = records.some(({ status }) => status === 'pending')
-    const hasAccepted = records.some(
-      ({ status, files }) =>
-        status === 'ready' &&
-        files.some((file) => file.status === FileStatus.accepted)
+    const loaded = await loadUploads(request)
+    if (loaded.restoreFailure) {
+      return restoreFailurePage(h, request, loaded.restoreFailure)
+    }
+    // Removing the last uploading file lets the importer continue, so send any due removal write first.
+    const records = await attachUploads(
+      request,
+      await refreshRemovedBatches(request, loaded.records),
+      allRemoved
+    )
+    const hasAttached = records.some(
+      (record) =>
+        record.status === 'ready' &&
+        record.saved &&
+        visibleFiles(record).some((file) => file.status === FileStatus.accepted)
     )
 
-    if (hasPending) {
+    if (records.some(blocksSave)) {
       return renderUploadPage(h, request, records, {
-        error:
-          'Wait for your supporting documents to be checked or discard the pending upload'
-      }).code(statusCodes.badRequest)
-    }
-    if (!hasAccepted) {
-      return renderUploadPage(h, request, records, {
-        error: 'Add at least one accepted supporting document'
-      }).code(statusCodes.badRequest)
-    }
-
-    try {
-      const unsaved = records.filter(
-        (record) =>
-          record.status === 'ready' && record.files.length && !record.saved
-      )
-      const results = await Promise.allSettled(
-        unsaved.map((record) =>
-          saveDocumentSet(request, record.uploadId, {
-            organisationId: request.auth.credentials.organisationId,
-            uploadStatus: 'ready',
-            files: record.files.map(
-              ({ status, uploadFile, ...file }) =>
-                uploadFile ?? {
-                  ...file,
-                  fileStatus: file.fileStatus ?? toUploaderFileStatus(status)
-                }
-            )
-          })
-        )
-      )
-      const savedIds = new Set(
-        unsaved
-          .filter((_record, index) => results[index].status === 'fulfilled')
-          .map(({ uploadId }) => uploadId)
-      )
-      if (savedIds.size) {
-        await saveUploads(
-          request,
-          records.map((record) =>
-            savedIds.has(record.uploadId) ? { ...record, saved: true } : record
-          )
-        )
-      }
-      const failures = results
-        .filter((result) => result.status === 'rejected')
-        .map((result) => result.reason)
-      if (failures.length) {
-        throw new AggregateError(failures, 'Document set requests failed')
-      }
-    } catch (error) {
-      request.logger.error(
-        { err: error },
-        'Failed to save supporting documents'
-      )
-      return renderUploadPage(h, request, records, {
-        error: 'We could not save your supporting documents. Try again later.'
+        error: saveFailureMessage
       }).code(statusCodes.serviceUnavailable)
+    }
+    if (records.some(inProgress)) {
+      return renderUploadPage(h, request, records, {
+        tableError: uploadingMessage
+      }).code(statusCodes.badRequest)
+    }
+    if (!hasAttached) {
+      return renderUploadPage(h, request, records, {
+        fileSelectorError: noUploadsMessage
+      }).code(statusCodes.badRequest)
     }
 
     return h

@@ -2,7 +2,15 @@ import { config } from '#/config/config.js'
 
 async function sendSupportingDocuments(
   request,
-  { method, path, payload, operation, allowNotFound = false }
+  {
+    method,
+    path,
+    payload,
+    operation,
+    allowNotFound = false,
+    expectedStatuses,
+    readBody = false
+  }
 ) {
   const traceHeader = config.get('tracing.header')
   const traceId = request.headers[traceHeader.toLowerCase()]
@@ -20,11 +28,19 @@ async function sendSupportingDocuments(
       signal: AbortSignal.timeout(10000)
     }
   )
+  const succeeded = expectedStatuses
+    ? expectedStatuses.includes(response.status)
+    : response.ok
+  if (succeeded && readBody) {
+    return response.json()
+  }
   await response.body?.cancel()
-  if (!response.ok && !(allowNotFound && response.status === 404)) {
-    throw new Error(
+  if (!succeeded && !(allowNotFound && response.status === 404)) {
+    const error = new Error(
       `${operation} API ${method} failed with status ${response.status}`
     )
+    error.status = response.status
+    throw error
   }
 }
 
@@ -37,12 +53,14 @@ export function registerUploadSession(request, notificationId, payload) {
   })
 }
 
+// Only 201 (attached) or 200 (identical retry) confirms the documents are attached.
 export function saveDocumentSet(request, uploadId, payload) {
   return sendSupportingDocuments(request, {
     method: 'POST',
     path: `/document-uploads/${encodeURIComponent(uploadId)}/document-sets`,
     payload,
-    operation: 'Document set'
+    operation: 'Document set',
+    expectedStatuses: [200, 201]
   })
 }
 
@@ -55,4 +73,37 @@ export function removeSavedDocument(request, uploadId, fileId, organisationId) {
     operation: 'Document removal',
     allowNotFound: true
   })
+}
+
+export async function getAttachedDocuments(
+  request,
+  notificationId,
+  organisationId
+) {
+  const query = new URLSearchParams({ organisationId })
+  const body = await sendSupportingDocuments(request, {
+    method: 'GET',
+    path: `/notifications/${encodeURIComponent(notificationId)}/documents?${query}`,
+    operation: 'Attached documents',
+    readBody: true
+  })
+  const text = (value) => (typeof value === 'string' ? value : null)
+  if (
+    !Array.isArray(body?.documents) ||
+    !body.documents.every(
+      (document) =>
+        typeof document?.fileId === 'string' &&
+        typeof document?.uploadId === 'string'
+    )
+  ) {
+    throw new Error('Attached documents API GET returned an invalid body')
+  }
+  return body.documents.map(
+    ({ fileId, uploadId, filename, uploadStartedAt }) => ({
+      fileId,
+      uploadId,
+      filename: text(filename),
+      uploadStartedAt: text(uploadStartedAt)
+    })
+  )
 }

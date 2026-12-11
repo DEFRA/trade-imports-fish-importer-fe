@@ -3,7 +3,7 @@ import { config } from '#/config/config.js'
 import { FileStatus } from '#/server/common/constants/file-status.js'
 
 const acceptedExtensions = ['.pdf', '.jpg', '.jpeg', '.png']
-const acceptedMimeTypes = ['application/pdf', 'image/jpeg', 'image/png']
+export const acceptedMimeTypes = ['application/pdf', 'image/jpeg', 'image/png']
 const requestTimeoutMs = 10000
 
 function uploaderUrl(path) {
@@ -153,6 +153,17 @@ function classifyFile(file) {
   return { ...details, status: FileStatus.pending }
 }
 
+const isoTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/
+
+// The browser sets this hidden form field at file selection; without JavaScript it is empty.
+function selectionTime(value) {
+  return typeof value === 'string' &&
+    isoTimestamp.test(value) &&
+    !Number.isNaN(Date.parse(value))
+    ? value
+    : null
+}
+
 export function classifyUploadStatus({ uploadStatus, form }) {
   if (uploadStatus === 'lost' || uploadStatus === 'initiated') {
     return { status: uploadStatus }
@@ -163,7 +174,10 @@ export function classifyUploadStatus({ uploadStatus, form }) {
   const files = Object.values(form ?? {})
     .flat()
     .filter((field) => typeof field?.fileId === 'string')
-    .map(classifyFile)
+    .map((file) => ({
+      ...classifyFile(file),
+      uploadStartedAt: selectionTime(form?.uploadStartedAt)
+    }))
   const ready =
     uploadStatus === 'ready' &&
     files.every((file) => file.status !== FileStatus.pending)
