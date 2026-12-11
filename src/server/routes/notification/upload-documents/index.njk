@@ -83,6 +83,9 @@
       {% endif %}
 
       <h2 class="govuk-heading-m" id="supporting-documents" tabindex="-1">Uploaded documents</h2>
+      {% if tableError %}
+        <p class="govuk-error-message" id="supporting-documents-error" tabindex="-1"><span class="govuk-visually-hidden">Error:</span> {{ tableError }}</p>
+      {% endif %}
       {% set rows = [] %}
       {% for upload in uploads %}
         {% set files = upload.files if upload.files.length else [{ filename: "File details unavailable", status: upload.status }] %}

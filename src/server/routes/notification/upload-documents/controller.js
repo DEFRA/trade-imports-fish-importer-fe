@@ -97,6 +97,8 @@ const initiationFailure = {
 }
 const noUploadsMessage =
   'Upload at least one document successfully before continuing'
+const uploadingMessage =
+  'Wait for all files to finish uploading before continuing'
 
 function maximumFileSize() {
   const bytes = config.get('cdpUploaderMaxFileSize')
@@ -364,6 +366,7 @@ function renderUploadPage(
     error: summaryError,
     errorHref: summaryErrorHref = '#supporting-documents',
     fileSelectorError,
+    tableError,
     restoreFailed = false
   } = {}
 ) {
@@ -372,13 +375,15 @@ function renderUploadPage(
   const openUploadUrl =
     uploadUrl ?? records.find(({ status }) => status === 'initiated')?.uploadUrl
   const selectorShown = Boolean(openUploadUrl) && !hasPending
-  const error = fileSelectorError ?? summaryError
-  // Link the summary to whichever file control is on the page (Decision 17).
-  const errorHref = fileSelectorError
-    ? selectorShown
-      ? '#supporting-document'
-      : '#choose-files'
-    : summaryErrorHref
+  const error = fileSelectorError ?? tableError ?? summaryError
+  // Link the summary to whichever file control is on the page (Decision 17),
+  // or to the inline error above the table (Decision 14).
+  let errorHref = summaryErrorHref
+  if (fileSelectorError) {
+    errorHref = selectorShown ? '#supporting-document' : '#choose-files'
+  } else if (tableError) {
+    errorHref = '#supporting-documents-error'
+  }
   const errorList = [
     ...(error ? [{ text: error, href: errorHref }] : []),
     ...(stuck && error !== saveFailureMessage
@@ -410,6 +415,7 @@ function renderUploadPage(
     uploadHint: `Upload files in ${acceptedFileTypes()} format. Maximum file size: ${maximumFileSize()} per file.`,
     uploadedCount: uploadedCount(records),
     fileSelectorError,
+    tableError,
     errorList
   })
 }
@@ -696,8 +702,7 @@ export const saveUploadsController = {
     }
     if (records.some(inProgress)) {
       return renderUploadPage(h, request, records, {
-        error:
-          'Wait for your supporting documents to be checked or discard the pending upload'
+        tableError: uploadingMessage
       }).code(statusCodes.badRequest)
     }
     if (!hasAttached) {
