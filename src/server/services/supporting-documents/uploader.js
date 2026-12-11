@@ -3,7 +3,7 @@ import { config } from '#/config/config.js'
 import { FileStatus } from '#/server/common/constants/file-status.js'
 
 const acceptedExtensions = ['.pdf', '.jpg', '.jpeg', '.png']
-const acceptedMimeTypes = ['application/pdf', 'image/jpeg', 'image/png']
+export const acceptedMimeTypes = ['application/pdf', 'image/jpeg', 'image/png']
 const requestTimeoutMs = 10000
 
 function uploaderUrl(path) {
