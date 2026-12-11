@@ -33,6 +33,12 @@ The script focuses the error summary and adds `Error:` to the page title when it
 
 See the [notification journey](notification-journey.md#validating-and-saving-selections) for server validation and save responses. The client modules and their matching tests are in `src/client/javascripts/commodity-details/`. `application.js` imports and calls `initCommodityDetails()` from `index.js`. `commodity-picker.js` and `species-picker.js` handle selection and keyboard interaction, `dom.js` provides shared element and listbox helpers, `rows.js` validates and groups the entries, `errors.js` displays validation and save errors, and `submit.js` sends the request. Shared DOM fixtures for the tests are in `test-helpers/commodity-details-dom.js`. `index.test.js` covers the wiring between them, including repeat-submit prevention.
 
+## Upload documents module
+
+[`upload-documents.js`](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/client/javascripts/upload-documents.js) exports `initUploadDocuments()`, called from `application.js`. When the upload form, file table, preview template and `requestSubmit()` are all available, the module hides the "Upload documents" button. As soon as files are selected or dropped, it adds a row per file to the table with an "Uploading" tag and the current UK date and time, announces "1 file is uploading." or "N files are uploading." in a status region, submits the form to CDP Uploader with `requestSubmit()` and then disables the file input so a second selection cannot replace the submitted files. Without JavaScript, users select files and choose "Upload documents".
+
+For each pending batch, the module checks `GET /notification/upload-documents/status/{uploadId}?journeyId=…`, waiting 3 seconds between checks, up to 20 times per page display. It returns to the GET page when the batch or its file statuses change. Failed checks are retried; if polling stops without an update, the page asks the user to reload. See the [supporting documents page](notification-journey.md#supporting-documents-page) for the server behavior.
+
 ## Build
 
 [Vite configuration](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/vite.config.js) builds three entries: `src/client/assets.html`, the application JavaScript and `src/client/stylesheets/application.scss`. Build output goes to `.public`, includes a manifest and source maps, and uses `/public` as the base path. Run `npm run build:frontend` to build the assets.

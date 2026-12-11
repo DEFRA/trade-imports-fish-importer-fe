@@ -196,7 +196,18 @@ describe('upload supporting documents routes', () => {
       `form-action 'self' ${uploaderBaseUrl}`
     )
     const $ = load(response.payload)
-    expect($('h1').text()).toContain('Upload supporting documents')
+    expect($('title').text()).toContain('Supporting documents')
+    expect($('.govuk-caption-l').text().trim()).toBe('Import notification')
+    expect($('h1').text().trim()).toBe('Supporting documents')
+    expect(
+      $('main h2')
+        .toArray()
+        .map((heading) => $(heading).text().trim())
+    ).toEqual(['Documents to upload', 'Uploaded documents', 'After you upload'])
+    expect($.text()).toContain(
+      'The Port Health Authority may ask for additional information if further evidence is needed.'
+    )
+    expect($.text()).not.toContain('Prototype only')
     const initiatePayload = JSON.parse(fetch.mock.calls[0][1].body)
     expect(initiatePayload).not.toHaveProperty('metadata')
     expect(initiatePayload.s3Path).toBe('notifications/GBN-FIS-26-AXN04')
@@ -231,14 +242,32 @@ describe('upload supporting documents routes', () => {
     )
     expect(
       uploadForm.find('label[for="supporting-document"]').text().trim()
-    ).toBe('Choose supporting documents')
+    ).toBe('Upload your documents')
     expect(fileInput.attr('aria-describedby')).toBe('supporting-document-hint')
+    expect($('#supporting-document-hint').text().trim()).toBe(
+      'Upload files in PDF, JPEG or PNG format. Maximum file size: 10MB per file.'
+    )
+    expect($('#uploaded-documents-count').text().trim()).toBe(
+      '0 documents uploaded'
+    )
+    const noScriptUpload = uploadForm.find('button[data-upload-submit]')
+    expect(noScriptUpload.text().trim()).toBe('Upload documents')
+    expect(uploadForm.find('[data-upload-progress]').attr('role')).toBe(
+      'status'
+    )
+    const $preview = load(
+      `<table>${$('template[data-upload-preview]').html()}</table>`
+    )
+    expect($preview('.govuk-tag').text().trim()).toBe('Uploading')
+    expect($preview('.govuk-tag').hasClass('govuk-tag--purple')).toBe(true)
+    expect($preview('[data-upload-date]')).toHaveLength(1)
+    expect($preview('button')).toHaveLength(0)
     expect($('input[name="journeyId"]').val()).toBe(journeyId)
     expect(
       $('table th[scope="col"]')
         .toArray()
         .map((cell) => $(cell).text())
-    ).toEqual(['File name', 'Status', 'Upload date', 'Actions'])
+    ).toEqual(['Document name', 'Status', 'Date uploaded', 'Actions'])
     expect($('table th').last().find('.govuk-visually-hidden').text()).toBe(
       'Actions'
     )
@@ -263,7 +292,7 @@ describe('upload supporting documents routes', () => {
       const $ = load(response.payload)
 
       expect(response.statusCode).toBe(503)
-      expect($('title').text()).toContain('Error: Upload supporting documents')
+      expect($('title').text()).toContain('Error: Supporting documents')
       expect($('.govuk-error-summary__title').text().trim()).toBe(
         'There is a problem'
       )
@@ -274,7 +303,7 @@ describe('upload supporting documents routes', () => {
       expect(
         $('.govuk-error-summary').nextAll('h1, .govuk-caption-l')
       ).toHaveLength(2)
-      expect($.text()).toContain('The maximum size is 10001 KB per file')
+      expect($.text()).toContain('Maximum file size: 10001KB per file.')
       expect($('form[enctype="multipart/form-data"]')).toHaveLength(0)
       expect(
         $('form[action="/notification/upload-documents/initiate"]')
@@ -592,6 +621,11 @@ describe('upload supporting documents routes', () => {
     expect(
       rows.map((row) => $checking(row).find('td').first().text().trim())
     ).toEqual(['Uploading', 'Uploading'])
+    expect(
+      $checking('table tbody .govuk-tag')
+        .toArray()
+        .every((tag) => $checking(tag).hasClass('govuk-tag--purple'))
+    ).toBe(true)
     expect($checking('form[enctype="multipart/form-data"]')).toHaveLength(0)
     expect($checking('button').text()).not.toContain('Check upload status')
     const $noScripts = load(checking.payload, { scriptingEnabled: false })
@@ -640,15 +674,89 @@ describe('upload supporting documents routes', () => {
     expect(completedRows.first().text()).toContain('Accepted')
     expect(completedRows.last().text()).toContain('The file is empty')
     const date = completedRows.first().find('td').eq(1).text().trim()
-    expect(date).toMatch(/^\d{1,2} [A-Z][a-z]+ \d{4}$/)
+    expect(date).toMatch(/^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/)
     expect(completedRows.last().find('td').eq(1).text().trim()).toBe(date)
     expect($completed('noscript')).toHaveLength(0)
     const action = completedRows.first().find('td').last().find('form')
     expect(action.attr('action')).toBe(`${url}/remove/upload-1/file-1`)
-    expect(action.find('button').attr('aria-label')).toBe(
+    expect(action.find('button').attr('aria-label')).toBeUndefined()
+    expect(action.find('button').text().trim()).toBe(
       `Remove ${catchCertificate.filename}`
     )
+    expect(action.find('button .govuk-visually-hidden').text().trim()).toBe(
+      catchCertificate.filename
+    )
   })
+
+  test.each([
+    [
+      'one attached document',
+      [
+        {
+          uploadId: 'upload-1',
+          status: 'ready',
+          saved: true,
+          uploadedAt: '2026-12-02T10:10:00.000Z',
+          files: [{ ...catchCertificate, status: 'accepted' }]
+        }
+      ],
+      '1 document uploaded',
+      ['02/12/2026 10:10']
+    ],
+    [
+      'only attached, accepted documents',
+      [
+        {
+          uploadId: 'upload-1',
+          status: 'ready',
+          saved: true,
+          uploadedAt: '2026-07-02T09:10:00.000Z',
+          files: [
+            { ...catchCertificate, status: 'accepted' },
+            { ...invoice, status: 'accepted' },
+            { fileId: 'file-3', filename: 'empty.pdf', status: 'rejected' }
+          ]
+        },
+        {
+          uploadId: 'upload-2',
+          status: 'ready',
+          uploadedAt: '2026-07-02T09:20:00.000Z',
+          files: [
+            { fileId: 'file-4', filename: 'unsaved.pdf', status: 'accepted' }
+          ]
+        }
+      ],
+      '2 documents uploaded',
+      [
+        '02/07/2026 10:10',
+        '02/07/2026 10:10',
+        '02/07/2026 10:10',
+        '02/07/2026 10:20'
+      ]
+    ]
+  ])(
+    'counts %s and shows UK upload times',
+    async (_case, records, count, dates) => {
+      const jar = {}
+      const journeyId = await saveTransportAndCommodity(jar)
+      await server.app.supportingDocumentUploads.set(journeyId, records)
+
+      const response = await server.inject({
+        method: 'GET',
+        url,
+        auth,
+        headers: { cookie: cookieHeader(jar) }
+      })
+      const $ = load(response.payload)
+
+      expect($('#uploaded-documents-count').text().trim()).toBe(count)
+      expect(
+        $('table tbody tr')
+          .toArray()
+          .map((row) => $(row).find('td').eq(1).text().trim())
+      ).toEqual(dates)
+    }
+  )
 
   test('keeps the absolute status URL server-side when starting another upload', async () => {
     const jar = {}
@@ -820,7 +928,7 @@ describe('upload supporting documents routes', () => {
     const $ = load(response.payload)
 
     expect(response.statusCode).toBe(503)
-    expect($('title').text()).toContain('Error: Upload supporting documents')
+    expect($('title').text()).toContain('Error: Supporting documents')
     expect($('.govuk-error-summary__list a').attr('href')).toBe('#choose-files')
     expect($('#choose-files').text()).toContain('Choose more files')
   })

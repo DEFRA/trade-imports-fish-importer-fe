@@ -10,7 +10,7 @@
 {% set actionColumnClasses = "govuk-!-text-align-right" %}
 {% set statusTags = {
   accepted: { text: "Accepted", classes: "govuk-tag--green" },
-  pending: { text: "Uploading", classes: "govuk-tag--yellow" },
+  pending: { text: "Uploading", classes: "govuk-tag--purple" },
   rejected: { text: "Rejected", classes: "govuk-tag--red" },
   ready: { text: "Not uploaded", classes: "govuk-tag--grey" },
   lost: { text: "Lost", classes: "govuk-tag--red" },
@@ -32,8 +32,17 @@
       {% endif %}
 
       <span class="govuk-caption-l">Import notification</span>
-      <h1 class="govuk-heading-l">Upload supporting documents</h1>
-      <p class="govuk-body">You can choose more than one file. Accepted file formats: {{ acceptedFormats }}. The maximum size is {{ maxFileSize }} per file.</p>
+      <h1 class="govuk-heading-l">Supporting documents</h1>
+
+      <h2 class="govuk-heading-m">Documents to upload</h2>
+      <p class="govuk-body">You should upload any documents that support this import, including:</p>
+      <ul class="govuk-list govuk-list--bullet">
+        <li>Catch Certificates</li>
+        <li>Processing Statements</li>
+        <li>Non-Manipulation Declarations</li>
+        <li>any other relevant supporting documentation</li>
+      </ul>
+      <p class="govuk-body">The Port Health Authority may ask for additional information if further evidence is needed.</p>
 
       {% if uploadUrl %}
         <form method="post" action="{{ uploadUrl }}" enctype="multipart/form-data">
@@ -43,27 +52,32 @@
             javascript: true,
             multiple: true,
             label: {
-              text: "Choose supporting documents",
+              text: "Upload your documents",
               classes: "govuk-label--m"
             },
             hint: {
-              text: "PDF, JPG or PNG"
+              text: uploadHint
             },
             attributes: {
               accept: ".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
             }
           }) }}
-          {{ govukButton({ text: "Upload documents" }) }}
+          {{ govukButton({ text: "Upload documents", attributes: { "data-upload-submit": "" } }) }}
+          <p class="govuk-visually-hidden" role="status" data-upload-progress></p>
         </form>
-      {% elif not hasPending %}
-        <form method="post" action="/notification/upload-documents/initiate">
-          <input type="hidden" name="crumb" value="{{ crumb }}">
-          <input type="hidden" name="journeyId" value="{{ journeyId }}">
-          {{ govukButton({ text: "Choose more files" if uploads.length else "Choose files", attributes: { id: "choose-files" } }) }}
-        </form>
+      {% else %}
+        <p class="govuk-hint">{{ uploadHint }}</p>
+        {% if not hasPending %}
+          <form method="post" action="/notification/upload-documents/initiate">
+            <input type="hidden" name="crumb" value="{{ crumb }}">
+            <input type="hidden" name="journeyId" value="{{ journeyId }}">
+            {{ govukButton({ text: "Choose more files" if uploads.length else "Choose files", attributes: { id: "choose-files" } }) }}
+          </form>
+        {% endif %}
       {% endif %}
+      <p class="govuk-body" id="uploaded-documents-count">{{ uploadedCount }}</p>
 
-      <h2 class="govuk-heading-m" id="supporting-documents" tabindex="-1">Supporting documents</h2>
+      <h2 class="govuk-heading-m" id="supporting-documents" tabindex="-1">Uploaded documents</h2>
       {% set rows = [] %}
       {% for upload in uploads %}
         {% set files = upload.files if upload.files.length else [{ filename: "File details unavailable", status: upload.status }] %}
@@ -74,7 +88,7 @@
               <form method="post" action="/notification/upload-documents/remove/{{ upload.uploadId | urlencode }}{% if file.fileId %}/{{ file.fileId | urlencode }}{% endif %}">
                 <input type="hidden" name="crumb" value="{{ crumb }}">
                 <input type="hidden" name="journeyId" value="{{ journeyId }}">
-                <button type="submit" class="app-upload-remove" aria-label="Remove {{ file.filename }}">Remove</button>
+                <button type="submit" class="app-upload-remove">Remove<span class="govuk-visually-hidden"> {{ file.filename }}</span></button>
               </form>
             {% endif %}
           {% endset %}
@@ -99,9 +113,9 @@
         attributes: { "aria-labelledby": "supporting-documents", "data-upload-table": "", hidden: { value: not rows.length, optional: true } },
         firstCellIsHeader: true,
         head: [
-          { text: "File name" },
+          { text: "Document name" },
           { text: "Status" },
-          { text: "Upload date" },
+          { text: "Date uploaded" },
           { html: '<span class="govuk-visually-hidden">Actions</span>', classes: actionColumnClasses }
         ],
         rows: rows
@@ -111,11 +125,9 @@
         <template data-upload-preview>
           <tr class="govuk-table__row" data-selected-file>
             <th scope="row" class="govuk-table__header app-upload-file-name"></th>
-            <td class="govuk-table__cell">{{ govukTag({ text: "Selected", classes: "govuk-tag--grey" }) }}</td>
-            <td class="govuk-table__cell">Not uploaded</td>
-            <td class="govuk-table__cell {{ actionColumnClasses }}">
-              <button type="button" class="app-upload-remove">Remove</button>
-            </td>
+            <td class="govuk-table__cell">{{ govukTag({ text: "Uploading", classes: "govuk-tag--purple" }) }}</td>
+            <td class="govuk-table__cell" data-upload-date></td>
+            <td class="govuk-table__cell {{ actionColumnClasses }}"></td>
           </tr>
         </template>
       {% endif %}
@@ -145,6 +157,10 @@
           </form>
         {% endif %}
       {% endfor %}
+
+      <h2 class="govuk-heading-m">After you upload</h2>
+      <p class="govuk-body">We'll analyse your documents and extract information where possible.</p>
+      <p class="govuk-body">You'll be able to check and confirm the information used is correct before submitting your import notification.</p>
 
       <form method="post" action="/notification/upload-documents">
         <input type="hidden" name="crumb" value="{{ crumb }}">
