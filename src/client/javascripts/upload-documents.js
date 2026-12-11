@@ -1,73 +1,61 @@
 const uploadPath = '/notification/upload-documents'
 
-function initSelectionPreview() {
+const uploadDateParts = new Intl.DateTimeFormat('en-GB', {
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+  timeZone: 'Europe/London'
+})
+
+function formatUploadDate(date) {
+  const part = Object.fromEntries(
+    uploadDateParts.formatToParts(date).map(({ type, value }) => [type, value])
+  )
+  return `${part.day}/${part.month}/${part.year} ${part.hour}:${part.minute}`
+}
+
+function initUploadOnSelection() {
   const upload = document.querySelector('[data-module="govuk-file-upload"]')
   const input = upload?.querySelector('input[type="file"]')
+  const form = input?.form
+  const submitButton = document.querySelector('[data-upload-submit]')
+  const progress = document.querySelector('[data-upload-progress]')
   const table = document.querySelector('[data-upload-table]')
   const template = document.querySelector('[data-upload-preview]')
   if (
     !input ||
     !table ||
     !template ||
-    typeof globalThis.DataTransfer !== 'function'
+    typeof form?.requestSubmit !== 'function'
   ) {
     return
   }
 
-  const rows = table.tBodies[0]
-  const files = Array.from(input.files)
-  const syncedChange = new Event('change', { bubbles: true })
+  submitButton.hidden = true
 
-  function syncFileInput() {
-    const selection = new globalThis.DataTransfer()
+  input.addEventListener('change', () => {
+    const files = Array.from(input.files)
+    if (files.length === 0) return
+    const startedAt = formatUploadDate(new Date())
+    const rows = table.tBodies[0]
     for (const file of files) {
-      selection.items.add(file)
-    }
-    input.files = selection.files
-  }
-
-  function removeFile(index) {
-    files.splice(index, 1)
-    syncFileInput()
-    input.dispatchEvent(syncedChange)
-    const buttons = showSelectedFiles()
-    const next =
-      buttons[index] ??
-      buttons.at(-1) ??
-      upload.querySelector('button') ??
-      input
-    next.focus()
-  }
-
-  function showSelectedFiles() {
-    for (const row of rows.querySelectorAll('[data-selected-file]')) {
-      row.remove()
-    }
-    const buttons = files.map((file, index) => {
       const row = template.content.cloneNode(true)
       row.querySelector('th').textContent = file.name
-      const button = row.querySelector('button')
-      button.setAttribute('aria-label', `Remove ${file.name}`)
-      button.addEventListener('click', () => removeFile(index))
+      row.querySelector('[data-upload-date]').textContent = startedAt
       rows.append(row)
-      return button
-    })
-    table.hidden = rows.rows.length === 0
-    return buttons
-  }
-
-  input.addEventListener(
-    'change',
-    (event) => {
-      if (event === syncedChange) return
-      files.push(...input.files)
-      syncFileInput()
-      showSelectedFiles()
-    },
-    // Let GOV.UK read the combined FileList when updating its selection count.
-    { capture: true }
-  )
-  showSelectedFiles()
+    }
+    table.hidden = false
+    progress.textContent =
+      files.length === 1
+        ? '1 file is uploading.'
+        : `${files.length} files are uploading.`
+    form.requestSubmit()
+    // The form data is captured on submit; block a second selection replacing it mid-navigation.
+    input.disabled = true
+  })
 }
 
 function initStatusPolling() {
@@ -117,6 +105,6 @@ function initStatusPolling() {
 }
 
 export function initUploadDocuments() {
-  initSelectionPreview()
+  initUploadOnSelection()
   initStatusPolling()
 }

@@ -4,95 +4,105 @@ import {
 } from '#/test-helpers/commodity-details-dom.js'
 import { initUploadDocuments } from './upload-documents.js'
 
-function setup() {
-  const chooser = new FakeElement()
-  const input = Object.assign(new EventTarget(), { files: [] })
+function setup({ canSubmit = true } = {}) {
+  const form = canSubmit ? { requestSubmit: vi.fn() } : {}
+  const input = Object.assign(new EventTarget(), {
+    files: [],
+    disabled: false,
+    form
+  })
+  const submitButton = new FakeElement()
+  submitButton.hidden = false
+  const progress = new FakeElement()
   const rows = new FakeElement()
   const table = { hidden: true, tBodies: [rows] }
-  const upload = {
-    querySelector: (selector) => (selector === 'button' ? chooser : input)
-  }
-  Object.defineProperty(rows, 'rows', { get: () => rows.children })
-  rows.querySelectorAll = () => rows.children.slice()
+  const upload = { querySelector: () => input }
   const template = {
     content: {
       cloneNode() {
         const name = {}
-        const button = new FakeElement()
-        const row = {
+        const date = {}
+        return {
           name,
-          button,
-          querySelector: (selector) => (selector === 'th' ? name : button),
-          remove: () => rows.children.splice(rows.children.indexOf(row), 1)
+          date,
+          querySelector: (selector) =>
+            ({ th: name, '[data-upload-date]': date })[selector]
         }
-        return row
       }
     }
   }
   const elements = {
     '[data-module="govuk-file-upload"]': upload,
+    '[data-upload-submit]': submitButton,
+    '[data-upload-progress]': progress,
     '[data-upload-table]': table,
     '[data-upload-preview]': template
   }
   stubDocument((selector) => elements[selector])
   document.querySelectorAll = () => []
-  vi.stubGlobal(
-    'DataTransfer',
-    class {
-      files = []
-      items = { add: (file) => this.files.push(file) }
-    }
-  )
   initUploadDocuments()
 
   return {
-    chooser,
+    form,
+    input,
+    submitButton,
+    progress,
     table,
     select(...files) {
       input.files = files
       input.dispatchEvent(new Event('change'))
     },
-    queuedFiles: () => input.files,
-    displayedNames: () => rows.children.map(({ name }) => name.textContent),
-    removeButton: (index) => rows.children[index].button
+    displayedRows: () =>
+      rows.children.map(({ name, date }) => [
+        name.textContent,
+        date.textContent
+      ])
   }
 }
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
-test('keeps files from successive selections in the native multipart input', () => {
-  const page = setup()
-  const first = new File(['one'], 'first.pdf')
-  const second = new File(['two'], 'second.pdf')
-  const third = new File(['three'], 'third.pdf')
-  page.select(first, second)
-  page.select(third)
-  page.select()
-
-  expect(page.queuedFiles()).toEqual([first, second, third])
-  expect(page.displayedNames()).toEqual([
-    'first.pdf',
-    'second.pdf',
-    'third.pdf'
-  ])
+test('hides the separate Upload button when files upload on selection', () => {
+  expect(setup().submitButton.hidden).toBe(true)
 })
 
-test('removes only the chosen file and returns focus to the remaining controls', () => {
+test('keeps the Upload button when the browser cannot submit on selection', () => {
+  expect(setup({ canSubmit: false }).submitButton.hidden).toBe(false)
+})
+
+test('starts uploading as soon as files are selected and lists each as uploading', () => {
+  vi.useFakeTimers({ now: new Date('2026-07-02T09:10:00Z') })
   const page = setup()
-  const first = new File(['one'], 'report.pdf')
-  const second = new File(['two'], 'report.pdf')
-  page.select(first)
-  page.select(second)
-  page.removeButton(0).trigger('click')
 
-  expect(page.queuedFiles()).toEqual([second])
-  expect(page.queuedFiles()[0]).toBe(second)
-  expect(page.removeButton(0).focus).toHaveBeenCalledOnce()
+  page.select(new File(['one'], 'catch.pdf'), new File(['two'], 'invoice.png'))
 
-  page.removeButton(0).trigger('click')
-  expect(page.queuedFiles()).toHaveLength(0)
-  expect(page.table.hidden).toBe(true)
-  expect(page.chooser.focus).toHaveBeenCalledOnce()
+  expect(page.form.requestSubmit).toHaveBeenCalledOnce()
+  expect(page.displayedRows()).toEqual([
+    ['catch.pdf', '02/07/2026 10:10'],
+    ['invoice.png', '02/07/2026 10:10']
+  ])
+  expect(page.table.hidden).toBe(false)
+  expect(page.progress.textContent).toBe('2 files are uploading.')
+  expect(page.input.disabled).toBe(true)
+})
+
+test('announces a single uploading file', () => {
+  const page = setup()
+
+  page.select(new File(['one'], 'catch.pdf'))
+
+  expect(page.progress.textContent).toBe('1 file is uploading.')
+})
+
+test('does not upload when the selection is cleared', () => {
+  const page = setup()
+
+  page.select()
+
+  expect(page.form.requestSubmit).not.toHaveBeenCalled()
+  expect(page.displayedRows()).toEqual([])
+  expect(page.input.disabled).toBe(false)
 })

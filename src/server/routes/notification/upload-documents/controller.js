@@ -2,6 +2,7 @@ import { FileStatus } from '#/server/common/constants/file-status.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { config } from '#/config/config.js'
 import {
+  acceptedMimeTypes,
   classifyUploadStatus,
   getUploadStatus,
   initiateUpload
@@ -14,12 +15,44 @@ import {
 
 const pagePath = '/notification/upload-documents'
 const uploadExpiryMs = 10 * 60 * 1000
-const uploadDate = new Intl.DateTimeFormat('en-GB', {
-  day: 'numeric',
-  month: 'long',
+const uploadDateParts = new Intl.DateTimeFormat('en-GB', {
+  day: '2-digit',
+  month: '2-digit',
   year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
   timeZone: 'Europe/London'
 })
+const fileTypeNames = {
+  'application/pdf': 'PDF',
+  'image/jpeg': 'JPEG',
+  'image/png': 'PNG'
+}
+
+function formatUploadDate(timestamp) {
+  const part = Object.fromEntries(
+    uploadDateParts
+      .formatToParts(Date.parse(timestamp))
+      .map(({ type, value }) => [type, value])
+  )
+  return `${part.day}/${part.month}/${part.year} ${part.hour}:${part.minute}`
+}
+
+function acceptedFileTypes() {
+  const names = acceptedMimeTypes.map((type) => fileTypeNames[type] ?? type)
+  return names.length > 1
+    ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`
+    : names.join('')
+}
+
+function uploadedCount(records) {
+  const count = records
+    .filter(({ status, saved }) => status === 'ready' && saved)
+    .flatMap(({ files }) => files)
+    .filter(({ status }) => status === FileStatus.accepted).length
+  return `${count} ${count === 1 ? 'document' : 'documents'} uploaded`
+}
 
 function requireSavedCommodities(request, h) {
   if (
@@ -43,9 +76,9 @@ const initiationFailure = {
 function maximumFileSize() {
   const bytes = config.get('cdpUploaderMaxFileSize')
   if (bytes % 1000000 === 0) {
-    return `${bytes / 1000000} MB`
+    return `${bytes / 1000000}MB`
   }
-  return `${Math.ceil(bytes / 1000)} KB`
+  return `${Math.ceil(bytes / 1000)}KB`
 }
 
 function toUploaderFileStatus(status) {
@@ -129,21 +162,21 @@ function renderUploadPage(
   const openUploadUrl =
     uploadUrl ?? records.find(({ status }) => status === 'initiated')?.uploadUrl
   return h.view('notification/upload-documents/index', {
-    pageTitle: `${error ? 'Error: ' : ''}Upload supporting documents`,
+    pageTitle: `${error ? 'Error: ' : ''}Supporting documents`,
     journeyId: request.app.notificationDraft.id,
     uploads: records
       .filter(({ status }) => status !== 'initiated')
       .map((record) => ({
         ...record,
         uploadDate: record.uploadedAt
-          ? uploadDate.format(Date.parse(record.uploadedAt))
+          ? formatUploadDate(record.uploadedAt)
           : null,
         fileStatuses: fileStatuses(record).join(',')
       })),
     hasPending,
     uploadUrl: hasPending ? undefined : openUploadUrl,
-    acceptedFormats: 'PDF, JPG and PNG',
-    maxFileSize: maximumFileSize(),
+    uploadHint: `Upload files in ${acceptedFileTypes()} format. Maximum file size: ${maximumFileSize()} per file.`,
+    uploadedCount: uploadedCount(records),
     errorList: error ? [{ text: error, href: errorHref }] : []
   })
 }
