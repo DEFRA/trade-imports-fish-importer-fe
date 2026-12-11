@@ -2,7 +2,7 @@ import { config } from '#/config/config.js'
 
 async function sendSupportingDocuments(
   request,
-  { method, path, payload, operation, allowNotFound = false }
+  { method, path, payload, operation, allowNotFound = false, expectedStatuses }
 ) {
   const traceHeader = config.get('tracing.header')
   const traceId = request.headers[traceHeader.toLowerCase()]
@@ -21,10 +21,15 @@ async function sendSupportingDocuments(
     }
   )
   await response.body?.cancel()
-  if (!response.ok && !(allowNotFound && response.status === 404)) {
-    throw new Error(
+  const succeeded = expectedStatuses
+    ? expectedStatuses.includes(response.status)
+    : response.ok
+  if (!succeeded && !(allowNotFound && response.status === 404)) {
+    const error = new Error(
       `${operation} API ${method} failed with status ${response.status}`
     )
+    error.status = response.status
+    throw error
   }
 }
 
@@ -37,12 +42,14 @@ export function registerUploadSession(request, notificationId, payload) {
   })
 }
 
+// Only 201 (attached) or 200 (identical retry) confirms the documents are attached.
 export function saveDocumentSet(request, uploadId, payload) {
   return sendSupportingDocuments(request, {
     method: 'POST',
     path: `/document-uploads/${encodeURIComponent(uploadId)}/document-sets`,
     payload,
-    operation: 'Document set'
+    operation: 'Document set',
+    expectedStatuses: [200, 201]
   })
 }
 

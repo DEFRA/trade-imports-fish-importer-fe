@@ -14,6 +14,9 @@ import {
 } from '#/server/services/supporting-documents/client.js'
 
 const pagePath = '/notification/upload-documents'
+const saveFailureMessage =
+  'We could not save your supporting documents. Try again later.'
+const maxAttachAttempts = 2
 const uploadExpiryMs = 10 * 60 * 1000
 const uploadDateParts = new Intl.DateTimeFormat('en-GB', {
   day: '2-digit',
@@ -126,6 +129,92 @@ async function uploads(request) {
   })
 }
 
+function needsAttachment({ status, saved, files }) {
+  return (
+    status === 'ready' &&
+    !saved &&
+    (files ?? []).some((file) => file.status === FileStatus.accepted)
+  )
+}
+
+function attachStuck(record) {
+  return (
+    needsAttachment(record) &&
+    (record.attachConflict || (record.attachFailures ?? 0) >= maxAttachAttempts)
+  )
+}
+
+function inProgress(record) {
+  return (
+    record.status === 'pending' ||
+    (needsAttachment(record) && !attachStuck(record))
+  )
+}
+
+function documentSet(request, record) {
+  return {
+    organisationId: request.auth.credentials.organisationId,
+    uploadStatus: 'ready',
+    // uploadStartedAt stays out until the BE accepts it (Need 3, slice 4).
+    files: record.files.map(
+      ({ status, uploadFile, uploadStartedAt, ...file }) =>
+        uploadFile ?? {
+          ...file,
+          fileStatus: file.fileStatus ?? toUploaderFileStatus(status)
+        }
+    )
+  }
+}
+
+async function attachUploads(request, records) {
+  const candidates = records.filter(
+    (record) => needsAttachment(record) && !attachStuck(record)
+  )
+  if (!candidates.length) {
+    return records
+  }
+  const outcomes = new Map(
+    await Promise.all(
+      candidates.map(async (record) => {
+        try {
+          await saveDocumentSet(
+            request,
+            record.uploadId,
+            documentSet(request, record)
+          )
+          return [record.uploadId, { saved: true }]
+        } catch (error) {
+          request.logger.error(
+            { err: error },
+            'Failed to attach supporting documents'
+          )
+          return [
+            record.uploadId,
+            error.status === statusCodes.conflict
+              ? { attachConflict: true }
+              : { attachFailures: (record.attachFailures ?? 0) + 1 }
+          ]
+        }
+      })
+    )
+  )
+  // Re-read so a batch removed while attaching is not restored.
+  const latest = (await uploads(request)).map((record) =>
+    outcomes.has(record.uploadId)
+      ? { ...record, ...outcomes.get(record.uploadId) }
+      : record
+  )
+  await saveUploads(request, latest)
+  return latest
+}
+
+function displayFileStatus(record, file) {
+  if (record.status !== 'ready' || file.status !== FileStatus.accepted) {
+    return file.status
+  }
+  return record.saved ? 'uploaded' : 'pending'
+}
+
 async function saveUploads(request, records) {
   await request.server.app.supportingDocumentUploads.set(
     request.app.notificationDraft.id,
@@ -158,26 +247,38 @@ function renderUploadPage(
   records,
   { uploadUrl, error, errorHref = '#supporting-documents' } = {}
 ) {
-  const hasPending = records.some(({ status }) => status === 'pending')
+  const hasPending = records.some(inProgress)
+  const stuck = records.some(attachStuck)
+  const errorList = [
+    ...(error ? [{ text: error, href: errorHref }] : []),
+    ...(stuck && error !== saveFailureMessage
+      ? [{ text: saveFailureMessage, href: '#supporting-documents' }]
+      : [])
+  ]
   const openUploadUrl =
     uploadUrl ?? records.find(({ status }) => status === 'initiated')?.uploadUrl
   return h.view('notification/upload-documents/index', {
-    pageTitle: `${error ? 'Error: ' : ''}Supporting documents`,
+    pageTitle: `${errorList.length ? 'Error: ' : ''}Supporting documents`,
     journeyId: request.app.notificationDraft.id,
     uploads: records
       .filter(({ status }) => status !== 'initiated')
       .map((record) => ({
         ...record,
-        uploadDate: record.uploadedAt
-          ? formatUploadDate(record.uploadedAt)
-          : null,
+        files: (record.files ?? []).map((file) => ({
+          ...file,
+          status: displayFileStatus(record, file),
+          uploadDate: file.uploadStartedAt
+            ? formatUploadDate(file.uploadStartedAt)
+            : ''
+        })),
+        inProgress: inProgress(record),
         fileStatuses: fileStatuses(record).join(',')
       })),
     hasPending,
     uploadUrl: hasPending ? undefined : openUploadUrl,
     uploadHint: `Upload files in ${acceptedFileTypes()} format. Maximum file size: ${maximumFileSize()} per file.`,
     uploadedCount: uploadedCount(records),
-    errorList: error ? [{ text: error, href: errorHref }] : []
+    errorList
   })
 }
 
@@ -294,6 +395,7 @@ export const uploadDocumentsController = {
       records = expired
       await saveUploads(request, records)
     }
+    records = await attachUploads(request, records)
 
     const open = records.find(({ status }) => status === 'initiated')
     const page = renderUploadPage(h, request, records, {
@@ -347,16 +449,24 @@ export const uploadStatusController = {
     if (!record) {
       return h.response({ status: 'lost' }).code(statusCodes.notFound)
     }
-    const updated = canCheck(record)
+    const refreshed = canCheck(record)
       ? await refreshUpload(request, record)
       : record
-    if (updated.statusFailure && canCheck(updated)) {
+    if (refreshed.statusFailure && canCheck(refreshed)) {
       return h
-        .response({ status: updated.status, statusFailure: true })
+        .response({ status: refreshed.status, statusFailure: true })
         .code(statusCodes.serviceUnavailable)
     }
+    const updated =
+      (await attachUploads(request, await uploads(request))).find(
+        ({ uploadId }) => uploadId === record.uploadId
+      ) ?? refreshed
+    const status =
+      updated.status === 'ready' && inProgress(updated)
+        ? 'attaching'
+        : updated.status
     return h
-      .response({ status: updated.status, fileStatuses: fileStatuses(updated) })
+      .response({ status, fileStatuses: fileStatuses(updated) })
       .code(statusCodes.ok)
   }
 }
@@ -405,72 +515,28 @@ export const saveUploadsController = {
     const prerequisite = requireSavedCommodities(request, h)
     if (prerequisite) return prerequisite
     const records = await uploads(request)
-    const hasPending = records.some(({ status }) => status === 'pending')
-    const hasAccepted = records.some(
-      ({ status, files }) =>
-        status === 'ready' &&
-        files.some((file) => file.status === FileStatus.accepted)
+    const hasAttached = records.some(
+      (record) =>
+        record.status === 'ready' &&
+        record.saved &&
+        record.files.some((file) => file.status === FileStatus.accepted)
     )
 
-    if (hasPending) {
+    if (records.some(attachStuck)) {
+      return renderUploadPage(h, request, records, {
+        error: saveFailureMessage
+      }).code(statusCodes.serviceUnavailable)
+    }
+    if (records.some(inProgress)) {
       return renderUploadPage(h, request, records, {
         error:
           'Wait for your supporting documents to be checked or discard the pending upload'
       }).code(statusCodes.badRequest)
     }
-    if (!hasAccepted) {
+    if (!hasAttached) {
       return renderUploadPage(h, request, records, {
         error: 'Add at least one accepted supporting document'
       }).code(statusCodes.badRequest)
-    }
-
-    try {
-      const unsaved = records.filter(
-        (record) =>
-          record.status === 'ready' && record.files.length && !record.saved
-      )
-      const results = await Promise.allSettled(
-        unsaved.map((record) =>
-          saveDocumentSet(request, record.uploadId, {
-            organisationId: request.auth.credentials.organisationId,
-            uploadStatus: 'ready',
-            files: record.files.map(
-              ({ status, uploadFile, ...file }) =>
-                uploadFile ?? {
-                  ...file,
-                  fileStatus: file.fileStatus ?? toUploaderFileStatus(status)
-                }
-            )
-          })
-        )
-      )
-      const savedIds = new Set(
-        unsaved
-          .filter((_record, index) => results[index].status === 'fulfilled')
-          .map(({ uploadId }) => uploadId)
-      )
-      if (savedIds.size) {
-        await saveUploads(
-          request,
-          records.map((record) =>
-            savedIds.has(record.uploadId) ? { ...record, saved: true } : record
-          )
-        )
-      }
-      const failures = results
-        .filter((result) => result.status === 'rejected')
-        .map((result) => result.reason)
-      if (failures.length) {
-        throw new AggregateError(failures, 'Document set requests failed')
-      }
-    } catch (error) {
-      request.logger.error(
-        { err: error },
-        'Failed to save supporting documents'
-      )
-      return renderUploadPage(h, request, records, {
-        error: 'We could not save your supporting documents. Try again later.'
-      }).code(statusCodes.serviceUnavailable)
     }
 
     return h
