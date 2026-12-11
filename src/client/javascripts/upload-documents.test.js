@@ -140,3 +140,31 @@ test('keeps checking while a ready upload is being attached and reloads once it 
   expect(fetch).toHaveBeenCalledTimes(2)
   expect(replace).toHaveBeenCalledWith('/notification/upload-documents')
 })
+
+test('stops quietly when only a removed upload is still being checked', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('window', { setTimeout, location: { replace: vi.fn() } })
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json({ status: 'pending', fileStatuses: [] }))
+  )
+  const message = new FakeElement()
+  stubDocument((selector) =>
+    selector === '[data-upload-poll-message]' ? message : null
+  )
+  document.querySelectorAll = () => [
+    {
+      dataset: {
+        uploadStatusId: 'upload-1',
+        fileStatuses: '',
+        uploadRemoved: ''
+      }
+    }
+  ]
+  initUploadDocuments()
+
+  await vi.advanceTimersByTimeAsync(3000 * 20)
+
+  expect(fetch).toHaveBeenCalledTimes(20)
+  expect(message.textContent).toBeUndefined()
+})

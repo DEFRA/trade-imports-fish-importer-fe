@@ -99,7 +99,9 @@ function initStatusPolling() {
     }
     if (checks < 20) {
       window.setTimeout(checkStatuses, 3000)
-    } else {
+    } else if (
+      [...pending].some((item) => item.dataset.uploadRemoved === undefined)
+    ) {
       document.querySelector('[data-upload-poll-message]').textContent =
         'Your files are still uploading. Reload the page to check again.'
     }
