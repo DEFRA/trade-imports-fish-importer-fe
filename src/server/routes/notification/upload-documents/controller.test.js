@@ -1039,10 +1039,16 @@ describe('upload supporting documents routes', () => {
       }
     })
 
+    const message =
+      'Upload at least one document successfully before continuing'
     expect(response.statusCode).toBe(400)
-    expectUploadPageWithError(
-      response,
-      'Add at least one accepted supporting document'
+    expectUploadPageWithError(response, message)
+    const errorPage = load(response.payload)
+    expect(errorPage('.govuk-error-summary__list a').attr('href')).toBe(
+      '#supporting-document'
+    )
+    expect(errorPage('#supporting-document-error').text().trim()).toBe(
+      `Error: ${message}`
     )
   })
 

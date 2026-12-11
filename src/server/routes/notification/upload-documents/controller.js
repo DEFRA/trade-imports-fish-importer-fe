@@ -95,6 +95,8 @@ const initiationFailure = {
   error: initiationFailureMessage,
   errorHref: '#choose-files'
 }
+const noUploadsMessage =
+  'Upload at least one document successfully before continuing'
 
 function maximumFileSize() {
   const bytes = config.get('cdpUploaderMaxFileSize')
@@ -359,21 +361,30 @@ function renderUploadPage(
   records,
   {
     uploadUrl,
-    error,
-    errorHref = '#supporting-documents',
+    error: summaryError,
+    errorHref: summaryErrorHref = '#supporting-documents',
+    fileSelectorError,
     restoreFailed = false
   } = {}
 ) {
   const hasPending = records.some(inProgress)
   const stuck = records.some(blocksSave)
+  const openUploadUrl =
+    uploadUrl ?? records.find(({ status }) => status === 'initiated')?.uploadUrl
+  const selectorShown = Boolean(openUploadUrl) && !hasPending
+  const error = fileSelectorError ?? summaryError
+  // Link the summary to whichever file control is on the page (Decision 17).
+  const errorHref = fileSelectorError
+    ? selectorShown
+      ? '#supporting-document'
+      : '#choose-files'
+    : summaryErrorHref
   const errorList = [
     ...(error ? [{ text: error, href: errorHref }] : []),
     ...(stuck && error !== saveFailureMessage
       ? [{ text: saveFailureMessage, href: '#supporting-documents' }]
       : [])
   ]
-  const openUploadUrl =
-    uploadUrl ?? records.find(({ status }) => status === 'initiated')?.uploadUrl
   return h.view('notification/upload-documents/index', {
     pageTitle: `${errorList.length ? 'Error: ' : ''}Supporting documents`,
     journeyId: request.app.notificationDraft.id,
@@ -398,6 +409,7 @@ function renderUploadPage(
     uploadUrl: hasPending ? undefined : openUploadUrl,
     uploadHint: `Upload files in ${acceptedFileTypes()} format. Maximum file size: ${maximumFileSize()} per file.`,
     uploadedCount: uploadedCount(records),
+    fileSelectorError,
     errorList
   })
 }
@@ -690,7 +702,7 @@ export const saveUploadsController = {
     }
     if (!hasAttached) {
       return renderUploadPage(h, request, records, {
-        error: 'Add at least one accepted supporting document'
+        fileSelectorError: noUploadsMessage
       }).code(statusCodes.badRequest)
     }
 
