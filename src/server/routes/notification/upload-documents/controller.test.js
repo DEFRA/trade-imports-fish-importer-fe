@@ -1159,11 +1159,18 @@ describe('upload supporting documents routes', () => {
       }
     })
 
+    const message = 'Wait for all files to finish uploading before continuing'
     expect(response.statusCode).toBe(400)
-    expectUploadPageWithError(
-      response,
-      'Wait for your supporting documents to be checked or discard the pending upload'
+    expectUploadPageWithError(response, message)
+    const errorPage = load(response.payload)
+    expect(errorPage('.govuk-error-summary__list a').attr('href')).toBe(
+      '#supporting-documents-error'
     )
+    const inlineError = errorPage(
+      '#supporting-documents + #supporting-documents-error'
+    )
+    expect(inlineError.text().trim()).toBe(`Error: ${message}`)
+    expect(inlineError.attr('tabindex')).toBe('-1')
   })
 
   test('removes only the requested file from an uploaded batch', async () => {
