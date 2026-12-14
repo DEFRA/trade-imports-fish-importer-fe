@@ -42,7 +42,7 @@ const auth = {
   }
 }
 
-function expectUploadPageWithError(response, message) {
+function expectUploadPageWithError(response, message, controls = true) {
   const $ = load(response.payload)
   expect(response.headers['content-type']).toContain('text/html')
   expect($('title').text()).toContain('Error: Supporting documents')
@@ -51,8 +51,10 @@ function expectUploadPageWithError(response, message) {
     'There is a problem'
   )
   expect($('.govuk-error-summary__list a').text().trim()).toBe(message)
-  expect($('table[data-upload-table]')).toHaveLength(1)
-  expect($('form[action="/notification/upload-documents"]')).toHaveLength(1)
+  expect($('table[data-upload-table]')).toHaveLength(controls ? 1 : 0)
+  expect($('form[action="/notification/upload-documents"]')).toHaveLength(
+    controls ? 1 : 0
+  )
 }
 
 const initiateCall = () =>
@@ -2155,13 +2157,14 @@ describe('upload supporting documents routes', () => {
         const page = await openPage(jar)
 
         expect(page.response.statusCode).toBe(pageStatus)
-        expectUploadPageWithError(page.response, restoreFailure)
+        expectUploadPageWithError(page.response, restoreFailure, false)
         expect(page.response.payload).not.toMatch(
           /bad org|missing|org-b|boom|socket hang up|status \d/
         )
-        expect(page.$('table tbody tr')).toHaveLength(0)
-        expect(page.$('form[enctype="multipart/form-data"]')).toHaveLength(0)
-        expect(page.$('#choose-files')).toHaveLength(0)
+        expect(page.$('main table, main form')).toHaveLength(0)
+        expect(page.$('.govuk-error-summary a').attr('href')).toBe(
+          '#main-content'
+        )
         expect(page.count()).toBe('')
 
         fetch.mockClear()
@@ -2183,7 +2186,7 @@ describe('upload supporting documents routes', () => {
       const response = await saveAndContinue(jar, journeyId, page.crumb)
 
       expect(response.statusCode).toBe(500)
-      expectUploadPageWithError(response, restoreFailure)
+      expectUploadPageWithError(response, restoreFailure, false)
     })
 
     test('continues from restored rows when the frontend cache is empty', async () => {

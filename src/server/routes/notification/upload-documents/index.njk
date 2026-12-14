@@ -34,6 +34,14 @@
       <span class="govuk-caption-l">Import notification</span>
       <h1 class="govuk-heading-l">Supporting documents</h1>
 
+      {% if not restoreFailed %}
+        {{ documentControls() }}
+      {% endif %}
+    </div>
+  </div>
+{% endblock %}
+
+{% macro documentControls() %}
       <h2 class="govuk-heading-m">Documents to upload</h2>
       <p class="govuk-body">You should upload any documents that support this import, including:</p>
       <ul class="govuk-list govuk-list--bullet">
@@ -44,8 +52,7 @@
       </ul>
       <p class="govuk-body">The Port Health Authority may ask for additional information if further evidence is needed.</p>
 
-      {% if restoreFailed %}
-      {% elif uploadUrl %}
+      {% if uploadUrl %}
         <form method="post" action="{{ uploadUrl }}" enctype="multipart/form-data">
           {{ govukFileUpload({
             id: "supporting-document",
@@ -78,9 +85,7 @@
           </form>
         {% endif %}
       {% endif %}
-      {% if not restoreFailed %}
-        <p class="govuk-body" id="uploaded-documents-count">{{ uploadedCount }}</p>
-      {% endif %}
+      <p class="govuk-body" id="uploaded-documents-count">{{ uploadedCount }}</p>
 
       <h2 class="govuk-heading-m" id="supporting-documents" tabindex="-1">Uploaded documents</h2>
       {% if tableError %}
@@ -177,6 +182,4 @@
         <input type="hidden" name="journeyId" value="{{ journeyId }}">
         {{ govukButton({ text: "Save and continue" }) }}
       </form>
-    </div>
-  </div>
-{% endblock %}
+{% endmacro %}

@@ -267,6 +267,7 @@ async function loadUploads(request) {
       records: [],
       restoreFailure: {
         error: restoreFailureMessage,
+        errorHref: '#main-content',
         restoreFailed: true,
         statusCode:
           error.status >= 400 && error.status < 500
