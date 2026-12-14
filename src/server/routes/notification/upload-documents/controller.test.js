@@ -1558,7 +1558,7 @@ describe('upload supporting documents routes', () => {
         uploadStatus: 'ready',
         files: [accepted, { ...rejected, errorParams: undefined }]
       })
-      // No selection time (no-JS path): the key is omitted, never null.
+      // A missing field (rather than a submitted empty field) has no known time.
       expect(setRequest.body).not.toContain('uploadStartedAt')
       expect(setRequest.body).not.toContain('removed')
       expect(page.statuses()).toEqual([
@@ -1804,8 +1804,48 @@ describe('upload supporting documents routes', () => {
       expect(dates(retried)).toEqual(['02/07/2026 10:10', '02/07/2026 10:10'])
     })
 
+    test('uses the first uploader return for an empty no-JavaScript time through polling and retry', async () => {
+      const jar = {}
+      const journeyId = await saveTransportAndCommodity(jar)
+      await openPage(jar)
+      const status = (uploadStatus, fileStatus) =>
+        Response.json({
+          uploadStatus,
+          form: {
+            uploadStartedAt: '',
+            file: { ...catchCertificate, fileStatus }
+          }
+        })
+      vi.useFakeTimers({ toFake: ['Date'] })
+      try {
+        vi.setSystemTime(new Date('2026-07-02T09:10:30.000Z'))
+        fetch.mockResolvedValueOnce(status('pending', 'pending'))
+        const first = await openPage(jar, `${url}?uploadId=upload-1`)
+        expect(first.$('tbody [data-timestamp]').text().trim()).toBe(
+          '02/07/2026 10:10'
+        )
+        vi.setSystemTime(new Date('2026-07-02T09:11:00.000Z'))
+        fetch
+          .mockResolvedValueOnce(status('ready', 'complete'))
+          .mockResolvedValueOnce(new Response(null, { status: 503 }))
+        await openPage(jar, `${url}?draftId=${journeyId}&check=1`)
+        fetch.mockResolvedValueOnce(new Response(null, { status: 200 }))
+        const confirmed = await openPage(jar)
+        const [firstWrite, retry] = documentSetCalls()
+        expect(JSON.parse(firstWrite[1].body).files[0].uploadStartedAt).toBe(
+          '2026-07-02T09:10:30.000Z'
+        )
+        expect(retry[1].body).toBe(firstWrite[1].body)
+        expect(confirmed.statuses()).toEqual(['Uploaded'])
+        expect(confirmed.$('tbody [data-timestamp]').text().trim()).toBe(
+          '02/07/2026 10:10'
+        )
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     test.each([
-      ['no-JavaScript upload', ''],
       ['missing value', undefined],
       ['invalid value', 'not-a-date']
     ])(
