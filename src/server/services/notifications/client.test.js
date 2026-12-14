@@ -119,6 +119,55 @@ describe('notificationsClient', () => {
   })
 
   test.each([
+    [
+      'a different organisation',
+      (response) => {
+        response.organisationId = 'another-importer'
+      }
+    ],
+    [
+      'a different signer',
+      (response) => {
+        response.notification.declaration.acceptedByUserId = 'another-signer'
+      }
+    ],
+    [
+      'an unexpected concurrency token',
+      (response) => {
+        response.concurrencyToken = 2
+      }
+    ],
+    [
+      'a different declaration version',
+      (response) => {
+        response.notification.declaration.optionVersion = 'test-v2'
+      }
+    ],
+    [
+      'a different statement code',
+      (response) => {
+        response.notification.declaration.statements[0].code = 'TEST_UNEXPECTED'
+      }
+    ]
+  ])(
+    'rejects a successful submission response with %s',
+    async (_label, change) => {
+      const response = structuredClone(submittedNotification)
+      change(response)
+      fetchMock.mockResolvedValue(Response.json(response))
+
+      await expect(
+        notificationsClient.submit(signedInRequest, id, {
+          concurrencyToken: 2,
+          declaration
+        })
+      ).rejects.toThrow(
+        'Notification API response does not match the submitted declaration'
+      )
+    }
+  )
+
+  test.each([
     [409, { title: 'Resource Conflict' }],
     [
       422,

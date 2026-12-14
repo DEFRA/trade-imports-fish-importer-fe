@@ -22,6 +22,38 @@ function isStaleForm(request, draft) {
   return request.method === 'post' && request.payload?.journeyId !== draft.id
 }
 
+function savedNotificationRedirect(
+  request,
+  h,
+  notification,
+  { allowSubmitted, requiresSaved, requiresConsignment }
+) {
+  if (notification?.status === 'SUBMITTED' && !allowSubmitted) {
+    return h
+      .redirect(confirmationUrl(notification.id))
+      .code(statusCodes.seeOther)
+      .takeover()
+  }
+  if (requiresSaved && !notification) {
+    request.logger.info('Redirecting request without saved transport details')
+    return h
+      .redirect('/notification/transport-details')
+      .code(statusCodes.seeOther)
+      .takeover()
+  }
+  if (
+    requiresConsignment &&
+    !hasSavedConsignmentDetails(notification.notification)
+  ) {
+    request.logger.info('Redirecting request without saved consignment details')
+    return h
+      .redirect('/notification/consignment-details')
+      .code(statusCodes.seeOther)
+      .takeover()
+  }
+  return null
+}
+
 export function notificationJourneyGuard({
   requiresTransport = false,
   requiresConsignment = false,
@@ -50,32 +82,13 @@ export function notificationJourneyGuard({
         const notification = await loadSavedDraft(request, draft, {
           allowSubmitted: true
         })
-        if (notification?.status === 'SUBMITTED' && !allowSubmitted) {
-          return h
-            .redirect(confirmationUrl(notification.id))
-            .code(statusCodes.seeOther)
-            .takeover()
-        }
-        if (requiresSaved && !notification) {
-          request.logger.info(
-            'Redirecting request without saved transport details'
-          )
-          return h
-            .redirect('/notification/transport-details')
-            .code(statusCodes.seeOther)
-            .takeover()
-        }
-        if (
-          requiresConsignment &&
-          !hasSavedConsignmentDetails(notification.notification)
-        ) {
-          request.logger.info(
-            'Redirecting request without saved consignment details'
-          )
-          return h
-            .redirect('/notification/consignment-details')
-            .code(statusCodes.seeOther)
-            .takeover()
+        const redirect = savedNotificationRedirect(request, h, notification, {
+          allowSubmitted,
+          requiresSaved,
+          requiresConsignment
+        })
+        if (redirect) {
+          return redirect
         }
         request.app.notification = notification
       }
