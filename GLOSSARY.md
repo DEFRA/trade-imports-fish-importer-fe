@@ -12,8 +12,14 @@ _Avoid_: Transport method
 An import notification that has been saved but has not yet been submitted.
 _Avoid_: Journey token
 
+**Importer agent**:
+A person acting on behalf of an importer in the notification journey. The agent's organisation is distinct from the importer it represents.
+
+**Responsible party**:
+The importer or agent responsible for the notification. This is distinct from the identity of the person who accepts the declaration.
+
 **Import notification declaration**:
-The importer's confirmation that the notification is complete and accurate and that they have provided the documents required for the consignment. It is not a declaration on an individual supporting document.
+The importer or importer agent's confirmation that the notification is complete and accurate and that the required documents have been provided for the consignment. It is not a declaration on an individual supporting document.
 
 **Arrival**:
 When and where the consignment is expected to arrive in Great Britain: its port of entry and expected arrival.

@@ -71,14 +71,14 @@ const correctionPages = new Map([
   ]
 ])
 
-function requireImporter(request) {
-  if (request.auth.credentials.role !== 'importer') {
+function requireImporterOrAgent(request) {
+  if (!['importer', 'importer-agent'].includes(request.auth.credentials.role)) {
     throw Boom.forbidden()
   }
 }
 
 export function continueToDeclaration(request, h) {
-  requireImporter(request)
+  requireImporterOrAgent(request)
   const page = Number(request.query.page)
   request.yar.set(handoffKey, {
     id: request.app.notification.id,
@@ -164,7 +164,7 @@ function requestedFailure(request, draft) {
 }
 
 async function withHandoff(request, h, handler) {
-  requireImporter(request)
+  requireImporterOrAgent(request)
   const draft = request.app.notificationDraft
   const handoff = request.yar.get(handoffKey)
   const failure = requestedFailure(request, draft)
@@ -207,6 +207,26 @@ async function withHandoff(request, h, handler) {
       'Declaration requires continuing from Extraction Summary'
     )
     return h.redirect(summaryUrl).code(statusCodes.seeOther)
+  }
+  if (
+    request.auth.credentials.role === 'importer-agent' &&
+    notification.createdBy?.actingAs !== 'AGENT'
+  ) {
+    request.logger.info(
+      'Draft was not recorded as created by an importer agent'
+    )
+    const failure = {
+      status: statusCodes.unprocessableEntity,
+      issues: [
+        {
+          text: 'This draft cannot be submitted by an importer agent. Start a new notification.',
+          href: '/notification/guidance'
+        }
+      ]
+    }
+    return request.method === 'post'
+      ? redirectWithFailure(request, h, notification, failure)
+      : renderDeclaration(h, handoff, failure)
   }
   return handler(handoff, notification, failure)
 }
@@ -353,7 +373,7 @@ export function submitDeclaration(request, h) {
 }
 
 export function showConfirmation(request, h) {
-  requireImporter(request)
+  requireImporterOrAgent(request)
   const notification = request.app.notification
   if (
     notification?.id !== request.params.journeyId ||

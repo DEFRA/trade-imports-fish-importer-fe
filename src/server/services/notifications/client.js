@@ -52,6 +52,10 @@ const draftNotificationSchema = Joi.object({
     .required(),
   status: Joi.string().valid('DRAFT').required(),
   organisationId: Joi.string().required(),
+  createdBy: Joi.object({
+    userId: Joi.string().strict().required(),
+    actingAs: Joi.string().valid('IMPORTER', 'AGENT').required()
+  }),
   notification: notificationContentSchema.keys({
     countryOfExport: Joi.string()
       .pattern(/^[A-Z]{2}$/)
@@ -231,6 +235,9 @@ function verifyNotification(notification, id, payload) {
   if (
     payload &&
     (notification.organisationId !== payload.organisationId ||
+      (payload.createdBy &&
+        (notification.createdBy?.userId !== payload.createdBy.userId ||
+          notification.createdBy?.actingAs !== payload.createdBy.actingAs)) ||
       hasDifferentSubmittedDetails(
         payload.notification,
         notification.notification
@@ -252,7 +259,7 @@ function verifyNotification(notification, id, payload) {
 
 function verifySubmission(notification, id, payload) {
   verifyNotification(notification, id)
-  const { declaration } = notification.notification
+  const { declaration, agent, responsibleParty } = notification.notification
   const expected = payload.declaration
   const acceptedByCode = new Map(
     declaration.statements.map(({ code, accepted }) => [code, accepted])
@@ -269,6 +276,16 @@ function verifySubmission(notification, id, payload) {
   ) {
     throw new Error(
       'Notification API response does not match the submitted declaration'
+    )
+  }
+  if (
+    payload.agentName !== undefined &&
+    (notification.createdBy?.actingAs !== 'AGENT' ||
+      agent?.name !== payload.agentName ||
+      responsibleParty !== 'AGENT')
+  ) {
+    throw new Error(
+      'Notification API response does not match the submitting agency'
     )
   }
 }
@@ -373,19 +390,30 @@ export const notificationsClient = {
   async submit(request, id, { concurrencyToken, declaration }) {
     const credentials = request.auth?.credentials
     if (
-      credentials?.role !== 'importer' ||
+      !['importer', 'importer-agent'].includes(credentials?.role) ||
       typeof credentials.userId !== 'string' ||
       !credentials.userId ||
       typeof credentials.organisationId !== 'string' ||
       !credentials.organisationId
     ) {
-      throw new Error('Only a signed-in importer can submit a notification')
+      throw new Error(
+        'Only a signed-in importer or agent can submit a notification'
+      )
+    }
+    const isAgent = credentials.role === 'importer-agent'
+    if (
+      isAgent &&
+      (typeof credentials.organisationName !== 'string' ||
+        !credentials.organisationName.trim())
+    ) {
+      throw new Error('No signed-in importer agent organisation name')
     }
     return send(request, id, 'submit', {
       organisationId: credentials.organisationId,
       acceptedByUserId: credentials.userId,
       concurrencyToken,
-      declaration
+      declaration,
+      ...(isAgent && { agentName: credentials.organisationName })
     })
   }
 }

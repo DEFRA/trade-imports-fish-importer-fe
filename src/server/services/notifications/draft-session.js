@@ -110,6 +110,13 @@ export async function saveDraft(request, mode, draft, existing) {
     organisationId: organisationOf(request),
     notification: { transport: { mode } }
   }
+  const credentials = request.auth?.credentials
+  if (!existing && credentials?.role === 'importer-agent') {
+    if (typeof credentials.userId !== 'string' || !credentials.userId.trim()) {
+      throw new Error('No signed-in importer agent user ID')
+    }
+    payload.createdBy = { userId: credentials.userId, actingAs: 'AGENT' }
+  }
   const notification = existing
     ? await notificationsClient.update(request, draft.id, payload)
     : await notificationsClient.create(request, draft.id, payload)

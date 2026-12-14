@@ -192,7 +192,7 @@ describe('notificationsClient', () => {
     ).rejects.toMatchObject({ status, problem })
   })
 
-  test('does not send a submission for an agent session', async () => {
+  test('does not send an agent submission without an agency name', async () => {
     const agent = {
       ...signedInRequest,
       auth: {
@@ -207,7 +207,7 @@ describe('notificationsClient', () => {
         concurrencyToken: 2,
         declaration
       })
-    ).rejects.toThrow('Only a signed-in importer can submit a notification')
+    ).rejects.toThrow('No signed-in importer agent organisation name')
     expect(fetchMock).not.toHaveBeenCalled()
   })
 

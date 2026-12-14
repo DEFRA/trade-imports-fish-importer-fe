@@ -18,6 +18,15 @@ const auth = {
     organisationId: 'test-organisation'
   }
 }
+const agentAuth = {
+  strategy: 'session',
+  credentials: {
+    role: 'importer-agent',
+    userId: 'test-user-agent-harbourgate',
+    organisationId: 'test-org-harbourgate-customs-services',
+    organisationName: 'Harbourgate Customs Services Ltd'
+  }
+}
 
 describe('Confirming a notification', () => {
   let server
@@ -25,6 +34,7 @@ describe('Confirming a notification', () => {
   let record
   let backend
   let submit
+  let activeAuth
   const originalEnvironment = config.get('cdpEnvironment')
 
   beforeAll(async () => {
@@ -39,6 +49,7 @@ describe('Confirming a notification', () => {
   beforeEach(() => {
     jar = {}
     record = null
+    activeAuth = auth
     submit = vi.fn(async (payload) => {
       const submittedAt = '2026-11-20T08:01:00Z'
       record = {
@@ -49,6 +60,10 @@ describe('Confirming a notification', () => {
         submittedAt,
         notification: {
           ...record.notification,
+          ...(payload.agentName && {
+            agent: { name: payload.agentName },
+            responsibleParty: 'AGENT'
+          }),
           declaration: {
             ...payload.declaration,
             acceptedByUserId: payload.acceptedByUserId,
@@ -121,7 +136,7 @@ describe('Confirming a notification', () => {
     const response = await server.inject({
       method: payload ? 'POST' : 'GET',
       url,
-      auth,
+      auth: activeAuth,
       headers: {
         cookie: cookieHeader(jar),
         ...(payload && { 'content-type': 'application/x-www-form-urlencoded' })
@@ -177,6 +192,55 @@ describe('Confirming a notification', () => {
 
     expect(response.statusCode).toBe(303)
     expect(response.headers.location).toBe(summaryUrl)
+  })
+
+  test('an importer agent submits an agency draft and sees its FIS reference', async () => {
+    activeAuth = agentAuth
+    await startDraft()
+    const page = await openDeclaration()
+    expect(page.statusCode).toBe(200)
+    expect(record.createdBy).toEqual({
+      userId: 'test-user-agent-harbourgate',
+      actingAs: 'AGENT'
+    })
+
+    const response = await post(declarationUrl, page, { confirmation: 'yes' })
+    expect(response.statusCode).toBe(303)
+    expect(response.headers.location).toBe(
+      `/notification/confirmation/${record.id}`
+    )
+    expect(submit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        organisationId: 'test-org-harbourgate-customs-services',
+        acceptedByUserId: 'test-user-agent-harbourgate',
+        agentName: 'Harbourgate Customs Services Ltd'
+      })
+    )
+    const confirmation = await visit(response.headers.location)
+    expect(confirmation.statusCode).toBe(200)
+    expect(cheerio.load(confirmation.payload)('main').text()).toContain(
+      'GBN-FIS-26-AXN04'
+    )
+    expect((await visit(transportUrl)).headers.location).toBe(
+      response.headers.location
+    )
+  })
+
+  test('an old agency draft cannot be submitted as an agent-created draft', async () => {
+    activeAuth = agentAuth
+    await startDraft()
+    delete record.createdBy
+
+    const page = await openDeclaration()
+    const $ = cheerio.load(page.payload)
+    expect(page.statusCode).toBe(422)
+    expect($('.govuk-error-summary').text()).toContain(
+      'This draft cannot be submitted by an importer agent.'
+    )
+    expect($('.govuk-error-summary a').attr('href')).toBe(guidanceUrl)
+    expect($('#confirmation')).toHaveLength(0)
+    expect(submit).not.toHaveBeenCalled()
+    expect(record.status).toBe('DRAFT')
   })
 
   test.each(['prod', 'preview'])(
