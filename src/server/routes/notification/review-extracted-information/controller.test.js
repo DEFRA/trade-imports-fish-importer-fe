@@ -401,6 +401,34 @@ describe('Review extracted information route', () => {
     )
   })
 
+  test('labels an unrecognised extracted document type as Other', async () => {
+    getDocumentSummary.mockReturnValueOnce([
+      {
+        fileName: 'packing-list.pdf',
+        records: [
+          {
+            id: 'packing-list-001',
+            type: 'packing-list',
+            reference: 'PL-2026-0098',
+            fieldsExtracted: 2,
+            totalFields: 3
+          }
+        ]
+      }
+    ])
+
+    const response = await visitWithDraft()
+    const $ = load(response.payload)
+
+    expect(response.statusCode).toBe(200)
+    expect(
+      $('table tbody td')
+        .slice(0, 3)
+        .map((_, cell) => $(cell).text().trim())
+        .get()
+    ).toEqual(['PL-2026-0098', 'Other', '2/3'])
+  })
+
   test('keeps a file with no extracted data visible without a Review link', async () => {
     getDocumentSummary.mockReturnValueOnce([
       {
@@ -496,48 +524,63 @@ describe('Review extracted information route', () => {
     )
   })
 
-  test('continues to a placeholder and can return to the same summary page', async () => {
-    const jar = {}
-    const page = await visitWithDraft(jar, `${url}?page=2`)
-    receiveCookies(jar, page)
-    const $ = load(page.payload)
-    const form = $('form').filter((_, element) =>
-      $(element).text().includes('Save and continue')
-    )
+  test.each([
+    {
+      scenario: 'preserves a valid page',
+      expectedQuery: '?page=2'
+    },
+    {
+      scenario: 'drops an invalid page',
+      postUrl: `${url}?page=0`,
+      expectedQuery: ''
+    }
+  ])(
+    '$scenario when continuing to the placeholder and back',
+    async ({ postUrl, expectedQuery }) => {
+      const jar = {}
+      const page = await visitWithDraft(jar, `${url}?page=2`)
+      receiveCookies(jar, page)
+      const $ = load(page.payload)
+      const form = $('form').filter((_, element) =>
+        $(element).text().includes('Save and continue')
+      )
 
-    expect(form).toHaveLength(1)
-    expect(form.attr('method')).toBe('post')
-    const response = await server.inject({
-      method: 'POST',
-      url: form.attr('action'),
-      auth,
-      headers: { cookie: cookieHeader(jar) },
-      payload: {
-        crumb: form.find('[name="crumb"]').val(),
-        journeyId: form.find('[name="journeyId"]').val()
-      }
-    })
+      expect(form).toHaveLength(1)
+      expect(form.attr('method')).toBe('post')
+      const response = await server.inject({
+        method: 'POST',
+        url: postUrl ?? form.attr('action'),
+        auth,
+        headers: { cookie: cookieHeader(jar) },
+        payload: {
+          crumb: form.find('[name="crumb"]').val(),
+          journeyId: form.find('[name="journeyId"]').val()
+        }
+      })
 
-    expect(response.statusCode).toBe(303)
-    expect(response.headers.location).toBe('/notification/next-step?page=2')
-    const next = await server.inject({
-      method: 'GET',
-      url: response.headers.location,
-      auth,
-      headers: { cookie: cookieHeader(jar) }
-    })
-    const $next = load(next.payload)
-    expect(next.statusCode).toBe(200)
-    expect($next('main h1').text()).toContain('Declaration')
-    expect($next('main').text()).toContain('not available yet')
-    expect(
-      $next('a')
-        .filter((_, link) => $next(link).text().includes('Back'))
-        .attr('href')
-    ).toBe(`${url}?page=2`)
-    expect(notificationsClient.create).not.toHaveBeenCalled()
-    expect(notificationsClient.update).not.toHaveBeenCalled()
-  })
+      expect(response.statusCode).toBe(303)
+      expect(response.headers.location).toBe(
+        `/notification/next-step${expectedQuery}`
+      )
+      const next = await server.inject({
+        method: 'GET',
+        url: response.headers.location,
+        auth,
+        headers: { cookie: cookieHeader(jar) }
+      })
+      const $next = load(next.payload)
+      expect(next.statusCode).toBe(200)
+      expect($next('main h1').text()).toContain('Declaration')
+      expect($next('main').text()).toContain('not available yet')
+      expect(
+        $next('a')
+          .filter((_, link) => $next(link).text().includes('Back'))
+          .attr('href')
+      ).toBe(`${url}${expectedQuery}`)
+      expect(notificationsClient.create).not.toHaveBeenCalled()
+      expect(notificationsClient.update).not.toHaveBeenCalled()
+    }
+  )
 
   test('rejects a stale continuation form and a request without a CSRF token', async () => {
     const jar = {}

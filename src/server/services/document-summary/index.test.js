@@ -1,6 +1,17 @@
 import { getDocumentSummary, paginateDocumentSummary } from './index.js'
 
 describe('document summary pagination', () => {
+  test('returns an empty result without an entry range when there are no files', () => {
+    expect(paginateDocumentSummary([], 1)).toEqual({
+      groups: [],
+      page: 1,
+      totalPages: 0,
+      totalEntries: 0,
+      firstEntry: 0,
+      lastEntry: 0
+    })
+  })
+
   test('shows ten summary entries on one page', () => {
     const records = Array.from({ length: 10 }, (_, index) => ({
       id: `record-${index + 1}`
