@@ -24,11 +24,10 @@ function initUploadOnSelection() {
   const submitButton = document.querySelector('[data-upload-submit]')
   const startedAtField = document.querySelector('[data-upload-started-at]')
   const progress = document.querySelector('[data-upload-progress]')
-  const table = document.querySelector('[data-upload-table]')
   const template = document.querySelector('[data-upload-preview]')
   if (
     !input ||
-    !table ||
+    !document.querySelector('[data-upload-table]') ||
     !template ||
     typeof form?.requestSubmit !== 'function'
   ) {
@@ -40,6 +39,7 @@ function initUploadOnSelection() {
   input.addEventListener('change', () => {
     const files = Array.from(input.files)
     if (files.length === 0) return
+    const table = document.querySelector('[data-upload-table]')
     const selectedAt = new Date()
     const startedAt = formatUploadDate(selectedAt)
     startedAtField.value = selectedAt.toISOString()
@@ -61,13 +61,51 @@ function initUploadOnSelection() {
   })
 }
 
+const journeyField = 'input[name="journeyId"]'
+
+async function refreshResults(journeyId) {
+  const response = await fetch(uploadPath, {
+    redirect: 'error',
+    cache: 'no-store'
+  })
+  if (!response.ok) return
+  const page = new globalThis.DOMParser().parseFromString(
+    await response.text(),
+    'text/html'
+  )
+  const next = page.querySelector('#upload-results')
+  if (!next || page.querySelector(journeyField)?.value !== journeyId) return
+
+  const focusedForm = document.activeElement?.form
+  const current = document.querySelector('#upload-results')
+  const restoreFocus = focusedForm && current.contains(focusedForm)
+  current.replaceWith(next)
+  if (restoreFocus) {
+    const form = [...next.querySelectorAll('form')].find(
+      (item) => item.action === focusedForm.action
+    )
+    const target =
+      form?.querySelector('button') ??
+      next.querySelector('#supporting-documents')
+    target.focus({ preventScroll: true })
+  }
+  const errors = page.querySelector('#upload-errors')
+  if (errors) {
+    document.querySelector('#upload-errors').replaceWith(errors)
+    document.title = page.title
+  }
+  document.querySelector('[data-upload-progress]').textContent =
+    errors?.querySelector('li')?.textContent.trim() ??
+    next.querySelector('#uploaded-documents-count').textContent.trim()
+}
+
 function initStatusPolling() {
-  const pending = document.querySelectorAll('[data-upload-status-id]')
+  let pending = document.querySelectorAll('[data-upload-status-id]')
   if (pending.length === 0) {
     return
   }
 
-  const journeyId = document.querySelector('input[name="journeyId"]')?.value
+  const journeyId = document.querySelector(journeyField)?.value
   let checks = 0
 
   async function checkStatuses() {
@@ -79,24 +117,22 @@ function initStatusPolling() {
           `${uploadPath}/status/${encodeURIComponent(uploadId)}?journeyId=${encodeURIComponent(journeyId ?? '')}`,
           { headers: { accept: 'application/json' } }
         )
-        if (response.status === 404) {
-          window.location.replace(uploadPath)
-          return
+        if (!response.ok && response.status !== 404) continue
+        const result = await response.json()
+        if (
+          response.status === 404 ||
+          !['pending', 'attaching'].includes(result.status) ||
+          result.fileStatuses.join(',') !== item.dataset.fileStatuses
+        ) {
+          await refreshResults(journeyId)
+          pending = document.querySelectorAll('[data-upload-status-id]')
+          break
         }
-        if (response.ok) {
-          const result = await response.json()
-          if (
-            !['pending', 'attaching'].includes(result.status) ||
-            result.fileStatuses.join(',') !== item.dataset.fileStatuses
-          ) {
-            window.location.replace(uploadPath)
-            return
-          }
-        }
-      } catch {
-        // Keep the upload and retry the status check.
+      } catch (error) {
+        console.warn('Could not refresh supporting document status', error)
       }
     }
+    if (!pending.length) return
     if (checks < 20) {
       window.setTimeout(checkStatuses, 3000)
     } else if (
