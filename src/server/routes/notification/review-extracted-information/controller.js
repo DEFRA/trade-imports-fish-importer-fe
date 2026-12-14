@@ -31,6 +31,14 @@ function summaryPageUrl(query) {
     : '/notification/review-extracted-information'
 }
 
+function loadDocumentSummary() {
+  const documentSummary = getDocumentSummary()
+  if (!documentSummary.length) {
+    throw new Error('Document summary is empty')
+  }
+  return documentSummary
+}
+
 function summaryUnavailable(request, h, error) {
   request.logger.error({ err: error }, 'Failed to load document summary')
   return h
@@ -73,10 +81,7 @@ export const reviewExtractedInformationController = {
   handler(request, h) {
     let documentSummary
     try {
-      documentSummary = getDocumentSummary()
-      if (!documentSummary.length) {
-        throw new Error('Document summary is empty')
-      }
+      documentSummary = loadDocumentSummary()
     } catch (error) {
       return summaryUnavailable(request, h, error)
     }
@@ -143,7 +148,7 @@ export const documentPlaceholderController = {
   handler(request, h) {
     let documentSummary
     try {
-      documentSummary = getDocumentSummary()
+      documentSummary = loadDocumentSummary()
     } catch (error) {
       return summaryUnavailable(request, h, error)
     }

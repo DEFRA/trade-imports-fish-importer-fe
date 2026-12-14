@@ -615,4 +615,41 @@ describe('Review extracted information route', () => {
     })
     expect(unknown.statusCode).toBe(404)
   })
+
+  test('can retry a Review link when the document summary is temporarily empty', async () => {
+    const jar = {}
+    const page = await visitWithDraft(jar, `${url}?page=2`)
+    receiveCookies(jar, page)
+    const reviewUrl = load(page.payload)('table tbody a').first().attr('href')
+    getDocumentSummary.mockReturnValueOnce([])
+
+    const visit = (path) =>
+      server.inject({
+        method: 'GET',
+        url: path,
+        auth,
+        headers: { cookie: cookieHeader(jar) }
+      })
+    const failed = await visit(reviewUrl)
+    expect(failed.statusCode).toBe(503)
+    const $failed = load(failed.payload)
+    expect($failed('main h1').text()).toBe(
+      'There is a problem with the service'
+    )
+    expect($failed('main').text()).toContain(
+      'Your notification has not been changed.'
+    )
+    const retryUrl = $failed('main a')
+      .filter((_, link) => $failed(link).text().trim() === 'Try again')
+      .attr('href')
+    expect(retryUrl).toBe(reviewUrl)
+
+    const retry = await visit(retryUrl)
+    expect(retry.statusCode).toBe(200)
+    const $retry = load(retry.payload)
+    expect($retry('main h1').text()).toBe('Review document')
+    expect($retry('.govuk-back-link').attr('href')).toBe(`${url}?page=2`)
+    expect(notificationsClient.create).not.toHaveBeenCalled()
+    expect(notificationsClient.update).not.toHaveBeenCalled()
+  })
 })
