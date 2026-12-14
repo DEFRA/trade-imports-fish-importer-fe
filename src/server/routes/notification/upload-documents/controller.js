@@ -435,7 +435,11 @@ function fileStatuses(record) {
 
 async function fetchUploadUpdate(request, record, returned) {
   try {
-    const update = classifyUploadStatus(await getUploadStatus(record.statusUrl))
+    const update = classifyUploadStatus(
+      await getUploadStatus(record.statusUrl),
+      record.uploadedAt ??
+        (returned ? new Date(request.info.received).toISOString() : null)
+    )
     if (
       update.status === 'initiated' &&
       (returned || record.status === 'pending')
@@ -466,7 +470,7 @@ async function refreshUploads(request, batches, returned = false) {
     }
     const updated = { ...record, ...update }
     if (updated.status === 'pending' || updated.status === 'ready') {
-      updated.uploadedAt ??= new Date().toISOString()
+      updated.uploadedAt ??= new Date(request.info.received).toISOString()
     }
     return updated
   })
