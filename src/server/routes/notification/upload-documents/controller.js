@@ -374,13 +374,12 @@ function renderUploadPage(
   const openUploadUrl = records.find(
     ({ status }) => status === 'initiated'
   )?.uploadUrl
-  const selectorShown = Boolean(openUploadUrl) && !hasPending
   const error = fileSelectorError ?? tableError ?? summaryError
   // Link the summary to whichever file control is on the page (Decision 17),
   // or to the inline error above the table (Decision 14).
   let errorHref = summaryErrorHref
   if (fileSelectorError) {
-    errorHref = selectorShown ? '#supporting-document' : '#choose-files'
+    errorHref = openUploadUrl ? '#supporting-document' : '#choose-files'
   } else if (tableError) {
     errorHref = '#supporting-documents-error'
   }
@@ -411,7 +410,7 @@ function renderUploadPage(
       .filter(awaitingRemovalWrite)
       .map(({ uploadId }) => uploadId),
     hasPending,
-    uploadUrl: hasPending ? undefined : openUploadUrl,
+    uploadUrl: openUploadUrl,
     uploadHint: `Upload files in ${acceptedFileTypes()} format. Maximum file size: ${maximumFileSize()} per file.`,
     uploadedCount: uploadedCount(records),
     fileSelectorError,
@@ -522,10 +521,7 @@ export const uploadDocumentsController = {
     }
     records = await attachUploads(request, records)
 
-    if (
-      !records.some(inProgress) &&
-      !records.some(({ status }) => status === 'initiated')
-    ) {
+    if (!records.some(({ status }) => status === 'initiated')) {
       let batch
       try {
         batch = await newUpload(request)
@@ -538,7 +534,7 @@ export const uploadDocumentsController = {
           statusCodes.serviceUnavailable
         )
       }
-      records = [...records, batch]
+      records = [...(await uploads(request)), batch]
       await saveUploads(request, records)
     }
     return renderUploadPage(h, request, records)

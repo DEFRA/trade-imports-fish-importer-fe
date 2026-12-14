@@ -62,6 +62,7 @@ const initiateCall = () =>
 
 describe('upload supporting documents routes', () => {
   let server
+  let nextUpload
   const originalUploaderUrl = config.get('cdpUploaderUrl')
   const originalDocumentsBucket = config.get('cdpDocumentsBucket')
 
@@ -129,6 +130,7 @@ describe('upload supporting documents routes', () => {
   })
 
   beforeEach(() => {
+    nextUpload = 1
     vi.resetAllMocks()
     vi.stubGlobal(
       'fetch',
@@ -139,6 +141,14 @@ describe('upload supporting documents routes', () => {
         }
         if (pathname.endsWith('/documents')) {
           return Response.json({ documents: [] })
+        }
+        if (pathname.endsWith('/initiate')) {
+          const uploadId = `upload-${nextUpload++}`
+          return Response.json({
+            ...uploaderSession,
+            uploadId,
+            uploadUrl: `${uploaderBaseUrl}/upload-and-scan/${uploadId}`
+          })
         }
         return Response.json(uploaderSession)
       })
@@ -415,8 +425,11 @@ describe('upload supporting documents routes', () => {
       })
 
       expect(response.statusCode).toBe(200)
-      expect(fetch).toHaveBeenCalledTimes(1)
-      expect(fetch.mock.lastCall[0]).toBe(`${uploaderBaseUrl}${statusPath}`)
+      expect(
+        fetch.mock.calls.filter(
+          ([input]) => input === `${uploaderBaseUrl}${statusPath}`
+        )
+      ).toHaveLength(1)
     }
   )
 
@@ -438,9 +451,7 @@ describe('upload supporting documents routes', () => {
         startedAt: new Date().toISOString()
       }
     ])
-    fetch
-      .mockResolvedValueOnce(Response.json({ uploadStatus: 'initiated' }))
-      .mockResolvedValueOnce(Response.json({ uploadStatus: 'initiated' }))
+    fetch.mockResolvedValueOnce(Response.json({ uploadStatus: 'initiated' }))
 
     const returned = await server.inject({
       method: 'GET',
@@ -453,9 +464,11 @@ describe('upload supporting documents routes', () => {
       await server.app.supportingDocumentUploads.get(journeyId)
     ).toMatchObject([
       { uploadId: 'returned-upload', status: 'ready', files: [] },
-      { uploadId: 'pending-upload', status: 'pending' }
+      { uploadId: 'pending-upload', status: 'pending' },
+      { status: 'initiated' }
     ])
 
+    fetch.mockResolvedValueOnce(Response.json({ uploadStatus: 'initiated' }))
     const checked = await server.inject({
       method: 'GET',
       url: `${url}?draftId=${journeyId}&check=1`,
@@ -528,7 +541,8 @@ describe('upload supporting documents routes', () => {
     expect(
       await server.app.supportingDocumentUploads.get(journeyId)
     ).toMatchObject([
-      { uploadId: 'returned-upload', status: 'pending', statusFailure: true }
+      { uploadId: 'returned-upload', status: 'pending', statusFailure: true },
+      { status: 'initiated' }
     ])
   })
 
@@ -586,7 +600,8 @@ describe('upload supporting documents routes', () => {
         status: 'ready',
         files: [{ fileId: invoice.fileId, status: 'accepted' }]
       },
-      { uploadId: 'upload-3', status: 'pending', statusFailure: true }
+      { uploadId: 'upload-3', status: 'pending', statusFailure: true },
+      { status: 'initiated' }
     ])
   })
 
@@ -614,7 +629,14 @@ describe('upload supporting documents routes', () => {
         ]
       }
     }
-    fetch.mockResolvedValueOnce(Response.json(pending))
+    const nextUrl = `${uploaderBaseUrl}/upload-and-scan/next`
+    fetch.mockResolvedValueOnce(Response.json(pending)).mockResolvedValueOnce(
+      Response.json({
+        uploadId: 'next',
+        uploadUrl: nextUrl,
+        statusUrl: '/status/next'
+      })
+    )
     const checking = await server.inject({
       method: 'GET',
       url: uploaderReturn,
@@ -625,7 +647,10 @@ describe('upload supporting documents routes', () => {
     expect(
       new URLSearchParams(uploaderReturn.split('?')[1]).get('draftId')
     ).toBe(journeyId)
-    expect(fetch.mock.lastCall[0]).toBe(`${uploaderBaseUrl}${statusPath}`)
+    expect(fetch).toHaveBeenCalledWith(
+      `${uploaderBaseUrl}${statusPath}`,
+      expect.anything()
+    )
     const $checking = load(checking.payload)
     expect($checking('table').attr('hidden')).toBeUndefined()
     const rows = $checking('table tbody tr').toArray()
@@ -641,7 +666,9 @@ describe('upload supporting documents routes', () => {
         .toArray()
         .every((tag) => $checking(tag).hasClass('govuk-tag--purple'))
     ).toBe(true)
-    expect($checking('form[enctype="multipart/form-data"]')).toHaveLength(0)
+    expect(
+      $checking('form[enctype="multipart/form-data"]').attr('action')
+    ).toBe(nextUrl)
     expect($checking('button').text()).not.toContain('Check upload status')
     const $noScripts = load(checking.payload, { scriptingEnabled: false })
     const manual = $noScripts('noscript form')
@@ -1329,7 +1356,8 @@ describe('upload supporting documents routes', () => {
       await server.app.supportingDocumentUploads.get(journeyId)
     ).toMatchObject([
       { uploadId: 'ready-upload', status: 'ready' },
-      { uploadId: 'pending-upload', status: 'pending' }
+      { uploadId: 'pending-upload', status: 'pending' },
+      { status: 'initiated' }
     ])
 
     await remove('ready-upload/file-1')
@@ -1339,13 +1367,14 @@ describe('upload supporting documents routes', () => {
         status: 'pending',
         files: [],
         removedFileIds: ['file-2']
-      }
+      },
+      expect.objectContaining({ status: 'initiated' })
     ])
 
     await remove('pending-upload')
-    expect(await server.app.supportingDocumentUploads.get(journeyId)).toEqual(
-      []
-    )
+    expect(
+      await server.app.supportingDocumentUploads.get(journeyId)
+    ).toMatchObject([{ status: 'initiated' }])
   })
 
   test('does not restore a batch removed while its status is being checked', async () => {
@@ -1359,6 +1388,7 @@ describe('upload supporting documents routes', () => {
         startedAt: new Date().toISOString()
       }
     ])
+    nextUpload = 2
     const page = await server.inject({
       method: 'GET',
       url,
@@ -1368,6 +1398,7 @@ describe('upload supporting documents routes', () => {
     receiveCookies(jar, page)
     const crumb = load(page.payload)('form input[name="crumb"]').val()
     const statusResult = Promise.withResolvers()
+    fetch.mockClear()
     fetch.mockReturnValueOnce(statusResult.promise)
 
     const checking = server.inject({
@@ -1386,9 +1417,9 @@ describe('upload supporting documents routes', () => {
         payload: { crumb, journeyId }
       })
       expect(removed.statusCode).toBe(303)
-      expect(await server.app.supportingDocumentUploads.get(journeyId)).toEqual(
-        []
-      )
+      expect(
+        await server.app.supportingDocumentUploads.get(journeyId)
+      ).toMatchObject([{ uploadId: 'upload-2', status: 'initiated' }])
     } finally {
       statusResult.resolve(Response.json({ uploadStatus: 'pending' }))
     }
@@ -1396,9 +1427,9 @@ describe('upload supporting documents routes', () => {
     const result = await checking
     expect(result.statusCode).toBe(200)
     expect(result.result).toEqual({ status: 'lost', fileStatuses: [] })
-    expect(await server.app.supportingDocumentUploads.get(journeyId)).toEqual(
-      []
-    )
+    expect(
+      await server.app.supportingDocumentUploads.get(journeyId)
+    ).toMatchObject([{ uploadId: 'upload-2', status: 'initiated' }])
   })
 
   test('does not save uploads from a stale journey form', async () => {
@@ -1482,6 +1513,7 @@ describe('upload supporting documents routes', () => {
 
     async function seed(records) {
       const jar = {}
+      nextUpload = records.length + 1
       const journeyId = await saveTransportAndCommodity(jar)
       await server.app.supportingDocumentUploads.set(journeyId, records)
       fetch.mockClear()
