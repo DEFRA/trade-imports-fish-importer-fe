@@ -45,7 +45,7 @@ For each pending batch, the module checks `GET /notification/upload-documents/st
 
 The asset HTML entry declares GOV.UK Frontend icons and manifests for Vite to emit; those files are referenced directly from templates. The application stylesheet imports GOV.UK Frontend and local styles, including `src/client/stylesheets/_commodity-details.scss`. That partial styles the commodity and species dropdowns (`app-commodity-dropdown*`, `app-commodity-option`, `app-commodity-species`), the Remove button (`app-remove-commodity`) and, from the tablet breakpoint, the species and weight column widths.
 
-The `src/client/stylesheets/_upload-documents.scss` partial styles the supporting documents table and its Remove buttons.
+The supporting documents table starts in selection order. With JavaScript, the Document name, Status and Date uploaded headers become buttons. The first activation sorts ascending and subsequent activations reverse direction. Dates use the full UTC timestamp, not the UK display string; missing dates sort last. Ties retain selection order. The active header exposes `aria-sort`, and the sort is reapplied after a status update. The `src/client/stylesheets/_upload-documents.scss` partial styles the table, sort controls and Remove buttons.
 
 ## Serving and resolving asset URLs
 

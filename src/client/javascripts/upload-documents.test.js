@@ -16,7 +16,7 @@ function setup({ canSubmit = true } = {}) {
   submitButton.hidden = false
   const progress = new FakeElement()
   const rows = new FakeElement()
-  const table = { hidden: true, tBodies: [rows] }
+  const table = { hidden: true, tBodies: [rows], querySelectorAll: () => [] }
   const upload = { querySelector: () => input }
   const template = {
     content: {
@@ -169,6 +169,51 @@ test('updates the file list and announces the count without navigating after att
   expect(results.replaceWith).toHaveBeenCalledWith(updated)
   expect(progress.textContent).toBe('1 document uploaded')
   expect(vi.getTimerCount()).toBe(0)
+})
+
+test('sorts by name, status and actual time, starting in selection order', () => {
+  const headers = ['Document name', 'Status', 'Date uploaded'].map(
+    (textContent, cellIndex) =>
+      Object.assign(new FakeElement(), { textContent, cellIndex })
+  )
+  const row = (name, status, date, timestamp) => ({
+    cells: [
+      Object.assign(new FakeElement(), {
+        textContent: name,
+        querySelector: () => null
+      }),
+      Object.assign(new FakeElement(), {
+        textContent: status,
+        querySelector: () => null
+      }),
+      { textContent: date, dataset: { timestamp } }
+    ]
+  })
+  const body = new FakeElement()
+  body.append(
+    row('z.pdf', 'Uploaded', '31/01/2026 11:00', '2026-01-31T11:00:50Z'),
+    row('a.pdf', 'Uploading', '01/02/2026 08:00', '2026-02-01T08:00:00Z'),
+    row('b.pdf', 'Uploaded', '31/01/2026 11:00', '2026-01-31T11:00:10Z')
+  )
+  const table = { tBodies: [body], querySelectorAll: () => headers }
+  stubDocument((selector) =>
+    selector === '[data-upload-table]' ? table : null
+  )
+  document.querySelectorAll = () => []
+  initUploadDocuments()
+  const names = () => body.children.map((r) => r.cells[0].textContent)
+  expect(names()).toEqual(['z.pdf', 'a.pdf', 'b.pdf'])
+  headers[0].children[0].trigger('click')
+  expect(names()).toEqual(['a.pdf', 'b.pdf', 'z.pdf'])
+  headers[1].children[0].trigger('click')
+  expect(names()).toEqual(['z.pdf', 'b.pdf', 'a.pdf'])
+  headers[2].children[0].trigger('click')
+  expect(names()).toEqual(['b.pdf', 'z.pdf', 'a.pdf'])
+  expect(headers[2].attributes.get('aria-sort')).toBe('ascending')
+  headers[2].children[0].trigger('click')
+  expect(names()).toEqual(['a.pdf', 'z.pdf', 'b.pdf'])
+  expect(headers[2].attributes.get('aria-sort')).toBe('descending')
+  expect(headers[1].attributes.has('aria-sort')).toBe(false)
 })
 
 test('stops quietly when only a removed upload is still being checked', async () => {
