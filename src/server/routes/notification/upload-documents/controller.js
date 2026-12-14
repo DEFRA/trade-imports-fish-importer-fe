@@ -340,11 +340,10 @@ async function saveUploads(request, records) {
 
 async function newUpload(request) {
   const { notification, notificationDraft } = request.app
-  const redirectUrl = `${request.server.info.protocol}://${request.info.host}${pagePath}`
   const initiation = await initiateUpload(
     notificationDraft.id,
     notification.reference,
-    redirectUrl
+    pagePath
   )
   await registerUploadSession(request, notification.id, {
     organisationId: request.auth.credentials.organisationId,

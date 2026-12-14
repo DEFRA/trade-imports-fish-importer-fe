@@ -11,7 +11,7 @@ const originalConfig = {
 const initiateArgs = [
   'draft-1',
   'GBN-FIS-26-AXN04',
-  'https://frontend.example.test/notification/upload-documents'
+  '/notification/upload-documents'
 ]
 
 beforeEach(() => {
@@ -167,15 +167,15 @@ describe('classifyUploadStatus', () => {
       )
     })
 
-    test('sends the draft context and returns resolved uploader URLs', async () => {
+    test('on CDP, sends a relative redirect and keeps the relative upload path for the browser', async () => {
       config.set('cdpEnvironment', 'dev')
       config.set('cdpUploaderUrl', 'https://uploader.example.test/')
       config.set('cdpDocumentsBucket', 'documents-bucket')
       fetch.mockResolvedValue(
         Response.json({
           uploadId: 'upload-1',
-          uploadUrl: '/upload/upload-1',
-          statusUrl: '/status/upload-1'
+          uploadUrl: '/upload-and-scan/upload-1',
+          statusUrl: 'https://uploader.example.test/status/upload-1'
         })
       )
 
@@ -183,7 +183,7 @@ describe('classifyUploadStatus', () => {
 
       expect(result).toMatchObject({
         uploadId: 'upload-1',
-        uploadUrl: 'https://uploader.example.test/upload/upload-1',
+        uploadUrl: '/upload-and-scan/upload-1',
         statusUrl: 'https://uploader.example.test/status/upload-1'
       })
       expect(result.returnId).toMatch(
@@ -197,17 +197,34 @@ describe('classifyUploadStatus', () => {
         })
       )
       const payload = JSON.parse(fetch.mock.calls[0][1].body)
-      const redirect = new URL(payload.redirect)
-      expect(redirect.origin + redirect.pathname).toBe(
-        'https://frontend.example.test/notification/upload-documents'
+      expect(payload.redirect).toBe(
+        `/notification/upload-documents?draftId=draft-1&returnId=${result.returnId}`
       )
-      expect(redirect.searchParams.get('draftId')).toBe('draft-1')
-      expect(redirect.searchParams.get('returnId')).toBe(result.returnId)
       expect(payload).toMatchObject({
         s3Bucket: 'documents-bucket',
         s3Path: 'notifications/GBN-FIS-26-AXN04',
         mimeTypes: ['application/pdf', 'image/jpeg', 'image/png']
       })
+    })
+
+    test('locally, sends the same relative redirect and gives the browser the full uploader address', async () => {
+      fetch.mockResolvedValue(
+        Response.json({
+          uploadId: 'upload-1',
+          uploadUrl: '/upload-and-scan/upload-1',
+          statusUrl: '/status/upload-1'
+        })
+      )
+
+      const result = await initiateUpload(...initiateArgs)
+
+      expect(result).toMatchObject({
+        uploadUrl: 'https://uploader.example.test/upload-and-scan/upload-1',
+        statusUrl: 'https://uploader.example.test/status/upload-1'
+      })
+      expect(JSON.parse(fetch.mock.calls[0][1].body).redirect).toBe(
+        `/notification/upload-documents?draftId=draft-1&returnId=${result.returnId}`
+      )
     })
 
     test.each([
