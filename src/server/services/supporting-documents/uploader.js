@@ -21,21 +21,20 @@ function cdpEnvironmentIsDeployed() {
   return config.get('cdpEnvironment') !== 'local'
 }
 
+// The deployed uploader only accepts a relative redirect. Locally it makes it absolute from the browser's Referer.
 export async function initiateUpload(
   draftId,
   notificationReference,
-  redirectUrl
+  redirectPath
 ) {
-  const redirect = new URL(redirectUrl)
   const returnId = randomUUID()
-  redirect.searchParams.set('draftId', draftId)
-  redirect.searchParams.set('returnId', returnId)
+  const redirect = `${redirectPath}?${new URLSearchParams({ draftId, returnId })}`
   const initiateUrl = uploaderUrl('initiate')
   const response = await fetch(initiateUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      redirect: redirect.toString(),
+      redirect,
       s3Bucket: config.get('cdpDocumentsBucket'),
       s3Path: `notifications/${notificationReference}`,
       mimeTypes: acceptedMimeTypes,
@@ -65,7 +64,10 @@ export async function initiateUpload(
   ) {
     throw new Error('CDP Uploader initiate returned an invalid status URL')
   }
-  const uploadUrl = new URL(result.uploadUrl, uploaderUrl('/')).toString()
+  // On CDP the browser posts to /upload-and-scan on our own hostname; locally it posts to the uploader directly.
+  const uploadUrl = cdpEnvironmentIsDeployed()
+    ? result.uploadUrl
+    : new URL(result.uploadUrl, uploaderUrl('/')).toString()
 
   return {
     uploadId: result.uploadId,
