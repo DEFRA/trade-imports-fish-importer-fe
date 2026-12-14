@@ -51,6 +51,20 @@ test('posts the URL-encoded form and restores controls after redirecting', async
   expect(disabled.disabled).toBe(true)
 })
 
+test('returns the next page URL from a successful save', async () => {
+  const { form, fetch } = createForm()
+  fetch.mockResolvedValue(
+    Response.json({
+      success: true,
+      redirectUrl: '/notification/review-extracted-information'
+    })
+  )
+
+  await expect(submitCommodityForm(form)).resolves.toEqual({
+    redirectUrl: '/notification/review-extracted-information'
+  })
+})
+
 test('returns a redirect without reading the response as JSON', async () => {
   const { form, fetch } = createForm()
   const response = { redirected: true, url: '/next', json: vi.fn() }

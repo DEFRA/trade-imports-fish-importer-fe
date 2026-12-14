@@ -63,7 +63,7 @@ function initCommoditySelection(form, codeInput, speciesInput, commodities) {
 
 function bindCommoditySubmission(
   form,
-  { rows, codeInput, speciesInput, weightInput, showErrors }
+  { rows, codeInput, speciesInput, weightInput, renderRows, showErrors }
 ) {
   const commoditiesInput = form.querySelector('[data-commodities]')
   let submitting = false
@@ -92,8 +92,12 @@ function bindCommoditySubmission(
       const result = await submitCommodityForm(form)
       if (result.redirectUrl) {
         window.location.assign(result.redirectUrl)
-      } else {
+      } else if (result.error) {
         showErrors([result.error])
+      } else {
+        rows.length = 0
+        renderRows()
+        showErrors([])
       }
     } catch (err) {
       console.error('Failed to save commodity details', err)
@@ -175,6 +179,7 @@ export function initCommodityDetails() {
     codeInput,
     speciesInput,
     weightInput,
+    renderRows,
     showErrors
   })
   renderRows()

@@ -29,3 +29,7 @@ _Avoid_: Country of origin, origin country
 
 **CHED reference**:
 The reference of the Common Health Entry Document (CHED-P) issued for the consignment.
+
+**Document summary entry**:
+A single extracted record listed in the document summary, or one file-only item when a file could not be processed or produced no records. Entries are counted separately even when they come from the same uploaded file. Importers see each entry as a "document".
+_Avoid_: Extracted document (a file-only entry has nothing extracted)
