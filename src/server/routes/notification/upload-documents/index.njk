@@ -77,13 +77,11 @@
         </form>
       {% else %}
         <p class="govuk-hint">{{ uploadHint }}</p>
-        {% if not hasPending %}
-          <form method="post" action="/notification/upload-documents/initiate">
-            <input type="hidden" name="crumb" value="{{ crumb }}">
-            <input type="hidden" name="journeyId" value="{{ journeyId }}">
-            {{ govukButton({ text: "Choose more files" if uploads.length else "Choose files", attributes: { id: "choose-files" } }) }}
-          </form>
-        {% endif %}
+        <form method="post" action="/notification/upload-documents/initiate">
+          <input type="hidden" name="crumb" value="{{ crumb }}">
+          <input type="hidden" name="journeyId" value="{{ journeyId }}">
+          {{ govukButton({ text: "Choose more files" if uploads.length else "Choose files", attributes: { id: "choose-files" } }) }}
+        </form>
       {% endif %}
       <p class="govuk-body" id="uploaded-documents-count">{{ uploadedCount }}</p>
 
