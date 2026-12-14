@@ -63,7 +63,62 @@ function initUploadOnSelection() {
 
 const journeyField = 'input[name="journeyId"]'
 
-async function refreshResults(journeyId) {
+const collator = new Intl.Collator('en-GB', {
+  sensitivity: 'base',
+  numeric: true
+})
+
+function compareCells(left, right, direction) {
+  if (left.dataset.timestamp !== undefined) {
+    const a = Date.parse(left.dataset.timestamp)
+    const b = Date.parse(right.dataset.timestamp)
+    if (Number.isNaN(a) || Number.isNaN(b)) {
+      return Number(Number.isNaN(a)) - Number(Number.isNaN(b))
+    }
+    return direction * (a - b)
+  }
+  const label = (cell) =>
+    (cell.querySelector('.govuk-tag') ?? cell).textContent.trim()
+  return direction * collator.compare(label(left), label(right))
+}
+
+function initSorting(sort) {
+  const table = document.querySelector('[data-upload-table]')
+  if (!table) return
+  const headers = table.querySelectorAll('th[data-sortable]')
+  const body = table.tBodies[0]
+  const selection = [...body.children]
+
+  function applySort() {
+    const { column, direction } = sort
+    for (const header of headers) header.removeAttribute('aria-sort')
+    headers[column].setAttribute(
+      'aria-sort',
+      direction === 1 ? 'ascending' : 'descending'
+    )
+    body.replaceChildren(
+      ...selection.toSorted((a, b) =>
+        compareCells(a.cells[column], b.cells[column], direction)
+      )
+    )
+  }
+
+  headers.forEach((header, column) => {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'app-upload-sort'
+    button.textContent = header.textContent.trim()
+    button.addEventListener('click', () => {
+      sort.direction = sort.column === column ? -sort.direction : 1
+      sort.column = column
+      applySort()
+    })
+    header.replaceChildren(button)
+  })
+  if (sort.column !== undefined) applySort()
+}
+
+async function refreshResults(journeyId, sort) {
   const response = await fetch(uploadPath, {
     redirect: 'error',
     cache: 'no-store'
@@ -77,9 +132,16 @@ async function refreshResults(journeyId) {
   if (!next || page.querySelector(journeyField)?.value !== journeyId) return
 
   const focusedForm = document.activeElement?.form
+  const focusedColumn =
+    document.activeElement?.closest('th[data-sortable]')?.cellIndex
   const current = document.querySelector('#upload-results')
   const restoreFocus = focusedForm && current.contains(focusedForm)
   current.replaceWith(next)
+  initSorting(sort)
+  if (focusedColumn !== undefined) {
+    const buttons = next.querySelectorAll('.app-upload-sort')
+    buttons[focusedColumn].focus({ preventScroll: true })
+  }
   if (restoreFocus) {
     const form = [...next.querySelectorAll('form')].find(
       (item) => item.action === focusedForm.action
@@ -99,7 +161,7 @@ async function refreshResults(journeyId) {
     next.querySelector('#uploaded-documents-count').textContent.trim()
 }
 
-function initStatusPolling() {
+function initStatusPolling(sort) {
   let pending = document.querySelectorAll('[data-upload-status-id]')
   if (pending.length === 0) {
     return
@@ -124,7 +186,7 @@ function initStatusPolling() {
           !['pending', 'attaching'].includes(result.status) ||
           result.fileStatuses.join(',') !== item.dataset.fileStatuses
         ) {
-          await refreshResults(journeyId)
+          await refreshResults(journeyId, sort)
           pending = document.querySelectorAll('[data-upload-status-id]')
           break
         }
@@ -146,6 +208,8 @@ function initStatusPolling() {
 }
 
 export function initUploadDocuments() {
+  const sort = {}
   initUploadOnSelection()
-  initStatusPolling()
+  initSorting(sort)
+  initStatusPolling(sort)
 }

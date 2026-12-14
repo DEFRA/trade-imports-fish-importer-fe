@@ -1782,6 +1782,10 @@ describe('upload supporting documents routes', () => {
           .map((row) => page.$(row).find('td').eq(1).text().trim())
       expect(first.statuses()).toEqual(['Uploading', 'Uploading'])
       expect(dates(first)).toEqual(['02/07/2026 10:10', '02/07/2026 10:10'])
+      expect(first.$('thead [data-sortable]')).toHaveLength(3)
+      expect(
+        first.$('tbody [data-timestamp]').first().attr('data-timestamp')
+      ).toBe('2026-07-02T09:10:00.000Z')
 
       fetch.mockResolvedValueOnce(new Response(null, { status: 200 }))
       const retried = await openPage(jar)
@@ -2244,6 +2248,34 @@ describe('upload supporting documents routes', () => {
       fetch.mock.calls.filter(([input]) =>
         String(input).includes('/documents?')
       )
+    test('restores selection order when the second batch finishes first', async () => {
+      const jar = {}
+      await saveTransportAndCommodity(jar)
+      fetch.mockResolvedValueOnce(
+        Response.json({
+          documents: [
+            {
+              ...invoice,
+              uploadId: 'second',
+              uploadStartedAt: '2026-07-02T09:10:30Z'
+            },
+            {
+              ...catchCertificate,
+              uploadId: 'first',
+              uploadStartedAt: '2026-07-02T09:10:01Z'
+            }
+          ]
+        })
+      )
+      const page = await openPage(jar)
+      expect(
+        page
+          .$('tbody th')
+          .toArray()
+          .map((cell) => page.$(cell).text().trim())
+      ).toEqual([catchCertificate.filename, invoice.filename])
+    })
+
     const restoreFailure =
       'We could not load your supporting documents. Refresh the page to try again.'
 
