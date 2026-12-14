@@ -117,23 +117,25 @@
           {% set row = rows.push([
             { text: file.filename, classes: "app-upload-file-name" },
             { html: statusCell },
-            { text: file.uploadDate or "" },
+            { text: file.uploadDate or "", attributes: { "data-timestamp": file.uploadStartedAt if file.uploadDate else "" } },
             { html: actionCell, classes: actionColumnClasses }
           ]) %}
         {% endfor %}
       {% endfor %}
+      <div class="app-upload-table-container" role="region" aria-labelledby="supporting-documents" tabindex="0">
       {{ govukTable({
         classes: "app-upload-table govuk-table--small-text-until-tablet",
         attributes: { "aria-labelledby": "supporting-documents", "data-upload-table": "", hidden: { value: not rows.length, optional: true } },
         firstCellIsHeader: true,
         head: [
-          { text: "Document name" },
-          { text: "Status" },
-          { text: "Date uploaded" },
+          { text: "Document name", attributes: { "data-sortable": "" } },
+          { text: "Status", attributes: { "data-sortable": "" } },
+          { text: "Date uploaded", attributes: { "data-sortable": "" } },
           { html: '<span class="govuk-visually-hidden">Actions</span>', classes: actionColumnClasses }
         ],
         rows: rows
       }) }}
+      </div>
 
       {% if uploadUrl %}
         <template data-upload-preview>

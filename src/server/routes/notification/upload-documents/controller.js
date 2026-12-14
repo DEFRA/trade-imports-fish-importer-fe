@@ -238,7 +238,13 @@ function restoredRecords(documents) {
       uploadStartedAt
     })
   }
-  return [...batches.values()]
+  const selectionTime = (batch) => {
+    const time = Date.parse(batch.files[0].uploadStartedAt)
+    return Number.isNaN(time) ? Number.MAX_SAFE_INTEGER : time
+  }
+  return [...batches.values()].sort(
+    (a, b) => selectionTime(a) - selectionTime(b)
+  )
 }
 
 // The FE cache is short-lived, so rows attached in earlier visits come back from the BE.
