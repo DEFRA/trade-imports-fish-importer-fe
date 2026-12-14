@@ -112,7 +112,7 @@ test('does not upload when the selection is cleared', () => {
   expect(page.input.disabled).toBe(false)
 })
 
-test('keeps checking while a ready upload is being attached and reloads once it is', async () => {
+test('updates the file list and announces the count without navigating after attachment', async () => {
   vi.useFakeTimers()
   const replace = vi.fn()
   vi.stubGlobal('window', { setTimeout, location: { replace } })
@@ -126,19 +126,49 @@ test('keeps checking while a ready upload is being attached and reloads once it 
       .mockResolvedValueOnce(
         Response.json({ status: 'ready', fileStatuses: ['accepted'] })
       )
+      .mockResolvedValueOnce(new Response('<html></html>'))
   )
-  stubDocument(() => null)
-  document.querySelectorAll = () => [
-    { dataset: { uploadStatusId: 'upload-1', fileStatuses: 'accepted' } }
-  ]
+  const results = { replaceWith: vi.fn() }
+  const progress = new FakeElement()
+  const updated = new FakeElement()
+  updated.querySelector = (selector) =>
+    selector === '#uploaded-documents-count'
+      ? { textContent: '1 document uploaded' }
+      : null
+  const fields = {
+    '#upload-results': results,
+    '[data-upload-progress]': progress,
+    'input[name="journeyId"]': { value: 'draft-1' }
+  }
+  stubDocument((selector) => fields[selector])
+  vi.stubGlobal(
+    'DOMParser',
+    class {
+      parseFromString() {
+        return {
+          querySelector: (selector) =>
+            ({
+              ...fields,
+              '#upload-results': updated
+            })[selector]
+        }
+      }
+    }
+  )
+  document.querySelectorAll = () =>
+    results.replaceWith.mock.calls.length
+      ? []
+      : [{ dataset: { uploadStatusId: 'upload-1', fileStatuses: 'accepted' } }]
   initUploadDocuments()
 
   await vi.advanceTimersByTimeAsync(3000)
   expect(replace).not.toHaveBeenCalled()
 
   await vi.advanceTimersByTimeAsync(3000)
-  expect(fetch).toHaveBeenCalledTimes(2)
-  expect(replace).toHaveBeenCalledWith('/notification/upload-documents')
+  expect(replace).not.toHaveBeenCalled()
+  expect(results.replaceWith).toHaveBeenCalledWith(updated)
+  expect(progress.textContent).toBe('1 document uploaded')
+  expect(vi.getTimerCount()).toBe(0)
 })
 
 test('stops quietly when only a removed upload is still being checked', async () => {

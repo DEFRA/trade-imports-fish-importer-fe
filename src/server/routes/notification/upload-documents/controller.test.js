@@ -328,9 +328,7 @@ describe('upload supporting documents routes', () => {
     expect(startedAtField.val()).toBe('')
     const noScriptUpload = uploadForm.find('button[data-upload-submit]')
     expect(noScriptUpload.text().trim()).toBe('Upload documents')
-    expect(uploadForm.find('[data-upload-progress]').attr('role')).toBe(
-      'status'
-    )
+    expect($('[data-upload-progress]').attr('role')).toBe('status')
     const $preview = load(
       `<table>${$('template[data-upload-preview]').html()}</table>`
     )
@@ -379,7 +377,7 @@ describe('upload supporting documents routes', () => {
       expect(errorLink.attr('href')).toBe('#choose-files')
       expect($('h1')).toHaveLength(1)
       expect(
-        $('.govuk-error-summary').nextAll('h1, .govuk-caption-l')
+        $('.govuk-error-summary').parent().nextAll('h1, .govuk-caption-l')
       ).toHaveLength(2)
       expect($.text()).toContain('Maximum file size: 10001KB per file.')
       expect($('form[enctype="multipart/form-data"]')).toHaveLength(0)
