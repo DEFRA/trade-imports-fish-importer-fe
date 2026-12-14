@@ -317,7 +317,7 @@ async function attachUploads(request, records, include = () => true) {
   )
   // Re-read so a batch removed while attaching is not restored.
   const latest = (await uploads(request)).map((record) =>
-    outcomes.has(record.uploadId)
+    !record.saved && outcomes.has(record.uploadId)
       ? { ...record, ...outcomes.get(record.uploadId) }
       : record
   )
@@ -625,11 +625,27 @@ export const removeUploadController = {
     const prerequisite = requireSavedCommodities(request, h)
     if (prerequisite) return prerequisite
     const { uploadId, fileId } = request.params
-    const records = await uploads(request)
-    const saved = fileId
-      ? records.find((record) => record.uploadId === uploadId && record.saved)
-      : null
-    if (saved?.files.some((file) => file.fileId === fileId)) {
+    let records = await uploads(request)
+    const batch = records.find((record) => record.uploadId === uploadId)
+    // A ready set may already have committed. Confirm the unchanged write before deleting.
+    if (fileId && batch && needsAttachment(batch)) {
+      records = await attachUploads(
+        request,
+        records,
+        (record) => record === batch
+      )
+      if (
+        records.some((record) => record.uploadId === uploadId && !record.saved)
+      ) {
+        return renderUploadPage(h, request, records, {
+          error: saveFailureMessage
+        }).code(statusCodes.serviceUnavailable)
+      }
+    }
+    const saved = records.find(
+      (record) => record.uploadId === uploadId && record.saved
+    )
+    if (fileId && saved?.files.some((file) => file.fileId === fileId)) {
       try {
         await removeSavedDocument(
           request,
@@ -646,6 +662,7 @@ export const removeUploadController = {
           error: 'We could not remove the document. Try again later.'
         }).code(statusCodes.serviceUnavailable)
       }
+      records = await uploads(request)
     }
     const updated = records.flatMap((record) => {
       if (record.uploadId !== uploadId) return [record]
