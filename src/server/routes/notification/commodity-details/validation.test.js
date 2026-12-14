@@ -54,7 +54,7 @@ describe('Commodity details validation', () => {
 
   test.each([
     [0.1, 0.2, 0.30000000000000004],
-    [9007199254740992, 1, 9007199254740992]
+    [100_000_000_000_000, 0.001, 100_000_000_000_000]
   ])('rejects an inexact total for %s kg and %s kg', (first, second, total) => {
     const commodities = JSON.stringify([
       {
