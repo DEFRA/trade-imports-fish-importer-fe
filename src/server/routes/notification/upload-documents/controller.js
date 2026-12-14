@@ -245,7 +245,7 @@ function restoredRecords(documents) {
 async function loadUploads(request) {
   const records = await uploads(request)
   if (records.length) {
-    return { records, cacheWasEmpty: false }
+    return { records }
   }
   try {
     const documents = await getAttachedDocuments(
@@ -257,7 +257,7 @@ async function loadUploads(request) {
     if (restored.length) {
       await saveUploads(request, restored)
     }
-    return { records: restored, cacheWasEmpty: true }
+    return { records: restored }
   } catch (error) {
     request.logger.error(
       { err: error, status: error.status },
@@ -362,7 +362,6 @@ function renderUploadPage(
   request,
   records,
   {
-    uploadUrl,
     error: summaryError,
     errorHref: summaryErrorHref = '#supporting-documents',
     fileSelectorError,
@@ -372,8 +371,9 @@ function renderUploadPage(
 ) {
   const hasPending = records.some(inProgress)
   const stuck = records.some(blocksSave)
-  const openUploadUrl =
-    uploadUrl ?? records.find(({ status }) => status === 'initiated')?.uploadUrl
+  const openUploadUrl = records.find(
+    ({ status }) => status === 'initiated'
+  )?.uploadUrl
   const selectorShown = Boolean(openUploadUrl) && !hasPending
   const error = fileSelectorError ?? tableError ?? summaryError
   // Link the summary to whichever file control is on the page (Decision 17),
@@ -490,24 +490,6 @@ export const uploadDocumentsController = {
       return restoreFailurePage(h, request, loaded.restoreFailure)
     }
     let records = loaded.records
-    let initiationFailed = false
-    if (loaded.cacheWasEmpty) {
-      let batch
-      try {
-        batch = await newUpload(request)
-      } catch (error) {
-        request.logger.error(
-          { err: error },
-          'Failed to initiate supporting document upload'
-        )
-        initiationFailed = true
-      }
-      if (batch) {
-        records = [...records, batch]
-        await saveUploads(request, records)
-      }
-    }
-
     const { draftId, returnId, uploadId, check } = request.query
     const sameDraft = draftId === request.app.notificationDraft.id
     const returned = records.find(
@@ -540,12 +522,26 @@ export const uploadDocumentsController = {
     }
     records = await attachUploads(request, records)
 
-    const open = records.find(({ status }) => status === 'initiated')
-    const page = renderUploadPage(h, request, records, {
-      uploadUrl: open?.uploadUrl,
-      ...(initiationFailed && initiationFailure)
-    })
-    return initiationFailed ? page.code(statusCodes.serviceUnavailable) : page
+    if (
+      !records.some(inProgress) &&
+      !records.some(({ status }) => status === 'initiated')
+    ) {
+      let batch
+      try {
+        batch = await newUpload(request)
+      } catch (error) {
+        request.logger.error(
+          { err: error },
+          'Failed to initiate supporting document upload'
+        )
+        return renderUploadPage(h, request, records, initiationFailure).code(
+          statusCodes.serviceUnavailable
+        )
+      }
+      records = [...records, batch]
+      await saveUploads(request, records)
+    }
+    return renderUploadPage(h, request, records)
   }
 }
 
