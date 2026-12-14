@@ -193,6 +193,45 @@ describe('upload supporting documents routes', () => {
     ).toContain(url)
   })
 
+  test('on CDP, the browser posts files to the relative upload path on this host', async () => {
+    const originalEnvironment = config.get('cdpEnvironment')
+    config.set('cdpEnvironment', 'dev')
+    const respond = fetch.getMockImplementation()
+    fetch.mockImplementation(async (input, init) =>
+      String(input).endsWith('/initiate')
+        ? Response.json({
+            ...uploaderSession,
+            uploadUrl: '/upload-and-scan/upload-1'
+          })
+        : respond(input, init)
+    )
+    try {
+      const jar = {}
+      await saveTransportAndCommodity(jar)
+      const response = await server.inject({
+        method: 'GET',
+        url,
+        auth,
+        headers: { cookie: cookieHeader(jar) }
+      })
+
+      expect(response.statusCode).toBe(200)
+      expect(
+        load(response.payload)('form[enctype="multipart/form-data"]').attr(
+          'action'
+        )
+      ).toBe('/upload-and-scan/upload-1')
+      expect(
+        response.headers['content-security-policy'].split(';')
+      ).toContainEqual(expect.stringMatching(/^ ?form-action 'self'/))
+      expect(JSON.parse(initiateCall()[1].body).redirect).toMatch(
+        /^\/notification\/upload-documents\?draftId=/
+      )
+    } finally {
+      config.set('cdpEnvironment', originalEnvironment)
+    }
+  })
+
   test('redirects direct visits to guidance', async () => {
     const response = await server.inject({ method: 'GET', url, auth })
     expect(response.statusCode).toBe(303)
@@ -555,9 +594,10 @@ describe('upload supporting documents routes', () => {
       headers: { cookie: cookieHeader(jar) }
     })
     receiveCookies(jar, page)
-    const { redirect } = JSON.parse(initiateCall()[1].body)
-    const returnUrl = new URL(redirect)
-    const uploaderReturn = returnUrl.pathname + returnUrl.search
+    const { redirect: uploaderReturn } = JSON.parse(initiateCall()[1].body)
+    expect(uploaderReturn).toMatch(
+      /^\/notification\/upload-documents\?draftId=[^&]+&returnId=[^&]+$/
+    )
     const pending = {
       uploadStatus: 'pending',
       form: {
@@ -576,7 +616,9 @@ describe('upload supporting documents routes', () => {
       headers: { cookie: cookieHeader(jar) }
     })
     expect(checking.statusCode).toBe(200)
-    expect(returnUrl.searchParams.get('draftId')).toBe(journeyId)
+    expect(
+      new URLSearchParams(uploaderReturn.split('?')[1]).get('draftId')
+    ).toBe(journeyId)
     expect(fetch.mock.lastCall[0]).toBe(`${uploaderBaseUrl}${statusPath}`)
     const $checking = load(checking.payload)
     expect($checking('table').attr('hidden')).toBeUndefined()
