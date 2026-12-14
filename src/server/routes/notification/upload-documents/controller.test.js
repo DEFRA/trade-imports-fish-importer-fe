@@ -467,7 +467,8 @@ describe('upload supporting documents routes', () => {
       await server.app.supportingDocumentUploads.get(journeyId)
     ).toMatchObject([
       { uploadId: 'returned-upload', status: 'ready', files: [] },
-      { uploadId: 'pending-upload', status: 'ready', files: [] }
+      { uploadId: 'pending-upload', status: 'ready', files: [] },
+      { status: 'initiated' }
     ])
   })
 
@@ -493,7 +494,10 @@ describe('upload supporting documents routes', () => {
     expect(load(response.payload)('table').text()).toContain('Expired')
     expect(
       await server.app.supportingDocumentUploads.get(journeyId)
-    ).toMatchObject([{ uploadId: 'old-upload', status: 'expired' }])
+    ).toMatchObject([
+      { uploadId: 'old-upload', status: 'expired' },
+      { status: 'initiated' }
+    ])
   })
 
   test('retains a returned upload as pending when its status check fails', async () => {
@@ -797,7 +801,7 @@ describe('upload supporting documents routes', () => {
     }
   )
 
-  test('keeps the absolute status URL server-side when starting another upload', async () => {
+  test('opens the next selector on return and reuses it for inline validation and initiation', async () => {
     const jar = {}
     const journeyId = await startJourney(jar)
     const page = await server.inject({
@@ -811,17 +815,31 @@ describe('upload supporting documents routes', () => {
     fetch.mockResolvedValueOnce(
       Response.json({ uploadStatus: 'ready', form: {} })
     )
-    await server.inject({
-      method: 'GET',
-      url: `${url}?uploadId=upload-1`,
-      auth,
-      headers: { cookie: cookieHeader(jar) }
-    })
     const uploadUrl = `${uploaderBaseUrl}/upload-and-scan/upload-2`
     const statusUrl = 'https://uploader.example.test/status/upload-2'
     fetch.mockClear()
     fetch.mockResolvedValueOnce(
       Response.json({ uploadId: 'upload-2', uploadUrl, statusUrl })
+    )
+    const returned = await server.inject({
+      method: 'GET',
+      url: `${url}?uploadId=upload-1`,
+      auth,
+      headers: { cookie: cookieHeader(jar) }
+    })
+    expect(load(returned.payload)('form[enctype]').attr('action')).toBe(
+      uploadUrl
+    )
+    expect(returned.payload).not.toContain(statusUrl)
+    const empty = await server.inject({
+      method: 'POST',
+      url,
+      auth,
+      headers: { cookie: cookieHeader(jar) },
+      payload: { crumb: $('form input[name="crumb"]').val(), journeyId }
+    })
+    expect(load(empty.payload)('#supporting-document-error').text()).toContain(
+      'Upload at least one document successfully before continuing'
     )
 
     const initiated = await server.inject({
@@ -837,7 +855,7 @@ describe('upload supporting documents routes', () => {
 
     expect(initiated.statusCode).toBe(200)
     expect(initiated.result).toEqual({ uploadUrl })
-    const initiatePayload = JSON.parse(fetch.mock.calls[0][1].body)
+    const initiatePayload = JSON.parse(initiateCall()[1].body)
     expect(initiatePayload.s3Bucket).toBe(documentsBucket)
     expect(fetch.mock.lastCall[0].pathname).toBe(
       `/notifications/${journeyId}/document-uploads`
@@ -903,6 +921,7 @@ describe('upload supporting documents routes', () => {
         }
       ]
       await server.app.supportingDocumentUploads.set(journeyId, readyUploads)
+      fetch.mockRejectedValueOnce(new Error('Automatic initiation failed'))
       const page = await server.inject({
         method: 'GET',
         url,
@@ -946,6 +965,7 @@ describe('upload supporting documents routes', () => {
     await server.app.supportingDocumentUploads.set(journeyId, [
       { uploadId: 'ready-upload', status: 'ready', files: [] }
     ])
+    fetch.mockRejectedValueOnce(new Error('Automatic initiation failed'))
     const page = await server.inject({
       method: 'GET',
       url,
@@ -977,7 +997,12 @@ describe('upload supporting documents routes', () => {
     const jar = {}
     const journeyId = await saveTransportAndCommodity(jar)
     const readyRecords = [
-      { uploadId: 'ready-upload', status: 'ready', files: [] }
+      { uploadId: 'ready-upload', status: 'ready', files: [] },
+      {
+        ...uploaderSession,
+        status: 'initiated',
+        startedAt: new Date().toISOString()
+      }
     ]
     await server.app.supportingDocumentUploads.set(journeyId, readyRecords)
     const checked = await server.inject({
@@ -1230,6 +1255,11 @@ describe('upload supporting documents routes', () => {
         ]
       }
     ])
+    fetch
+      .mockResolvedValueOnce(new Response(null, { status: 201 }))
+      .mockResolvedValueOnce(
+        Response.json({ ...uploaderSession, uploadId: 'upload-2' })
+      )
     const page = await server.inject({
       method: 'GET',
       url,
@@ -1238,6 +1268,7 @@ describe('upload supporting documents routes', () => {
     })
     receiveCookies(jar, page)
     const $ = load(page.payload)
+    fetch.mockResolvedValueOnce(new Response(null, { status: 204 }))
     const response = await server.inject({
       method: 'POST',
       url: '/notification/upload-documents/remove/upload-1/file-1',
@@ -1256,7 +1287,8 @@ describe('upload supporting documents routes', () => {
         status: 'ready',
         saved: true,
         files: [{ ...invoice, status: 'accepted' }]
-      }
+      },
+      expect.objectContaining({ uploadId: 'upload-2', status: 'initiated' })
     ])
   })
 
@@ -1601,9 +1633,10 @@ describe('upload supporting documents routes', () => {
 
     test('shows an error and blocks continuing when the retry also fails', async () => {
       const { jar, journeyId } = await seed([readyBatch()])
-      fetch.mockResolvedValue(new Response(null, { status: 503 }))
-
+      fetch.mockResolvedValueOnce(new Response(null, { status: 503 }))
       await openPage(jar)
+      fetch.mockResolvedValueOnce(new Response(null, { status: 503 }))
+
       const page = await openPage(jar)
 
       expect(page.statuses()).toEqual(['Uploading'])
@@ -1621,7 +1654,7 @@ describe('upload supporting documents routes', () => {
 
     test('shows an error after a conflict without retrying it', async () => {
       const { jar } = await seed([readyBatch()])
-      fetch.mockResolvedValue(new Response(null, { status: 409 }))
+      fetch.mockResolvedValueOnce(new Response(null, { status: 409 }))
 
       const first = await openPage(jar)
       const second = await openPage(jar)
@@ -1893,12 +1926,18 @@ describe('upload supporting documents routes', () => {
               }
             ]
           }),
+          {
+            ...uploaderSession,
+            uploadId: 'unused',
+            status: 'initiated',
+            startedAt: new Date().toISOString()
+          },
           pendingBatch([catchCertificate, invoice])
         ])
         const page = await openPage(jar)
         await remove(jar, journeyId, page.crumb, 'upload-1/file-1')
         await remove(jar, journeyId, page.crumb, 'upload-1/file-2')
-        fetch.mockReset()
+        fetch.mockClear()
         return { jar, journeyId, crumb: page.crumb }
       }
 
