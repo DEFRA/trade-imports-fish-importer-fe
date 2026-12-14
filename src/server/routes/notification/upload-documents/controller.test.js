@@ -1812,6 +1812,57 @@ describe('upload supporting documents routes', () => {
       })
     }
 
+    test('replays a committed set unchanged before deleting a file after a lost response', async () => {
+      const { jar, journeyId } = await seed([
+        readyBatch('upload-1', {
+          files: [catchCertificate, invoice].map((file) => ({
+            ...file,
+            status: 'accepted',
+            fileStatus: 'complete'
+          }))
+        })
+      ])
+      const defaultFetch = fetch.getMockImplementation()
+      let committed
+      fetch.mockImplementation(async (input, init) => {
+        if (init.method === 'DELETE') return new Response(null, { status: 204 })
+        if (!String(input).endsWith('/document-sets')) {
+          return defaultFetch(input, init)
+        }
+        if (committed) {
+          return new Response(null, {
+            status: committed === init.body ? 200 : 409
+          })
+        }
+        committed = init.body
+        throw new Error('Connection lost after commit')
+      })
+      const first = await openPage(jar)
+      expect(first.statuses()).toEqual(['Uploading', 'Uploading'])
+      const removed = await remove(
+        jar,
+        journeyId,
+        first.crumb,
+        'upload-1/file-1'
+      )
+      expect(removed.statusCode).toBe(303)
+      const page = await openPage(jar)
+      const calls = documentSetCalls()
+      expect(calls[1][0].pathname).toBe(calls[0][0].pathname)
+      expect(page.error()).toBe('')
+      expect(page.statuses()).toEqual(['Uploaded'])
+      expect(page.$('tbody th').text().trim()).toBe(invoice.filename)
+      expect(calls.map(([, init]) => init.method)).toEqual([
+        'POST',
+        'POST',
+        'DELETE'
+      ])
+      expect(calls[1][1].body).toBe(committed)
+      expect(calls[2][0].pathname).toBe(
+        '/document-uploads/upload-1/document-sets/files/file-1'
+      )
+    })
+
     const pendingBatch = (files, extra = {}) => ({
       uploadId: 'upload-1',
       status: 'pending',
@@ -2382,14 +2433,18 @@ describe('upload supporting documents routes', () => {
       }
     )
 
-    test('does not call the backend for a batch that has not been saved', async () => {
+    test('keeps both files without deleting if confirmation fails again during removal', async () => {
       fetch.mockResolvedValue(new Response(null, { status: 500 }))
-      const { response } = await postRemove('upload-1/file-1', [
+      const { response, records } = await postRemove('upload-1/file-1', [
         { ...savedBatch, saved: undefined }
       ])
 
-      expect(response.statusCode).toBe(303)
-      expect(fetch).not.toHaveBeenCalled()
+      expect(response.statusCode).toBe(503)
+      expect(load(response.payload)('.govuk-error-summary').text()).toContain(
+        'We could not save your supporting documents. Try again later.'
+      )
+      expect(fetch.mock.calls.map(([, init]) => init.method)).toEqual(['POST'])
+      expect(records[0].files).toEqual(savedBatch.files)
     })
   })
 })
