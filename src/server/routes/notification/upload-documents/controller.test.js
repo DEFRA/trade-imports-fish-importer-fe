@@ -2295,6 +2295,53 @@ describe('upload supporting documents routes', () => {
       expect(deleteRequest.method).toBe('DELETE')
     })
 
+    test('removes only the requested attached document after the cache is emptied', async () => {
+      const { jar, journeyId } = await seed([
+        readyBatch('upload-1', {
+          saved: true,
+          files: [catchCertificate, invoice].map((file) => ({
+            ...file,
+            status: 'accepted'
+          }))
+        })
+      ])
+      const page = await openPage(jar)
+      await server.app.supportingDocumentUploads.set(journeyId, [])
+      fetch.mockClear()
+      fetch
+        .mockResolvedValueOnce(
+          Response.json({
+            documents: [catchCertificate, invoice].map((file) => ({
+              ...file,
+              uploadId: 'upload-1',
+              uploadStartedAt: null
+            }))
+          })
+        )
+        .mockResolvedValueOnce(new Response(null, { status: 204 }))
+
+      const response = await remove(
+        jar,
+        journeyId,
+        page.crumb,
+        'upload-1/file-1'
+      )
+
+      expect(
+        fetch.mock.calls.map(([endpoint, init]) => [
+          init.method,
+          endpoint.pathname
+        ])
+      ).toEqual([
+        ['GET', `/notifications/${journeyId}/documents`],
+        ['DELETE', '/document-uploads/upload-1/document-sets/files/file-1']
+      ])
+      expect(response.statusCode).toBe(303)
+      const redirected = await openPage(jar, response.headers.location)
+      expect(redirected.$('tbody th').text().trim()).toBe(invoice.filename)
+      expect(redirected.count()).toBe('1 document uploaded')
+    })
+
     const restoreCalls = () =>
       fetch.mock.calls.filter(([input]) =>
         String(input).includes('/documents?')
@@ -2390,6 +2437,26 @@ describe('upload supporting documents routes', () => {
 
       expect(response.statusCode).toBe(500)
       expectUploadPageWithError(response, restoreFailure, false)
+    })
+
+    test('shows the upload error page rather than removing when the restore fails', async () => {
+      const jar = {}
+      const journeyId = await saveTransportAndCommodity(jar)
+      const page = await openPage(jar)
+      await server.app.supportingDocumentUploads.set(journeyId, [])
+      fetch.mockClear()
+      failRestore(() => new Response(null, { status: 503 }))
+
+      const response = await remove(
+        jar,
+        journeyId,
+        page.crumb,
+        'upload-1/file-1'
+      )
+
+      expect(response.statusCode).toBe(503)
+      expectUploadPageWithError(response, restoreFailure, false)
+      expect(fetch.mock.calls.map(([, init]) => init.method)).toEqual(['GET'])
     })
 
     test('continues from restored rows when the frontend cache is empty', async () => {

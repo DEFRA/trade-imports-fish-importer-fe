@@ -640,7 +640,13 @@ export const removeUploadController = {
       return prerequisite
     }
     const { uploadId, fileId } = request.params
-    let records = await uploads(request)
+    const loaded = fileId
+      ? await loadUploads(request)
+      : { records: await uploads(request) }
+    if (loaded.restoreFailure) {
+      return restoreFailurePage(h, request, loaded.restoreFailure)
+    }
+    let records = loaded.records
     const batch = records.find((record) => record.uploadId === uploadId)
     // A ready set may already have committed. Confirm the unchanged write before deleting.
     if (fileId && batch && needsAttachment(batch)) {
