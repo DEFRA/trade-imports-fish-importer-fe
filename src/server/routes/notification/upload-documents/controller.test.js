@@ -318,7 +318,7 @@ describe('upload supporting documents routes', () => {
     ).toBe('Upload your documents')
     expect(fileInput.attr('aria-describedby')).toBe('supporting-document-hint')
     expect($('#supporting-document-hint').text().trim()).toBe(
-      'Upload files in PDF, JPEG or PNG format. Maximum file size: 10MB per file.'
+      'Upload files in PDF, JPEG or PNG format. Maximum file size: 10MB per file. Select no more than 20 files at a time.'
     )
     expect($('#uploaded-documents-count').text().trim()).toBe(
       '0 documents uploaded'
@@ -353,7 +353,9 @@ describe('upload supporting documents routes', () => {
     const jar = {}
     await saveTransportAndCommodity(jar)
     const originalMaxFileSize = config.get('cdpUploaderMaxFileSize')
+    const originalMaxFiles = config.get('uploadMaxFilesPerSelection')
     config.set('cdpUploaderMaxFileSize', 10000001)
+    config.set('uploadMaxFilesPerSelection', 5)
     fetch
       .mockResolvedValueOnce(Response.json({ documents: [] }))
       .mockRejectedValueOnce(new Error('Uploader unavailable'))
@@ -379,7 +381,9 @@ describe('upload supporting documents routes', () => {
       expect(
         $('.govuk-error-summary').parent().nextAll('h1, .govuk-caption-l')
       ).toHaveLength(2)
-      expect($.text()).toContain('Maximum file size: 10001KB per file.')
+      expect($.text()).toContain(
+        'Maximum file size: 10001KB per file. Select no more than 5 files at a time.'
+      )
       expect($('form[enctype="multipart/form-data"]')).toHaveLength(0)
       expect(
         $('form[action="/notification/upload-documents/initiate"]')
@@ -387,6 +391,7 @@ describe('upload supporting documents routes', () => {
       expect($('#choose-files').text()).toContain('Choose files')
     } finally {
       config.set('cdpUploaderMaxFileSize', originalMaxFileSize)
+      config.set('uploadMaxFilesPerSelection', originalMaxFiles)
     }
   })
 
@@ -720,6 +725,12 @@ describe('upload supporting documents routes', () => {
         .map((row) => $completed(row).find('td').eq(1).text().trim())
     ).toEqual(['11/12/2026 09:05', '11/12/2026 09:05'])
     expect($completed('noscript')).toHaveLength(0)
+    expect(
+      completedRows.toArray().map((row) => $completed(row).find('th').data())
+    ).toEqual([
+      { fileKey: 'upload-1/file-1', fileStatus: 'Uploaded' },
+      { fileKey: 'upload-1/file-2', fileStatus: 'Rejected' }
+    ])
     const action = completedRows.first().find('td').last().find('form')
     expect(action.attr('action')).toBe(`${url}/remove/upload-1/file-1`)
     expect(action.find('button').attr('aria-label')).toBeUndefined()
