@@ -18,6 +18,7 @@ vi.mock('#/server/services/reference-data/commodities.js')
 
 const url = '/notification/commodity-details'
 const reviewUrl = '/notification/review-extracted-information'
+const uploadUrl = '/notification/upload-documents'
 const referenceData = [
   {
     code: '03021400',
@@ -354,18 +355,7 @@ describe('commodity details routes', () => {
     expect($('[data-commodity-summary] [data-rows] tr')).toHaveLength(0)
   })
 
-  test('redirects to upload supporting documents after a successful save', async () => {
-    const visit = await visitCommodityDetailsWithJourney()
-    const response = await submitCommodityDetails(
-      visit,
-      JSON.stringify(commodities)
-    )
-
-    expect(response.statusCode).toBe(303)
-    expect(response.headers.location).toBe('/notification/upload-documents')
-  })
-
-  test('patches committed commodities with an exact decimal total and redirects', async () => {
+  test('patches committed commodities with an exact decimal total and redirects to upload documents', async () => {
     const [reference] = referenceData
     getCommodities.mockResolvedValue([
       {
@@ -409,7 +399,7 @@ describe('commodity details routes', () => {
     expect(response.headers['content-type']).toContain('application/json')
     expect(response.result).toEqual({
       success: true,
-      redirectUrl: '/notification/review-extracted-information'
+      redirectUrl: uploadUrl
     })
     expect(response.headers.location).toBeUndefined()
     expect(notificationsClient.find).toHaveBeenCalledExactlyOnceWith(
@@ -450,11 +440,11 @@ describe('commodity details routes', () => {
   })
 
   test.each([
-    ['an unknown marker', { from: 'Review', reviewPage: '2' }, reviewUrl],
+    ['an unknown marker', { from: 'Review', reviewPage: '2' }, uploadUrl],
     [
       'a URL instead of the marker',
       { from: 'https://example.com', reviewPage: '2' },
-      reviewUrl
+      uploadUrl
     ],
     ['page zero', { from: 'review', reviewPage: '0' }, `${reviewUrl}?page=1`],
     [
