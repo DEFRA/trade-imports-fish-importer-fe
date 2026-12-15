@@ -1,9 +1,8 @@
 import { formatUkDateTime } from '#/common/uk-date-time.js'
-import { config } from '#/config/config.js'
 import { FileStatus } from '#/server/common/constants/file-status.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { UploadStatus } from '#/server/common/constants/upload-status.js'
-import { acceptedMimeTypes } from '#/server/services/supporting-documents/uploader.js'
+import { uploadLimits } from '#/server/services/supporting-documents/limits.js'
 import {
   attachedFiles,
   awaitingRemovalWrite,
@@ -24,23 +23,10 @@ export const initiationFailureMessage =
 export const saveFailureMessage =
   'We could not save your supporting documents. Try again later.'
 
-const fileTypeNames = {
-  'application/pdf': 'PDF',
-  'image/jpeg': 'JPEG',
-  'image/png': 'PNG'
-}
-
 function uploadDate(timestamp) {
   return timestamp && !Number.isNaN(Date.parse(timestamp))
     ? formatUkDateTime(Date.parse(timestamp))
     : ''
-}
-
-function acceptedFileTypes() {
-  const names = acceptedMimeTypes.map((type) => fileTypeNames[type] ?? type)
-  return names.length > 1
-    ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`
-    : names.join('')
 }
 
 function uploadedCount(records) {
@@ -57,14 +43,6 @@ export const noFilesSelectedMessage = 'Select at least one document to upload'
 
 export const uploadingMessage =
   'Wait for all files to finish uploading before continuing'
-
-function maximumFileSize() {
-  const bytes = config.get('cdpUploaderMaxFileSize')
-  if (bytes % 1000000 === 0) {
-    return `${bytes / 1000000}MB`
-  }
-  return `${Math.ceil(bytes / 1000)}KB`
-}
 
 export function restoreFailurePage(h, request, { statusCode, ...options }) {
   return renderUploadPage(h, request, [], options).code(statusCode)
@@ -120,6 +98,8 @@ export function renderUploadPage(h, request, records, options = {}) {
     (record) => inProgress(record) || record.pendingRemovalFileIds?.length
   )
   const errorList = validationErrors(options)
+  const { extensions, mimeTypes, formatLabel, sizeLabel, maxFiles } =
+    uploadLimits()
   return h.view('notification/upload-documents/index', {
     pageTitle: `${errorList.length ? 'Error: ' : ''}Supporting documents`,
     journeyId: request.app.notificationDraft.id,
@@ -151,7 +131,8 @@ export function renderUploadPage(h, request, records, options = {}) {
     knownUploadIds: records
       .filter(({ status }) => status !== UploadStatus.initiated)
       .map(({ uploadId }) => uploadId),
-    uploadHint: `Upload files in ${acceptedFileTypes()} format. Maximum file size: ${maximumFileSize()} per file. Select no more than ${config.get('uploadMaxFilesPerSelection')} files at a time.`,
+    uploadAccept: [...extensions, ...mimeTypes].join(','),
+    uploadHint: `Upload files in ${formatLabel} format. Maximum file size: ${sizeLabel} per file. Select no more than ${maxFiles} files at a time.`,
     uploadedCount: uploadedCount(records),
     uploadingMessage,
     fileSelectorError,

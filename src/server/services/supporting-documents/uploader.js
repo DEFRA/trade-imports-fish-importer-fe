@@ -4,9 +4,9 @@ import { FileStatus } from '#/server/common/constants/file-status.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { UploadStatus } from '#/server/common/constants/upload-status.js'
 import { isCredentialFreeHttpUrl } from '#/server/common/helpers/is-credential-free-http-url.js'
-import { virusRejectionMessage } from './content.js'
+import { rejectionMessage } from './content.js'
+import { uploadLimits } from './limits.js'
 
-export const acceptedMimeTypes = ['application/pdf', 'image/jpeg', 'image/png']
 const requestTimeoutMs = 10000
 
 function uploaderUrl(path) {
@@ -33,6 +33,7 @@ export async function initiateUpload(
   const returnId = randomUUID()
   const redirect = `${redirectPath}?${new URLSearchParams({ draftId, returnId })}`
   const initiateUrl = uploaderUrl('initiate')
+  const { mimeTypes, maxFileSize } = uploadLimits()
   const response = await fetch(initiateUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -40,8 +41,8 @@ export async function initiateUpload(
       redirect,
       s3Bucket: config.get('cdpDocumentsBucket'),
       s3Path: `notifications/${notificationReference}`,
-      mimeTypes: acceptedMimeTypes,
-      maxFileSize: config.get('cdpUploaderMaxFileSize')
+      mimeTypes,
+      maxFileSize
     }),
     signal: AbortSignal.timeout(requestTimeoutMs)
   })
@@ -94,7 +95,7 @@ export async function getUploadStatus(statusUrl) {
 }
 
 // CDP applies the accepted types and size limit sent on initiate, so its file status is final.
-function classifyFile(file) {
+function classifyFile(file, limits) {
   const {
     fileId,
     filename,
@@ -126,12 +127,21 @@ function classifyFile(file) {
     return { ...details, status: FileStatus.accepted }
   }
   if (fileStatus === FileStatus.rejected) {
+    // Show the FISB-79 reason for the uploader's error code, never the uploader's own virus message.
+    const reason = rejectionMessage(errorCode, limits) ?? errorMessage
     return {
-      ...details,
+      fileId,
+      filename,
       status: FileStatus.rejected,
-      ...(errorCode === 'FILE_VIRUS'
-        ? { errorMessage: virusRejectionMessage }
-        : errorMessage && { errorMessage })
+      errorCode,
+      ...(reason && { errorMessage: reason }),
+      // A rejected file stays in quarantine, so its storage location is never saved.
+      uploadFile: {
+        ...uploadFile,
+        s3Key: undefined,
+        s3Bucket: undefined,
+        errorMessage: reason
+      }
     }
   }
   return { ...details, status: FileStatus.pending }
@@ -162,11 +172,12 @@ export function classifyUploadStatus({ uploadStatus, form }) {
     throw new Error('CDP Uploader returned an unknown upload status')
   }
   const uploadStartedAt = selectionTime(form?.uploadStartedAt)
+  const limits = uploadLimits()
   const files = Object.values(form ?? {})
     .flat()
     .filter((field) => typeof field?.fileId === 'string')
     .map((file) => ({
-      ...classifyFile(file),
+      ...classifyFile(file, limits),
       uploadStartedAt
     }))
   const ready =

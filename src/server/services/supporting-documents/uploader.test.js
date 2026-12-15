@@ -65,6 +65,50 @@ describe('classifyUploadStatus', () => {
     })
   })
 
+  test.each([
+    ['FILE_EMPTY', 'The selected file is empty'],
+    ['FILE_TOO_LARGE', 'The selected file must be smaller than 10MB'],
+    ['FILE_INVALID_TYPE', 'The selected file must be a PDF, JPEG or PNG'],
+    [
+      'FILE_UPLOAD_FAILED',
+      'The selected file could not be uploaded – try again'
+    ],
+    ['FILE_DOWNLOAD_FAILED', 'The selected file could not be downloaded']
+  ])(
+    'maps %s to the supporting documents message',
+    (errorCode, errorMessage) => {
+      const result = classifyUploadStatus({
+        uploadStatus: 'ready',
+        form: {
+          file: {
+            fileId: 'rejected-file',
+            filename: 'document.pdf',
+            fileStatus: 'rejected',
+            hasError: true,
+            errorCode,
+            errorMessage: 'Upstream diagnostic',
+            s3Key: 'quarantine/rejected-file',
+            s3Bucket: 'quarantine'
+          }
+        }
+      })
+
+      expect(result.files[0]).toMatchObject({
+        status: 'rejected',
+        errorCode,
+        errorMessage,
+        uploadFile: {
+          fileStatus: 'rejected',
+          errorCode,
+          errorMessage
+        }
+      })
+      expect(JSON.stringify(result.files[0].uploadFile)).not.toContain(
+        'quarantine'
+      )
+    }
+  )
+
   test('takes each file status from CDP without re-checking its format', () => {
     const result = classifyUploadStatus({
       uploadStatus: 'pending',
