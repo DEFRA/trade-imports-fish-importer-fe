@@ -176,29 +176,50 @@ async function refreshResults(journeyId, sort) {
     form.setAttribute('action', action)
   }
 
-  const focusedForm = document.activeElement?.form
-  const focusedColumn =
-    document.activeElement?.closest('th[data-sortable]')?.cellIndex
   const current = document.querySelector('#upload-results')
+  const focused = document.activeElement
+  const restoreFocus = focused && current.contains(focused)
+  const focusedForm = focused?.form
+  const focusedColumn = focused?.closest('th[data-sortable]')?.cellIndex
+  const container = current.querySelector?.('.app-upload-table-container')
+  const scrollLeft = container?.scrollLeft
   const changes = statusChanges(
     displayedStatuses(current),
     displayedStatuses(next)
   )
-  const restoreFocus = focusedForm && current.contains(focusedForm)
   current.replaceWith(next)
   initSorting(sort)
-  if (focusedColumn !== undefined) {
-    const buttons = next.querySelectorAll('.app-upload-sort')
-    buttons[focusedColumn].focus({ preventScroll: true })
+  const nextContainer = next.querySelector?.('.app-upload-table-container')
+  if (nextContainer && scrollLeft !== undefined) {
+    nextContainer.scrollLeft = scrollLeft
   }
   if (restoreFocus) {
-    const form = [...next.querySelectorAll('form')].find(
-      (item) => item.action === focusedForm.action
-    )
-    const target =
-      form?.querySelector('button') ??
-      next.querySelector('#supporting-documents')
-    target.focus({ preventScroll: true })
+    const table = next.querySelector(uploadTableSelector)
+    let target
+    if (table && !table.hidden) {
+      if (focused === container) {
+        target = nextContainer
+      } else if (focusedColumn !== undefined) {
+        target = next.querySelectorAll('.app-upload-sort')[focusedColumn]
+      } else if (focusedForm) {
+        const form = [...next.querySelectorAll('form')].find(
+          (item) => item.action === focusedForm.action
+        )
+        target = form?.querySelector('button')
+      } else if (focused.id) {
+        target = [...next.querySelectorAll('[id]')].find(
+          (item) => item.id === focused.id
+        )
+      }
+    }
+    if (
+      !target ||
+      target.disabled ||
+      target.closest?.('[hidden], [inert], [aria-hidden="true"]')
+    ) {
+      target = next.querySelector('#supporting-documents')
+    }
+    target?.focus({ preventScroll: true })
   }
   const errors = page.querySelector('#upload-errors')
   if (errors) {

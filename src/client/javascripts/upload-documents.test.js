@@ -345,6 +345,141 @@ test.each([
   }
 )
 
+function setupResultsRefresh({
+  focus,
+  empty = false,
+  disabled = false,
+  missing = false
+}) {
+  vi.useFakeTimers()
+  vi.stubGlobal('window', { setTimeout })
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ status: 'ready', fileStatuses: ['accepted'] })
+      )
+      .mockResolvedValueOnce(new Response('<html></html>'))
+  )
+  const oldContainer = { scrollLeft: 125, closest: () => null }
+  const newContainer = { scrollLeft: 0, focus: vi.fn() }
+  const oldForm = { action: 'https://example.test/remove/file-1' }
+  const button = { focus: vi.fn(), disabled, closest: () => null }
+  const newForm = {
+    action: oldForm.action,
+    querySelector: () => button
+  }
+  const sortButton = { focus: vi.fn(), closest: () => null }
+  const heading = { focus: vi.fn() }
+  const active = {
+    container: oldContainer,
+    remove: { form: oldForm, closest: () => null },
+    sort: { closest: () => ({ cellIndex: 1 }) },
+    outside: { closest: () => null }
+  }[focus]
+  const results = {
+    contains: (element) => element !== active || focus !== 'outside',
+    querySelector: (selector) =>
+      selector === '.app-upload-table-container' ? oldContainer : null,
+    querySelectorAll: () => [],
+    replaceWith: vi.fn()
+  }
+  const table = { hidden: empty }
+  const updated = {
+    querySelector: (selector) =>
+      ({
+        '.app-upload-table-container': newContainer,
+        '[data-upload-table]': table,
+        '#supporting-documents': heading,
+        '#uploaded-documents-count': { textContent: '1 document uploaded' }
+      })[selector],
+    querySelectorAll: (selector) =>
+      ({
+        '[data-file-key]': [],
+        form: empty || missing ? [] : [newForm],
+        '.app-upload-sort': [null, sortButton]
+      })[selector] ?? []
+  }
+  const fields = {
+    '#upload-results': results,
+    '[data-upload-progress]': new FakeElement(),
+    'input[name="journeyId"]': { value: 'draft-1' }
+  }
+  stubDocument((selector) => fields[selector])
+  document.activeElement = active
+  document.querySelectorAll = () => [
+    { dataset: { uploadStatusId: 'upload-1', fileStatuses: 'pending' } }
+  ]
+  vi.stubGlobal(
+    'DOMParser',
+    class {
+      parseFromString() {
+        return {
+          querySelector: (selector) =>
+            ({
+              '#upload-results': updated,
+              'input[name="journeyId"]': { value: 'draft-1' }
+            })[selector]
+        }
+      }
+    }
+  )
+  initUploadDocuments()
+  return { newContainer, button, sortButton, heading }
+}
+
+test.each([
+  ['container', 'newContainer'],
+  ['remove', 'button'],
+  ['sort', 'sortButton']
+])(
+  'preserves scroll and restores %s focus after refresh',
+  async (focus, target) => {
+    const page = setupResultsRefresh({ focus })
+
+    await vi.advanceTimersByTimeAsync(3000)
+
+    expect(page.newContainer.scrollLeft).toBe(125)
+    expect(page[target].focus).toHaveBeenCalledWith({ preventScroll: true })
+  }
+)
+
+test.each(['container', 'remove', 'sort'])(
+  'focuses the heading when the table becomes empty while %s is focused',
+  async (focus) => {
+    const page = setupResultsRefresh({ focus, empty: true })
+
+    await vi.advanceTimersByTimeAsync(3000)
+
+    expect(page.heading.focus).toHaveBeenCalledWith({ preventScroll: true })
+    expect(page.newContainer.focus).not.toHaveBeenCalled()
+    expect(page.sortButton.focus).not.toHaveBeenCalled()
+  }
+)
+
+test.each(['disabled', 'missing'])(
+  'focuses the heading when the matching Remove button is %s',
+  async (state) => {
+    const page = setupResultsRefresh({ focus: 'remove', [state]: true })
+
+    await vi.advanceTimersByTimeAsync(3000)
+
+    expect(page.heading.focus).toHaveBeenCalledWith({ preventScroll: true })
+    expect(page.button.focus).not.toHaveBeenCalled()
+  }
+)
+
+test('does not steal focus from outside the refreshed results', async () => {
+  const page = setupResultsRefresh({ focus: 'outside' })
+
+  await vi.advanceTimersByTimeAsync(3000)
+
+  expect(page.newContainer.scrollLeft).toBe(125)
+  expect(page.heading.focus).not.toHaveBeenCalled()
+  expect(page.newContainer.focus).not.toHaveBeenCalled()
+})
+
 test('keeps checking a slow scan without asking for a reload until the upload expires', async () => {
   vi.useFakeTimers()
   vi.stubGlobal('window', { setTimeout, location: { replace: vi.fn() } })
