@@ -81,7 +81,16 @@
         <form method="post" action="/notification/upload-documents/initiate">
           <input type="hidden" name="crumb" value="{{ crumb }}">
           <input type="hidden" name="journeyId" value="{{ journeyId }}">
-          {{ govukButton({ text: "Choose more files" if uploads.length else "Choose files", attributes: { id: "choose-files" } }) }}
+          {% if fileSelectorError %}
+            <p class="govuk-error-message" id="choose-files-error"><span class="govuk-visually-hidden">Error:</span> {{ fileSelectorError }}</p>
+          {% endif %}
+          {{ govukButton({
+            text: "Choose more files" if uploads.length else "Choose files",
+            attributes: {
+              id: "choose-files",
+              "aria-describedby": { value: "choose-files-error" if fileSelectorError else false, optional: true }
+            }
+          }) }}
         </form>
       {% endif %}
       <p class="govuk-visually-hidden" role="status" data-upload-progress></p>

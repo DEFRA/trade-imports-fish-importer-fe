@@ -389,6 +389,8 @@ describe('upload supporting documents routes', () => {
         $('form[action="/notification/upload-documents/initiate"]')
       ).toHaveLength(1)
       expect($('#choose-files').text()).toContain('Choose files')
+      expect($('#choose-files').attr('aria-describedby')).toBeUndefined()
+      expect($('#choose-files-error')).toHaveLength(0)
     } finally {
       config.set('cdpUploaderMaxFileSize', originalMaxFileSize)
       config.set('uploadMaxFilesPerSelection', originalMaxFiles)
@@ -679,6 +681,48 @@ describe('upload supporting documents routes', () => {
     expect(manual.find('input[name="draftId"]').val()).toBe(journeyId)
     expect(manual.find('input[name="check"]').val()).toBe('1')
     expect(manual.find('button').text().trim()).toBe('Check upload status')
+
+    fetch.mockResolvedValueOnce(
+      Response.json({
+        uploadStatus: 'pending',
+        form: {
+          file: [
+            { ...catchCertificate, fileStatus: 'complete' },
+            { ...invoice, fileStatus: 'pending' }
+          ]
+        }
+      })
+    )
+    const partiallyScanned = await server.inject({
+      method: 'GET',
+      url: `${url}/status/upload-1`,
+      auth,
+      headers: { cookie: cookieHeader(jar) }
+    })
+    expect(partiallyScanned.result).toEqual({
+      status: 'pending',
+      fileStatuses: ['accepted', 'pending']
+    })
+    const partialPage = await server.inject({
+      method: 'GET',
+      url,
+      auth,
+      headers: { cookie: cookieHeader(jar) }
+    })
+    const $partial = load(partialPage.payload)
+    expect(
+      $partial('table tbody tr')
+        .toArray()
+        .map((row) => $partial(row).find('.govuk-tag').text().trim())
+    ).toEqual(['Uploading', 'Uploading'])
+    expect(
+      $partial('table tbody th')
+        .toArray()
+        .map((cell) => $partial(cell).attr('data-file-status'))
+    ).toEqual(['Uploading', 'Uploading'])
+    expect($partial('#uploaded-documents-count').text().trim()).toBe(
+      '0 documents uploaded'
+    )
 
     fetch.mockResolvedValueOnce(
       Response.json({
@@ -1155,6 +1199,42 @@ describe('upload supporting documents routes', () => {
     expect(errorPage('#supporting-document-error').text().trim()).toBe(
       `Error: ${message}`
     )
+  })
+
+  test('shows an associated inline error when saving without an available file picker', async () => {
+    const jar = {}
+    const journeyId = await saveTransportAndCommodity(jar)
+    fetch
+      .mockResolvedValueOnce(Response.json({ documents: [] }))
+      .mockRejectedValueOnce(new Error('Uploader unavailable'))
+    const page = await server.inject({
+      method: 'GET',
+      url,
+      auth,
+      headers: { cookie: cookieHeader(jar) }
+    })
+    receiveCookies(jar, page)
+
+    const response = await server.inject({
+      method: 'POST',
+      url,
+      auth,
+      headers: { cookie: cookieHeader(jar) },
+      payload: {
+        crumb: load(page.payload)('form input[name="crumb"]').val(),
+        journeyId
+      }
+    })
+    const message =
+      'Upload at least one document successfully before continuing'
+    expect(response.statusCode).toBe(400)
+    expectUploadPageWithError(response, message)
+    const $ = load(response.payload)
+    expect($('.govuk-error-summary__list a').attr('href')).toBe('#choose-files')
+    expect($('#choose-files').attr('aria-describedby')).toBe(
+      'choose-files-error'
+    )
+    expect($('#choose-files-error').text().trim()).toBe(`Error: ${message}`)
   })
 
   test('redirects uploads and save before commodity details are saved', async () => {
