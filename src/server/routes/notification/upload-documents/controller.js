@@ -13,6 +13,7 @@ import { removeUpload, resumeSavedRemovals } from './removal.js'
 import {
   attachUploads,
   canCheck,
+  newlyReturnedUploadId,
   recoverPickers,
   refreshPageUploads,
   refreshRemovedBatches,
@@ -83,6 +84,7 @@ export const uploadDocumentsController = retryableOnContention({
       return restoreFailurePage(h, request, loaded.restoreFailure)
     }
     const resumed = await resumeSavedRemovals(request, loaded.records)
+    const returnedUploadId = newlyReturnedUploadId(request, resumed.records)
     const refreshed = await discardEmptyUploads(
       request,
       await refreshPageUploads(request, resumed.records)
@@ -105,7 +107,7 @@ export const uploadDocumentsController = retryableOnContention({
       openUpload = opened.openUpload
       uploadsUnavailable = opened.unavailable === true
     }
-    const picker = { openUpload, uploadsUnavailable }
+    const picker = { openUpload, uploadsUnavailable, returnedUploadId }
     if (resumed.removalFailed) {
       return renderUploadPage(h, request, records, {
         ...removalFailure,
