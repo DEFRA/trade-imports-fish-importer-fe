@@ -44,6 +44,27 @@ describe('classifyUploadStatus', () => {
     )
   })
 
+  test('uses the safe message for a virus-rejected file', () => {
+    const result = classifyUploadStatus({
+      uploadStatus: 'ready',
+      form: {
+        file: {
+          fileId: 'unsafe-file',
+          filename: 'document.pdf',
+          fileStatus: 'rejected',
+          errorCode: 'FILE_VIRUS',
+          errorMessage: 'The selected file contains a virus'
+        }
+      }
+    })
+
+    expect(result.files[0]).toMatchObject({
+      status: 'rejected',
+      errorMessage:
+        'This file could not be uploaded. Try a different file, or contact us if this keeps happening'
+    })
+  })
+
   test('takes each file status from CDP without re-checking its format', () => {
     const result = classifyUploadStatus({
       uploadStatus: 'pending',
