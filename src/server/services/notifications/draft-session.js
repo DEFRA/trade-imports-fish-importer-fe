@@ -94,6 +94,17 @@ export async function loadSavedDraft(request, draft, options) {
   return draft ? loadDraft(request, draft, options) : null
 }
 
+function createDraft(request, draft, payload) {
+  const credentials = request.auth?.credentials
+  if (credentials?.role === 'importer-agent') {
+    if (typeof credentials.userId !== 'string' || !credentials.userId.trim()) {
+      throw new Error('No signed-in importer agent user ID')
+    }
+    payload.createdBy = { userId: credentials.userId, actingAs: 'AGENT' }
+  }
+  return notificationsClient.create(request, draft.id, payload)
+}
+
 export async function saveDraft(request, mode, draft, existing) {
   draft ??= await currentDraft(request)
   if (!draft) {
@@ -110,16 +121,9 @@ export async function saveDraft(request, mode, draft, existing) {
     organisationId: organisationOf(request),
     notification: { transport: { mode } }
   }
-  const credentials = request.auth?.credentials
-  if (!existing && credentials?.role === 'importer-agent') {
-    if (typeof credentials.userId !== 'string' || !credentials.userId.trim()) {
-      throw new Error('No signed-in importer agent user ID')
-    }
-    payload.createdBy = { userId: credentials.userId, actingAs: 'AGENT' }
-  }
   const notification = existing
     ? await notificationsClient.update(request, draft.id, payload)
-    : await notificationsClient.create(request, draft.id, payload)
+    : await createDraft(request, draft, payload)
   if (existing && notification.reference !== existing.reference) {
     throw new Error('Draft reference has unexpectedly changed during save')
   }

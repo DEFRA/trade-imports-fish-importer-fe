@@ -194,6 +194,49 @@ describe('Confirming a notification', () => {
     expect(response.headers.location).toBe(summaryUrl)
   })
 
+  test('an unsaved journey is sent to transport details from declaration', async () => {
+    await post(guidanceUrl, await visit(guidanceUrl))
+
+    const response = await visit(declarationUrl)
+
+    expect(response.statusCode).toBe(303)
+    expect(response.headers.location).toBe(transportUrl)
+  })
+
+  test('a user with another role cannot read the declaration', async () => {
+    await startDraft()
+    await openDeclaration()
+    activeAuth = {
+      ...auth,
+      credentials: { ...auth.credentials, role: 'other-role' }
+    }
+
+    expect((await visit(declarationUrl)).statusCode).toBe(403)
+  })
+
+  test('an initial draft read failure is not presented as a submission retry', async () => {
+    await startDraft()
+    await openDeclaration()
+    backend.mockRejectedValueOnce(new TypeError('Connection failed'))
+
+    const response = await visit(declarationUrl)
+
+    expect(response.statusCode).toBe(500)
+    expect(response.payload).not.toContain('Try again to check')
+    expect(submit).not.toHaveBeenCalled()
+  })
+
+  test('a draft without a saved version cannot produce a declaration form', async () => {
+    await startDraft()
+    await continueFromSummary()
+    delete record.concurrencyToken
+
+    const response = await visit(declarationUrl)
+
+    expect(response.statusCode).toBe(500)
+    expect(cheerio.load(response.payload)('#confirmation')).toHaveLength(0)
+  })
+
   test('an importer agent submits an agency draft and sees its FIS reference', async () => {
     activeAuth = agentAuth
     await startDraft()
@@ -243,6 +286,21 @@ describe('Confirming a notification', () => {
     expect(record.status).toBe('DRAFT')
   })
 
+  test('an agent form cannot submit if the saved draft no longer records an agent creator', async () => {
+    activeAuth = agentAuth
+    await startDraft()
+    const page = await openDeclaration()
+    delete record.createdBy
+
+    const response = await postError(page, { confirmation: 'yes' })
+
+    expect(response.statusCode).toBe(422)
+    expect(
+      cheerio.load(response.payload)('.govuk-error-summary').text()
+    ).toContain('This draft cannot be submitted by an importer agent.')
+    expect(submit).not.toHaveBeenCalled()
+  })
+
   test.each(['prod', 'preview'])(
     'the summary opens declaration without submitting in %s',
     async (environment) => {
@@ -281,6 +339,21 @@ describe('Confirming a notification', () => {
       'Confirm the declaration before continuing'
     )
     expect($('#confirmation-error').text()).toContain(summaryError.text())
+    expect(submit).not.toHaveBeenCalled()
+  })
+
+  test('a declaration error from an earlier version is replaced with a fresh confirmation prompt', async () => {
+    await startDraft()
+    const page = await openDeclaration()
+    const unchecked = await post(declarationUrl, page)
+    record = { ...record, concurrencyToken: 1 }
+
+    const response = await visit(unchecked.headers.location)
+    const $ = cheerio.load(response.payload)
+
+    expect(response.statusCode).toBe(409)
+    expect($('.govuk-error-summary').text()).toContain('has changed')
+    expect($('#confirmation').is(':checked')).toBe(false)
     expect(submit).not.toHaveBeenCalled()
   })
 
@@ -362,6 +435,39 @@ describe('Confirming a notification', () => {
     expect(submit).toHaveBeenCalledTimes(1)
   })
 
+  test('does not confirm a rejected submission when the saved record has a different signer', async () => {
+    await startDraft()
+    const page = await openDeclaration()
+    const save = submit.getMockImplementation()
+    submit.mockImplementationOnce(async (payload) => {
+      await save({ ...payload, acceptedByUserId: 'another-signer' })
+      return Response.json(record)
+    })
+
+    const response = await post(declarationUrl, page, { confirmation: 'yes' })
+
+    expect(response.statusCode).toBe(500)
+    expect(response.headers.location).toBeUndefined()
+    expect(response.payload).not.toContain('Import notification submitted')
+    expect(submit).toHaveBeenCalledTimes(1)
+  })
+
+  test('does not confirm a successful submission response with a different draft reference', async () => {
+    await startDraft()
+    const page = await openDeclaration()
+    const save = submit.getMockImplementation()
+    submit.mockImplementationOnce(async (payload) => {
+      await save(payload)
+      return Response.json({ ...record, reference: 'GBN-FIS-26-OTHER' })
+    })
+
+    const response = await post(declarationUrl, page, { confirmation: 'yes' })
+
+    expect(response.statusCode).toBe(500)
+    expect(response.headers.location).toBeUndefined()
+    expect(response.payload).not.toContain('Import notification submitted')
+  })
+
   test('an unready draft explains what to correct instead of offering a retry', async () => {
     await startDraft()
     const page = await openDeclaration()
@@ -375,7 +481,9 @@ describe('Confirming a notification', () => {
             '/notification/ched/reference': 'required',
             '/notification/countryOfExport': 'required',
             '/notification/exportRegion': 'required',
-            '/notification/commodities/0/species': 'required'
+            '/notification/commodities/0/species': 'required',
+            '/notification/contact': 'invalid',
+            '/unexpected': 'invalid'
           }
         },
         { status: 422 }
@@ -389,6 +497,9 @@ describe('Confirming a notification', () => {
     expect(response.statusCode).toBe(422)
     expect(summary.text()).toContain(
       'Check the port of entry and expected arrival'
+    )
+    expect(summary.text()).toContain(
+      'Check the other details in your notification'
     )
     expect(
       summary
@@ -496,6 +607,7 @@ describe('Confirming a notification', () => {
       backend
         .mockRejectedValueOnce(new TypeError('Connection failed'))
         .mockRejectedValueOnce(new TypeError('Connection failed'))
+        .mockRejectedValueOnce(new TypeError('Connection failed'))
       throw new DOMException('Timed out', 'TimeoutError')
     })
 
@@ -507,13 +619,42 @@ describe('Confirming a notification', () => {
     )
     expect($('main button').text().trim()).toBe('Try again')
 
-    const retried = await post(declarationUrl, response, {
+    const unavailable = await post(declarationUrl, response, {
+      confirmation: 'yes'
+    })
+    expect(unavailable.statusCode).toBe(303)
+    expect(unavailable.headers.location).toMatch(
+      /^\/notification\/declaration\?result=/
+    )
+    expect(submit).toHaveBeenCalledTimes(1)
+
+    const retryPage = await visit(unavailable.headers.location)
+    expect(retryPage.statusCode).toBe(503)
+    const retried = await post(declarationUrl, retryPage, {
       confirmation: 'yes'
     })
     expect(retried.headers.location).toBe(
       `/notification/confirmation/${record.id}`
     )
     expect(submit.mock.calls[1][0]).toEqual(submit.mock.calls[0][0])
+  })
+
+  test('a missing record during timeout recovery leaves the outcome unconfirmed', async () => {
+    await startDraft()
+    const page = await openDeclaration()
+    submit.mockImplementationOnce(async () => {
+      await server.app.savedNotificationDrafts.drop(record.id)
+      backend.mockResolvedValueOnce(new Response(null, { status: 404 }))
+      throw new DOMException('Timed out', 'TimeoutError')
+    })
+
+    const response = await postError(page, { confirmation: 'yes' })
+
+    expect(response.statusCode).toBe(503)
+    expect(
+      cheerio.load(response.payload)('.govuk-error-summary').text()
+    ).toContain('We could not check whether your notification was submitted')
+    expect(submit).toHaveBeenCalledTimes(1)
   })
 
   test('a newer draft version cannot be submitted using the form shown for the older version', async () => {

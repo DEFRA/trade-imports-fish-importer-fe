@@ -203,6 +203,39 @@ describe('notification draft session', () => {
     expect((await currentDraft(request)).id).toBe(id)
   })
 
+  test.each([undefined, '  '])(
+    'does not create an agent draft without a valid user ID (%j)',
+    async (userId) => {
+      Object.assign(request.auth.credentials, {
+        role: 'importer-agent',
+        userId
+      })
+      await beginJourney()
+
+      await expect(saveDraft(request, 'AIR_FREIGHT')).rejects.toThrow(
+        'No signed-in importer agent user ID'
+      )
+      expect(notificationsClient.create).not.toHaveBeenCalled()
+    }
+  )
+
+  test('rejects an editable draft read or save for a submitted notification', async () => {
+    await beginJourney()
+    notificationsClient.find.mockResolvedValue({
+      ...saved(journeyId),
+      status: 'SUBMITTED'
+    })
+
+    await expect(loadDraft(request)).rejects.toThrow(
+      'A submitted notification is not an editable draft'
+    )
+    await expect(saveDraft(request, 'ROAD_VEHICLE')).rejects.toThrow(
+      'A submitted notification is not an editable draft'
+    )
+    expect(notificationsClient.update).not.toHaveBeenCalled()
+    expect(notificationsClient.create).not.toHaveBeenCalled()
+  })
+
   test.each(['VESSEL', 'AIR_FREIGHT', 'ROAD_VEHICLE'])(
     'updates %s with only canonical transport details, including unchanged saves',
     async (mode) => {

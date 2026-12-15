@@ -192,6 +192,44 @@ describe('notificationsClient', () => {
     ).rejects.toMatchObject({ status, problem })
   })
 
+  test('rejects a submission problem whose status differs from the HTTP status', async () => {
+    fetchMock.mockResolvedValue(
+      Response.json({ status: 409, title: 'Conflict' }, { status: 422 })
+    )
+
+    await expect(
+      notificationsClient.submit(signedInRequest, id, {
+        concurrencyToken: 2,
+        declaration
+      })
+    ).rejects.toThrow(
+      'Notification submission problem does not match the HTTP status'
+    )
+  })
+
+  test.each([
+    ['a different role', { role: 'other-role' }],
+    ['a missing user ID', { userId: undefined }],
+    ['a missing organisation', { organisationId: undefined }]
+  ])('does not send a submission with %s', async (_label, credentials) => {
+    const invalidRequest = {
+      ...signedInRequest,
+      auth: {
+        credentials: { ...signedInRequest.auth.credentials, ...credentials }
+      }
+    }
+
+    await expect(
+      notificationsClient.submit(invalidRequest, id, {
+        concurrencyToken: 2,
+        declaration
+      })
+    ).rejects.toThrow(
+      'Only a signed-in importer or agent can submit a notification'
+    )
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   test('does not send an agent submission without an agency name', async () => {
     const agent = {
       ...signedInRequest,
@@ -209,6 +247,39 @@ describe('notificationsClient', () => {
       })
     ).rejects.toThrow('No signed-in importer agent organisation name')
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  test('rejects a successful agent submission response naming a different agency', async () => {
+    const agencyRequest = {
+      ...signedInRequest,
+      auth: {
+        credentials: {
+          ...signedInRequest.auth.credentials,
+          role: 'importer-agent',
+          organisationName: 'Harbourgate Customs Services Ltd'
+        }
+      }
+    }
+    fetchMock.mockResolvedValue(
+      Response.json({
+        ...submittedNotification,
+        createdBy: { userId: 'original-agent', actingAs: 'AGENT' },
+        notification: {
+          ...submittedNotification.notification,
+          agent: { name: 'Another Agency' },
+          responsibleParty: 'AGENT'
+        }
+      })
+    )
+
+    await expect(
+      notificationsClient.submit(agencyRequest, id, {
+        concurrencyToken: 2,
+        declaration
+      })
+    ).rejects.toThrow(
+      'Notification API response does not match the submitting agency'
+    )
   })
 
   test('sends the minimal canonical transport body and creation key, with tracing and a timeout', async () => {

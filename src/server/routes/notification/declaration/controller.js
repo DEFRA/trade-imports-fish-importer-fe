@@ -4,7 +4,8 @@ import { config } from '#/config/config.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import {
   NotificationSubmissionError,
-  notificationsClient
+  notificationsClient,
+  verifyRecoveredSubmission
 } from '#/server/services/notifications/client.js'
 import { loadSavedDraft } from '#/server/services/notifications/draft-session.js'
 import { confirmationUrl } from '../guard.js'
@@ -163,6 +164,14 @@ function requestedFailure(request, draft) {
   return null
 }
 
+function canRetryAfterReadFailure(request, draft, handoff, failure) {
+  return (
+    handoff?.id === draft.id &&
+    failure?.checked &&
+    failure.proof === declarationProof(request, failure)
+  )
+}
+
 async function withHandoff(request, h, handler) {
   requireImporterOrAgent(request)
   const draft = request.app.notificationDraft
@@ -175,11 +184,7 @@ async function withHandoff(request, h, handler) {
       allowSubmitted: true
     })
   } catch (error) {
-    if (
-      handoff?.id !== draft.id ||
-      !failure?.checked ||
-      failure.proof !== declarationProof(request, failure)
-    ) {
+    if (!canRetryAfterReadFailure(request, draft, handoff, failure)) {
       throw error
     }
     request.logger.warn(
@@ -215,7 +220,7 @@ async function withHandoff(request, h, handler) {
     request.logger.info(
       'Draft was not recorded as created by an importer agent'
     )
-    const failure = {
+    const agentFailure = {
       status: statusCodes.unprocessableEntity,
       issues: [
         {
@@ -225,8 +230,8 @@ async function withHandoff(request, h, handler) {
       ]
     }
     return request.method === 'post'
-      ? redirectWithFailure(request, h, notification, failure)
-      : renderDeclaration(h, handoff, failure)
+      ? redirectWithFailure(request, h, notification, agentFailure)
+      : renderDeclaration(h, handoff, agentFailure)
   }
   return handler(handoff, notification, failure)
 }
@@ -259,6 +264,13 @@ function redirectToConfirmation(h, id) {
   return h.redirect(confirmationUrl(id)).code(statusCodes.seeOther)
 }
 
+function confirmSubmission(h, notification, submitted) {
+  if (submitted.reference !== notification.reference) {
+    throw new Error('Notification reference changed during submission')
+  }
+  return redirectToConfirmation(h, submitted.id)
+}
+
 function retrySubmission(request, h, notification, notice) {
   return redirectWithFailure(request, h, notification, {
     checked: true,
@@ -267,7 +279,7 @@ function retrySubmission(request, h, notification, notice) {
   })
 }
 
-async function recoverSubmission(request, h, notification, error) {
+async function recoverSubmission(request, h, notification, submission, error) {
   request.logger.warn(
     { err: error },
     'Notification submission did not return success'
@@ -290,7 +302,8 @@ async function recoverSubmission(request, h, notification, error) {
     return retrySubmission(request, h, notification, uncertainOutcome)
   }
   if (current.status === 'SUBMITTED') {
-    return redirectToConfirmation(h, current.id)
+    verifyRecoveredSubmission(request, notification.id, submission, current)
+    return confirmSubmission(h, notification, current)
   }
   if (current.concurrencyToken !== notification.concurrencyToken) {
     return changedDeclaration(request, h, current)
@@ -347,15 +360,20 @@ export function submitDeclaration(request, h) {
       return changedDeclaration(request, h, notification)
     }
 
+    const submission = {
+      concurrencyToken: notification.concurrencyToken,
+      declaration: {
+        optionVersion: declarationVersion,
+        statements: [{ code: statementCode, accepted: true }]
+      }
+    }
     let submitted
     try {
-      submitted = await notificationsClient.submit(request, notification.id, {
-        concurrencyToken: notification.concurrencyToken,
-        declaration: {
-          optionVersion: declarationVersion,
-          statements: [{ code: statementCode, accepted: true }]
-        }
-      })
+      submitted = await notificationsClient.submit(
+        request,
+        notification.id,
+        submission
+      )
     } catch (error) {
       if (
         error instanceof NotificationSubmissionError &&
@@ -363,12 +381,9 @@ export function submitDeclaration(request, h) {
       ) {
         return unreadyDraft(request, h, notification, error.problem.errors)
       }
-      return recoverSubmission(request, h, notification, error)
+      return recoverSubmission(request, h, notification, submission, error)
     }
-    if (submitted.reference !== notification.reference) {
-      throw new Error('Notification reference changed during submission')
-    }
-    return redirectToConfirmation(h, submitted.id)
+    return confirmSubmission(h, notification, submitted)
   })
 }
 
