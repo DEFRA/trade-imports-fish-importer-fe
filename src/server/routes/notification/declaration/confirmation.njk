@@ -1,7 +1,6 @@
 {% extends 'layouts/page.njk' %}
 
 {% from "govuk/components/panel/macro.njk" import govukPanel %}
-{% from "govuk/components/button/macro.njk" import govukButton %}
 {% from "govuk/components/summary-list/macro.njk" import govukSummaryList %}
 
 {# Use the standard GOV.UK main wrapper spacing. #}
@@ -18,17 +17,16 @@
         html: referenceHtml
       }) }}
       <p class="govuk-body">We have received your seafood import notification.</p>
-      <p class="govuk-body">Keep a record of your reference number. You&rsquo;ll need it if you contact the Port Health Authority about this import notification.</p>
-      <p class="govuk-body">You can check the status of your notification anytime using your reference number: <a class="govuk-link" href="{{ detailUrl }}">{{ reference }}</a></p>
+      <p class="govuk-body">Keep a record of your reference number. You&rsquo;ll need it if you contact the relevant competent authority about your notification.</p>
       <h2 class="govuk-heading-m">What happens next</h2>
-      <p class="govuk-body">We have sent your notification to the Port Health Authority.</p>
-      <p class="govuk-body">The Port Health Authority will review your notification and supporting documents. They may contact you if they need more information.</p>
-      <p class="govuk-body">You should make sure the driver or vessel master has a copy of this reference number when arriving at the border.</p>
+      <p class="govuk-body">We have sent your notification to the relevant competent authority.</p>
+      <p class="govuk-body">They will review your notification and supporting documents. They may contact you if they need more information.</p>
       {% if contact.email %}
         <p class="govuk-body">A confirmation email has been sent to <a class="govuk-link" href="mailto:{{ contact.email }}">{{ contact.email }}</a>.</p>
       {% endif %}
 
       <h2 class="govuk-heading-m" id="notification-details">Notification details</h2>
+      <p class="govuk-body">The supporting document references below are examples, not a record of documents you submitted.</p>
       {% set goodsLabel %}
         Goods
         <span class="govuk-body-s govuk-!-display-block govuk-!-margin-bottom-0">{{ goods.length }} commodity code{% if goods.length != 1 %}s{% endif %}</span>
@@ -60,14 +58,11 @@
         </div>
       {% endset %}
       {% set rows = [
-        { key: { text: "Reference number" }, value: { text: reference } },
+        { key: { text: "FIS reference number" }, value: { text: reference } },
         { key: { text: contactLabel }, value: { text: contact.name or "Not provided" } },
         { key: { html: goodsLabel }, value: { html: goodsHtml } },
         { key: { text: "Total net weight" }, value: { text: totalWeight + " kg" } }
       ].concat(consignment) %}
-      {% if chedReference %}
-        {% set unused = rows.push({ key: { text: "CHED reference" }, value: { text: chedReference } }) %}
-      {% endif %}
       {% for doc in documents %}
         {% set referencesHtml %}
           {% if doc.notProvided %}
@@ -82,6 +77,9 @@
         {% endset %}
         {% set unused = rows.push({ key: { text: doc.label }, value: { html: referencesHtml } }) %}
       {% endfor %}
+      {% if chedReference %}
+        {% set unused = rows.push({ key: { text: "CHED reference" }, value: { text: chedReference } }) %}
+      {% endif %}
       {{ govukSummaryList({ rows: rows, attributes: { "aria-labelledby": "notification-details" } }) }}
 
       <div class="govuk-!-display-none-print">
@@ -91,7 +89,6 @@
           <button type="button" class="govuk-link app-receipt-action">Save</button> or
           <button type="button" class="govuk-link app-receipt-action">print this page</button> for your records.
         </p>
-        {{ govukButton({ text: "View submitted notification", href: detailUrl }) }}
       </div>
     </div>
   </div>

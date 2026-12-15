@@ -37,9 +37,9 @@ See the [notification journey](notification-journey.md#validating-and-saving-sel
 
 The [confirmation page](notification-journey.md#submitted-receipt) uses the standard GOV.UK main wrapper spacing within the shared Beta layout. The Goods label shows the commodity code and species counts on consecutive lines, without an extra gap. The server renders all submitted goods and references, and `src/client/javascripts/receipt.js` initially shows two species rows across all commodity groups. The Goods table keeps the same column widths when expanded and can scroll within its labelled region on narrow screens. Each document list shows as many whole, comma-separated references as fit on the first line, without a trailing comma. The module measures the rendered entries when fonts are ready and when the available width changes. A disclosure button appears only if there are additional entries; it names the list it controls and exposes its expanded state.
 
-**Save** and **print this page** both open the browser's print dialog. Collapsing applies only to screen media, so printing or saving a PDF includes every row and reference, without the page actions. Without JavaScript, the full details and onward link remain available, with instructions for using the browser's print option.
+**Save** and **print this page** both open the browser's print dialog. Collapsing applies only to screen media, so printing or saving a PDF includes every row and reference and the notice that the references are examples, without the page actions. Without JavaScript, the full details remain available, with instructions for using the browser's print option.
 
-Run `CHROMIUM_EXECUTABLE_PATH=/path/to/chrome npm run test:receipt-browser` with a local Chromium executable to check keyboard operation, different viewport widths, print media and no-JavaScript navigation. The tests start the real frontend with a loopback notification backend double.
+Run `CHROMIUM_EXECUTABLE_PATH=/path/to/chrome npm run test:receipt-browser` with a local Chromium executable to check keyboard operation, different viewport widths, print media and the no-JavaScript receipt. The tests start the real frontend with a loopback notification backend double.
 
 ## Build
 

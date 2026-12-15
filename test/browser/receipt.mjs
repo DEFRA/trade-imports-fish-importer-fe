@@ -124,13 +124,12 @@ test('a keyboard user can reveal the remaining goods without moving the columns'
   await toggle.waitFor()
   assert.equal(await goods.getByRole('row').count(), 3)
   const collapsedColumns = await columns()
-  const statusLink = page.getByRole('link', { name: 'GBN-FIS-26-AXN04' })
-  const textColor = (el) => window.getComputedStyle(el).color
+  await page.getByRole('region', { name: 'Submitted goods' }).focus()
+  await page.keyboard.press('Tab')
   assert.equal(
-    await toggle.evaluate(textColor),
-    await statusLink.evaluate(textColor)
+    await toggle.evaluate((el) => el === document.activeElement),
+    true
   )
-  await toggle.focus()
   await page.keyboard.press('Enter')
   const less = page.getByRole('button', { name: 'Show less goods' })
   assert.equal(await less.getAttribute('aria-expanded'), 'true')
@@ -175,10 +174,10 @@ test('goods codes and weights stay on one line in their columns on a narrow scre
 test('references expand only when complete entries overflow the available line and adapt on resize', async (t) => {
   const page = await openReceipt(t, { viewport: { width: 320, height: 800 } })
   const list = page.getByRole('list', {
-    name: 'Non-Manipulation Declaration references'
+    name: 'Non-Manipulation declaration references'
   })
   const more = page.getByRole('button', {
-    name: 'Show more Non-Manipulation Declaration references'
+    name: 'Show more Non-Manipulation declaration references'
   })
   await more.waitFor()
   const references = list.getByRole('listitem')
@@ -205,7 +204,7 @@ test('references expand only when complete entries overflow the available line a
   })
   await page
     .getByRole('button', {
-      name: 'Show less Non-Manipulation Declaration references'
+      name: 'Show less Non-Manipulation declaration references'
     })
     .click()
   await page.setViewportSize({ width: 480, height: 800 })
@@ -258,14 +257,19 @@ test('both record actions print all submitted goods and references even when col
   assert.deepEqual(await printCalls.jsonValue(), ['print', 'print'])
 
   const goods = page.getByRole('table', { name: 'Submitted goods' })
+  const exampleNotice = page.getByText(
+    'The supporting document references below are examples, not a record of documents you submitted.'
+  )
+  assert.equal(await exampleNotice.isVisible(), true)
   assert.equal(await goods.getByRole('row').count(), 3)
   await page.emulateMedia({ media: 'print' })
+  assert.equal(await exampleNotice.isVisible(), true)
   assert.equal(await goods.getByRole('row').count(), 5)
   assert.match(await goods.innerText(), /0\.0004\skg/)
   for (const [type, count] of [
     ['Catch Certificate', 9],
     ['Processing Statement', 5],
-    ['Non-Manipulation Declaration', 3]
+    ['Non-Manipulation declaration', 3]
   ]) {
     const list = page.getByRole('list', { name: `${type} references` })
     assert.equal(await list.getByRole('listitem').count(), count, type)
@@ -275,15 +279,9 @@ test('both record actions print all submitted goods and references even when col
     0
   )
   assert.equal(await page.getByRole('main').getByRole('button').count(), 0)
-  assert.equal(
-    await page
-      .getByText('View submitted notification', { exact: true })
-      .isVisible(),
-    false
-  )
 })
 
-test('without JavaScript the full receipt, print instructions and onward navigation work on mobile', async (t) => {
+test('without JavaScript the full receipt and print instructions work on mobile', async (t) => {
   const page = await openReceipt(t, {
     javaScriptEnabled: false,
     viewport: { width: 320, height: 800 }
@@ -311,16 +309,4 @@ test('without JavaScript the full receipt, print instructions and onward navigat
     await page.getByText(/Use your browser’s print option/).isVisible(),
     true
   )
-  const onward = page.getByRole('button', {
-    name: 'View submitted notification'
-  })
-  await onward.focus()
-  const [detail] = await Promise.all([
-    page.waitForResponse((response) =>
-      response.request().isNavigationRequest()
-    ),
-    page.keyboard.press('Enter')
-  ])
-  assert.equal(detail.status(), 404)
-  await page.getByRole('heading', { name: '404', exact: true }).waitFor()
 })
