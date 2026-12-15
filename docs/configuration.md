@@ -30,7 +30,7 @@ Config exposes `HTTP_PROXY`; the application code does not itself configure an o
 | `CDP_DOCUMENTS_BUCKET`           | Empty string                           | S3 bucket passed to the uploader. Required when `ENVIRONMENT` is not `local`.                                                                                                                      |
 | `CDP_UPLOADER_MAX_FILE_SIZE`     | `10000000`                             | Maximum supporting document size in bytes; also displayed on the upload page.                                                                                                                      |
 | `CDP_UPLOADER_MIME_TYPES`        | `application/pdf,image/jpeg,image/png` | Comma-separated supported upload types. Change this to a non-empty subset of the default list to restrict uploads. The uploader, file selector, guidance and rejection messages use the same list. |
-| `UPLOAD_MAX_FILES_PER_SELECTION` | `20`                                   | Maximum number of supporting documents in one selection, displayed on the upload page. Enforcement is FISB-79.                                                                                     |
+| `UPLOAD_MAX_FILES_PER_SELECTION` | `20`                                   | Maximum number of supporting documents in one selection, displayed on the upload page. With JavaScript, larger selections are rejected before upload.                                              |
 
 See the [supporting documents page](notification-journey.md#supporting-documents-page) for how these are used.
 

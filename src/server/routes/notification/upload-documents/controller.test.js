@@ -490,6 +490,32 @@ describe('upload supporting documents routes', () => {
     }
   })
 
+  test('gives the browser the configured selection limit and its message', async () => {
+    const jar = {}
+    await saveTransportAndCommodity(jar)
+    const originalMaxFiles = config.get('uploadMaxFilesPerSelection')
+    config.set('uploadMaxFilesPerSelection', 2)
+
+    try {
+      const page = await server.inject({
+        method: 'GET',
+        url,
+        auth,
+        headers: { cookie: cookieHeader(jar) }
+      })
+      const form = load(page.payload)('form[enctype="multipart/form-data"]')
+      expect(form.attr('data-upload-max-files')).toBe('2')
+      expect(form.attr('data-upload-selection-limit-message')).toBe(
+        'Select no more than 2 files at a time'
+      )
+      expect(load(page.payload)('#supporting-document-hint').text()).toContain(
+        'Select no more than 2 files at a time.'
+      )
+    } finally {
+      config.set('uploadMaxFilesPerSelection', originalMaxFiles)
+    }
+  })
+
   test('keeps the page usable when automatic upload initiation fails', async () => {
     const jar = {}
     await saveTransportAndCommodity(jar)

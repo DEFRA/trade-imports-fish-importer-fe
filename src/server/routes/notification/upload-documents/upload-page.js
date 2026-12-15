@@ -2,6 +2,7 @@ import { formatUkDateTime } from '#/common/uk-date-time.js'
 import { FileStatus } from '#/server/common/constants/file-status.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { UploadStatus } from '#/server/common/constants/upload-status.js'
+import { selectionLimitMessage } from '#/server/services/supporting-documents/content.js'
 import { uploadLimits } from '#/server/services/supporting-documents/limits.js'
 import {
   attachedFiles,
@@ -138,7 +139,9 @@ export function renderUploadPage(h, request, records, options = {}) {
       .filter(({ status }) => status !== UploadStatus.initiated)
       .map(({ uploadId }) => uploadId),
     uploadAccept: [...extensions, ...mimeTypes].join(','),
-    uploadHint: `Upload files in ${formatLabel} format. Maximum file size: ${sizeLabel} per file. Select no more than ${maxFiles} files at a time.`,
+    uploadMaxFiles: maxFiles,
+    selectionLimitMessage: selectionLimitMessage(maxFiles),
+    uploadHint: `Upload files in ${formatLabel} format. Maximum file size: ${sizeLabel} per file. ${selectionLimitMessage(maxFiles)}.`,
     uploadedCount: uploadedCount(records),
     uploadingMessage,
     fileSelectorError,
