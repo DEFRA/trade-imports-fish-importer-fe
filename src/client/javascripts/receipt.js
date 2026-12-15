@@ -1,17 +1,18 @@
-function addDisclosure(content, anchor, label) {
+function addReferenceDisclosure(list) {
+  const label = list.getAttribute('aria-label')
   const button = document.createElement('button')
   button.type = 'button'
   button.className =
     'app-receipt-action govuk-link govuk-!-margin-top-1 govuk-!-display-none-print'
-  button.setAttribute('aria-controls', content.id)
-  anchor.after(button)
+  button.setAttribute('aria-controls', list.id)
+  list.after(button)
 
   function display(expanded) {
     const text = expanded ? 'Show less' : 'Show more'
     button.textContent = text
     button.setAttribute('aria-label', `${text} ${label}`)
     button.setAttribute('aria-expanded', String(expanded))
-    content.classList.toggle('app-receipt-collapsed', !expanded)
+    list.classList.toggle('app-receipt-collapsed', !expanded)
   }
   button.addEventListener('click', () =>
     display(button.getAttribute('aria-expanded') === 'false')
@@ -20,21 +21,12 @@ function addDisclosure(content, anchor, label) {
   return button
 }
 
-function enhanceGoods(receipt) {
-  const table = receipt.querySelector('#receipt-goods')
-  const extra = [...table.querySelectorAll('tbody tr')].slice(2)
-  if (extra.length) {
-    extra.forEach((row) => row.classList.add('app-receipt-extra'))
-    addDisclosure(table, table.parentElement, 'goods')
-  }
-}
-
 function enhanceReferences(list) {
   const items = [...list.children]
   if (items.length < 2 || !window.ResizeObserver) {
     return
   }
-  const button = addDisclosure(list, list, list.getAttribute('aria-label'))
+  const button = addReferenceDisclosure(list)
   function measure() {
     // Let the browser lay out all the references in the current font and width.
     list.classList.remove('app-receipt-collapsed')
@@ -76,7 +68,6 @@ function enhanceReferences(list) {
 export function initReceipt() {
   const receipt = document.querySelector('.app-receipt')
   if (receipt) {
-    enhanceGoods(receipt)
     receipt
       .querySelectorAll('.app-receipt-references')
       .forEach(enhanceReferences)

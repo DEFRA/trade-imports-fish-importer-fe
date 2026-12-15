@@ -1,10 +1,37 @@
 {% extends 'layouts/page.njk' %}
 
+{% from "govuk/components/details/macro.njk" import govukDetails %}
 {% from "govuk/components/panel/macro.njk" import govukPanel %}
 {% from "govuk/components/summary-list/macro.njk" import govukSummaryList %}
 
 {# Use the standard GOV.UK main wrapper spacing. #}
 {% set mainClasses = "" %}
+
+{% macro goodsTable(groups, label) %}
+  <div class="app-table-scroll" role="region" aria-label="{{ label }}" tabindex="0">
+    <table class="govuk-table govuk-!-margin-bottom-0 app-receipt-goods">
+      <caption class="govuk-visually-hidden">{{ label }}</caption>
+      <thead class="govuk-table__head"><tr class="govuk-table__row">
+        <th class="govuk-table__header" scope="col">Code</th>
+        <th class="govuk-table__header" scope="col">Species</th>
+        <th class="govuk-table__header govuk-table__header--numeric" scope="col">Weight</th>
+      </tr></thead>
+      {% for group in groups %}
+        <tbody class="govuk-table__body">
+          {% for entry in group.species %}
+            <tr class="govuk-table__row">
+              {% if loop.first %}
+                <th class="govuk-table__header" scope="rowgroup" rowspan="{{ group.species.length }}">{{ group.code }}</th>
+              {% endif %}
+              <td class="govuk-table__cell">{{ entry.name }}</td>
+              <td class="govuk-table__cell govuk-table__cell--numeric">{{ entry.weight }}&nbsp;kg</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      {% endfor %}
+    </table>
+  </div>
+{% endmacro %}
 
 {% block content %}
   <div class="govuk-grid-row">
@@ -33,29 +60,27 @@
         <span class="govuk-body-s govuk-!-display-block">{{ speciesCount }} species</span>
       {% endset %}
       {% set goodsHtml %}
-        <div class="app-table-scroll" role="region" aria-label="Submitted goods" tabindex="0">
-          <table class="govuk-table govuk-!-margin-bottom-0 app-receipt-goods" id="receipt-goods">
-            <caption class="govuk-visually-hidden">Submitted goods</caption>
-            <thead class="govuk-table__head"><tr class="govuk-table__row">
-              <th class="govuk-table__header" scope="col">Code</th>
-              <th class="govuk-table__header" scope="col">Species</th>
-              <th class="govuk-table__header govuk-table__header--numeric" scope="col">Weight</th>
-            </tr></thead>
-            {% for group in goods %}
-              <tbody class="govuk-table__body">
-                {% for entry in group.species %}
-                  <tr class="govuk-table__row">
-                    {% if loop.first %}
-                      <th class="govuk-table__header" scope="rowgroup" rowspan="{{ group.species.length }}">{{ group.code }}</th>
-                    {% endif %}
-                    <td class="govuk-table__cell">{{ entry.name }}</td>
-                    <td class="govuk-table__cell govuk-table__cell--numeric">{{ entry.weight }}&nbsp;kg</td>
-                  </tr>
-                {% endfor %}
-              </tbody>
-            {% endfor %}
-          </table>
-        </div>
+        {% if remainingGoods.length %}
+          <div class="govuk-!-display-none-print">
+            {{ goodsTable(previewGoods, "Submitted goods") }}
+            {% set goodsDisclosureLabel %}
+              <span class="app-receipt-goods-more">Show more goods</span>
+              <span class="app-receipt-goods-less">Show less goods</span>
+            {% endset %}
+            {% call govukDetails({
+              classes: "app-receipt-goods-details govuk-!-margin-bottom-0",
+              summaryHtml: goodsDisclosureLabel
+            }) %}
+              {{ goodsTable(remainingGoods, "Additional submitted goods") }}
+            {% endcall %}
+          </div>
+          {# A closed native disclosure may hide its contents in print. #}
+          <div class="app-receipt-goods-print">
+            {{ goodsTable(goods, "Submitted goods") }}
+          </div>
+        {% else %}
+          {{ goodsTable(goods, "Submitted goods") }}
+        {% endif %}
       {% endset %}
       {% set rows = [
         { key: { text: "FIS reference number" }, value: { text: reference } },

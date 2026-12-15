@@ -20,6 +20,24 @@ function totalWeight(species) {
   return fraction ? `${whole}.${fraction}` : whole
 }
 
+function splitGoods(goods) {
+  const previewGoods = []
+  const remainingGoods = []
+  let previewSlots = 2
+  for (const { code, species } of goods) {
+    const preview = species.slice(0, previewSlots)
+    const remaining = species.slice(previewSlots)
+    if (preview.length) {
+      previewGoods.push({ code, species: preview })
+    }
+    if (remaining.length) {
+      remainingGoods.push({ code, species: remaining })
+    }
+    previewSlots -= preview.length
+  }
+  return { previewGoods, remainingGoods }
+}
+
 function documentRows() {
   const entries = getDocumentSummary().flatMap((file) =>
     file.records.length ? file.records : [file]
@@ -64,6 +82,7 @@ export function showConfirmation(request, h) {
       contact: submittedByAgent ? notification.agent : notification.importer,
       contactLabel: submittedByAgent ? 'Agent' : 'Importer',
       goods,
+      ...splitGoods(goods),
       speciesCount: species.length,
       totalWeight: totalWeight(species),
       consignment: consignmentRows(notification, 'Estimated arrival'),

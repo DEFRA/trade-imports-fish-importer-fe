@@ -44,6 +44,22 @@
   }
 }
 
+.app-receipt-goods-details {
+  &:not([open]) .app-receipt-goods-less,
+  &[open] .app-receipt-goods-more {
+    display: none;
+  }
+
+  .govuk-details__text {
+    border: 0;
+    padding: 0;
+  }
+}
+
+.app-receipt-goods-print {
+  display: none;
+}
+
 .app-receipt-action {
   background: none;
   border: 0;
@@ -80,6 +96,10 @@
 @media print {
   .app-receipt {
     width: 100%;
+
+    .app-receipt-goods-print {
+      display: block;
+    }
 
     .app-table-scroll {
       overflow: visible;
