@@ -276,7 +276,8 @@ async function loadUploads(request) {
         errorHref: '#main-content',
         restoreFailed: true,
         statusCode:
-          error.status >= 400 && error.status < 500
+          error.status >= statusCodes.badRequest &&
+          error.status < statusCodes.internalServerError
             ? statusCodes.internalServerError
             : statusCodes.serviceUnavailable
       }
@@ -492,7 +493,9 @@ async function refreshUpload(request, record, returned) {
 export const uploadDocumentsController = {
   async handler(request, h) {
     const prerequisite = requireSavedCommodities(request, h)
-    if (prerequisite) return prerequisite
+    if (prerequisite) {
+      return prerequisite
+    }
 
     const loaded = await loadUploads(request)
     if (loaded.restoreFailure) {
@@ -554,7 +557,9 @@ export const uploadDocumentsController = {
 export const initiateUploadController = {
   async handler(request, h) {
     const prerequisite = requireSavedCommodities(request, h)
-    if (prerequisite) return prerequisite
+    if (prerequisite) {
+      return prerequisite
+    }
     const { records, restoreFailure } = await loadUploads(request)
     if (restoreFailure) {
       if (request.headers.accept?.includes('application/json')) {
@@ -596,7 +601,9 @@ export const initiateUploadController = {
 export const uploadStatusController = {
   async handler(request, h) {
     const prerequisite = requireSavedCommodities(request, h)
-    if (prerequisite) return prerequisite
+    if (prerequisite) {
+      return prerequisite
+    }
     const record = (await uploads(request)).find(
       ({ uploadId }) => uploadId === request.params.uploadId
     )
@@ -629,7 +636,9 @@ export const uploadStatusController = {
 export const removeUploadController = {
   async handler(request, h) {
     const prerequisite = requireSavedCommodities(request, h)
-    if (prerequisite) return prerequisite
+    if (prerequisite) {
+      return prerequisite
+    }
     const { uploadId, fileId } = request.params
     let records = await uploads(request)
     const batch = records.find((record) => record.uploadId === uploadId)
@@ -671,8 +680,12 @@ export const removeUploadController = {
       records = await uploads(request)
     }
     const updated = records.flatMap((record) => {
-      if (record.uploadId !== uploadId) return [record]
-      if (!fileId) return []
+      if (record.uploadId !== uploadId) {
+        return [record]
+      }
+      if (!fileId) {
+        return []
+      }
       if (!record.saved) {
         return record.status === 'pending' || record.status === 'ready'
           ? [
@@ -696,7 +709,9 @@ export const removeUploadController = {
 export const saveUploadsController = {
   async handler(request, h) {
     const prerequisite = requireSavedCommodities(request, h)
-    if (prerequisite) return prerequisite
+    if (prerequisite) {
+      return prerequisite
+    }
     const loaded = await loadUploads(request)
     if (loaded.restoreFailure) {
       return restoreFailurePage(h, request, loaded.restoreFailure)
