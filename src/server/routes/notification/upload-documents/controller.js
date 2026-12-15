@@ -342,10 +342,13 @@ async function attachUploads(
 }
 
 function displayFileStatus(record, file) {
-  if (record.status !== 'ready' || file.status !== FileStatus.accepted) {
+  if (file.status !== FileStatus.accepted) {
     return file.status
   }
-  return record.saved ? 'uploaded' : 'pending'
+  if (!record.saved) {
+    return 'pending'
+  }
+  return record.status === 'ready' ? 'uploaded' : file.status
 }
 
 async function saveUploads(request, records) {
