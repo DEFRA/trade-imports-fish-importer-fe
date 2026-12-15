@@ -118,6 +118,25 @@ function initSorting(sort) {
   if (sort.column !== undefined) applySort()
 }
 
+function displayedStatuses(container) {
+  return new Map(
+    [...container.querySelectorAll('[data-file-key]')].map((cell) => [
+      cell.dataset.fileKey,
+      { name: cell.textContent.trim(), status: cell.dataset.fileStatus }
+    ])
+  )
+}
+
+function statusChanges(before, after) {
+  return [...after]
+    .filter(([key, { status }]) =>
+      before.has(key)
+        ? before.get(key).status !== status
+        : status !== 'Uploading'
+    )
+    .map(([, { name, status }]) => `${name}: ${status}.`)
+}
+
 async function refreshResults(journeyId, sort) {
   const response = await fetch(uploadPath, {
     redirect: 'error',
@@ -135,6 +154,10 @@ async function refreshResults(journeyId, sort) {
   const focusedColumn =
     document.activeElement?.closest('th[data-sortable]')?.cellIndex
   const current = document.querySelector('#upload-results')
+  const changes = statusChanges(
+    displayedStatuses(current),
+    displayedStatuses(next)
+  )
   const restoreFocus = focusedForm && current.contains(focusedForm)
   current.replaceWith(next)
   initSorting(sort)
@@ -156,10 +179,18 @@ async function refreshResults(journeyId, sort) {
     document.querySelector('#upload-errors').replaceWith(errors)
     document.title = page.title
   }
-  document.querySelector('[data-upload-progress]').textContent =
+  document.querySelector('[data-upload-progress]').textContent = [
+    ...changes,
     errors?.querySelector('li')?.textContent.trim() ??
-    next.querySelector('#uploaded-documents-count').textContent.trim()
+      next.querySelector('#uploaded-documents-count').textContent.trim()
+  ].join(' ')
 }
+
+const fastChecks = 20
+const fastCheckDelayMs = 3000
+const slowCheckDelayMs = 10000
+// Uploads expire on the server after 10 minutes; a final refresh after that shows the expiry.
+const pollingLimitMs = 11 * 60 * 1000
 
 function initStatusPolling(sort) {
   let pending = document.querySelectorAll('[data-upload-status-id]')
@@ -168,6 +199,7 @@ function initStatusPolling(sort) {
   }
 
   const journeyId = document.querySelector(journeyField)?.value
+  const pollingStartedAt = Date.now()
   let checks = 0
 
   async function checkStatuses() {
@@ -195,16 +227,25 @@ function initStatusPolling(sort) {
       }
     }
     if (!pending.length) return
-    if (checks < 20) {
-      window.setTimeout(checkStatuses, 3000)
-    } else if (
-      [...pending].some((item) => item.dataset.uploadRemoved === undefined)
-    ) {
+    if (Date.now() - pollingStartedAt < pollingLimitMs) {
+      window.setTimeout(
+        checkStatuses,
+        checks < fastChecks ? fastCheckDelayMs : slowCheckDelayMs
+      )
+      return
+    }
+    try {
+      await refreshResults(journeyId, sort)
+      pending = document.querySelectorAll('[data-upload-status-id]')
+    } catch (error) {
+      console.warn('Could not refresh supporting document status', error)
+    }
+    if ([...pending].some((item) => item.dataset.uploadRemoved === undefined)) {
       document.querySelector('[data-upload-poll-message]').textContent =
         'Your files are still uploading. Reload the page to check again.'
     }
   }
-  window.setTimeout(checkStatuses, 3000)
+  window.setTimeout(checkStatuses, fastCheckDelayMs)
 }
 
 export function initUploadDocuments() {

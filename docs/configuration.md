@@ -24,11 +24,12 @@ Config exposes `HTTP_PROXY`; the application code does not itself configure an o
 
 ## CDP Uploader
 
-| Variable                     | Default      | Purpose                                                                             |
-| ---------------------------- | ------------ | ----------------------------------------------------------------------------------- |
-| `CDP_UPLOADER_URL`           | Empty string | Base URL of the CDP Uploader. Required; initiating an upload throws if it is empty. |
-| `CDP_DOCUMENTS_BUCKET`       | Empty string | S3 bucket passed to the uploader. Required when `ENVIRONMENT` is not `local`.       |
-| `CDP_UPLOADER_MAX_FILE_SIZE` | `10000000`   | Maximum supporting document size in bytes; also displayed on the upload page.       |
+| Variable                         | Default      | Purpose                                                                                                        |
+| -------------------------------- | ------------ | -------------------------------------------------------------------------------------------------------------- |
+| `CDP_UPLOADER_URL`               | Empty string | Base URL of the CDP Uploader. Required; initiating an upload throws if it is empty.                            |
+| `CDP_DOCUMENTS_BUCKET`           | Empty string | S3 bucket passed to the uploader. Required when `ENVIRONMENT` is not `local`.                                  |
+| `CDP_UPLOADER_MAX_FILE_SIZE`     | `10000000`   | Maximum supporting document size in bytes; also displayed on the upload page.                                  |
+| `UPLOAD_MAX_FILES_PER_SELECTION` | `20`         | Maximum number of supporting documents in one selection, displayed on the upload page. Enforcement is FISB-79. |
 
 See the [supporting documents page](notification-journey.md#supporting-documents-page) for how these are used.
 

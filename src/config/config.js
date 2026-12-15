@@ -101,6 +101,12 @@ export const config = convict({
     default: 10000000,
     env: 'CDP_UPLOADER_MAX_FILE_SIZE'
   },
+  uploadMaxFilesPerSelection: {
+    doc: 'Maximum number of supporting documents in one selection',
+    format: 'nat',
+    default: 20,
+    env: 'UPLOAD_MAX_FILES_PER_SELECTION'
+  },
   referenceDataApiUrl: {
     doc: 'Base URL for the commodity reference data API',
     format: String,

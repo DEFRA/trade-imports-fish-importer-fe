@@ -115,7 +115,14 @@
             {% endif %}
           {% endset %}
           {% set row = rows.push([
-            { text: file.filename, classes: "app-upload-file-name" },
+            {
+              text: file.filename,
+              classes: "app-upload-file-name",
+              attributes: {
+                "data-file-key": upload.uploadId + "/" + (file.fileId or loop.index0),
+                "data-file-status": statusTags[status].text
+              }
+            },
             { html: statusCell },
             { text: file.uploadDate or "", attributes: { "data-timestamp": file.uploadStartedAt if file.uploadDate else "" } },
             { html: actionCell, classes: actionColumnClasses }
