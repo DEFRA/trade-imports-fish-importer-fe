@@ -2002,6 +2002,154 @@ describe('upload supporting documents routes', () => {
       )
     })
 
+    test('confirms the unchanged set on Remove after automatic retries are exhausted', async () => {
+      const { jar, journeyId } = await seed([
+        readyBatch('upload-1', {
+          files: [catchCertificate, invoice].map((file) => ({
+            ...file,
+            status: 'accepted',
+            fileStatus: 'complete'
+          }))
+        })
+      ])
+      const defaultFetch = fetch.getMockImplementation()
+      let attempts = 0
+      fetch.mockImplementation(async (input, init) => {
+        if (init.method === 'DELETE') {
+          return new Response(null, { status: 204 })
+        }
+        if (String(input).endsWith('/document-sets')) {
+          attempts++
+          return new Response(null, { status: attempts <= 2 ? 503 : 200 })
+        }
+        return defaultFetch(input, init)
+      })
+
+      await openPage(jar)
+      await openPage(jar)
+      const stopped = await openPage(jar)
+      expect(documentSetCalls()).toHaveLength(2)
+      expect(stopped.error()).toBe(
+        'We could not save your supporting documents. Try again later.'
+      )
+
+      const response = await remove(
+        jar,
+        journeyId,
+        stopped.crumb,
+        'upload-1/file-1'
+      )
+
+      expect(response.statusCode).toBe(303)
+      const calls = documentSetCalls()
+      expect(calls.map(([, init]) => init.method)).toEqual([
+        'POST',
+        'POST',
+        'POST',
+        'DELETE'
+      ])
+      expect(calls[1][1].body).toBe(calls[0][1].body)
+      expect(calls[2][1].body).toBe(calls[0][1].body)
+      expect(calls[3][0].pathname).toBe(
+        '/document-uploads/upload-1/document-sets/files/file-1'
+      )
+      const page = await openPage(jar)
+      expect(page.$('tbody th').text().trim()).toBe(invoice.filename)
+      expect(page.count()).toBe('1 document uploaded')
+    })
+
+    test('retains the batch when the explicit confirmation fails after automatic retries', async () => {
+      const { jar, journeyId } = await seed([readyBatch()])
+      const defaultFetch = fetch.getMockImplementation()
+      fetch.mockImplementation(async (input, init) =>
+        String(input).endsWith('/document-sets') && init.method === 'POST'
+          ? new Response(null, { status: 503 })
+          : defaultFetch(input, init)
+      )
+      await openPage(jar)
+      const page = await openPage(jar)
+
+      const response = await remove(
+        jar,
+        journeyId,
+        page.crumb,
+        'upload-1/file-1'
+      )
+
+      expect(response.statusCode).toBe(503)
+      expectUploadPageWithError(
+        response,
+        'We could not save your supporting documents. Try again later.'
+      )
+      const calls = documentSetCalls()
+      expect(calls.map(([, init]) => init.method)).toEqual([
+        'POST',
+        'POST',
+        'POST'
+      ])
+      expect(calls[2][1].body).toBe(calls[0][1].body)
+      expect(
+        await server.app.supportingDocumentUploads.get(journeyId)
+      ).toContainEqual(
+        expect.objectContaining({
+          uploadId: 'upload-1',
+          attachFailures: 3,
+          files: expect.arrayContaining([
+            expect.objectContaining({ fileId: 'file-1' })
+          ])
+        })
+      )
+      await openPage(jar)
+      expect(documentSetCalls()).toHaveLength(3)
+    })
+
+    test.each([
+      ['automatic attachment', [409]],
+      ['explicit confirmation', [503, 503, 409]]
+    ])('blocks Remove after a conflict on %s', async (_label, statuses) => {
+      const { jar, journeyId } = await seed([readyBatch()])
+      const defaultFetch = fetch.getMockImplementation()
+      let attempts = 0
+      fetch.mockImplementation(async (input, init) =>
+        String(input).endsWith('/document-sets') && init.method === 'POST'
+          ? new Response(null, { status: statuses[attempts++] ?? 200 })
+          : defaultFetch(input, init)
+      )
+      let page
+      for (let i = 0; i < Math.min(statuses.length, 2); i++) {
+        page = await openPage(jar)
+      }
+
+      const first = await remove(jar, journeyId, page.crumb, 'upload-1/file-1')
+      const second = await remove(jar, journeyId, page.crumb, 'upload-1/file-1')
+
+      for (const response of [first, second]) {
+        expect(response.statusCode).toBe(503)
+        expectUploadPageWithError(
+          response,
+          'We could not save your supporting documents. Try again later.'
+        )
+      }
+      const calls = documentSetCalls()
+      expect(calls.map(([, init]) => init.method)).toEqual(
+        statuses.map(() => 'POST')
+      )
+      expect(calls.every(([, init]) => init.body === calls[0][1].body)).toBe(
+        true
+      )
+      expect(
+        await server.app.supportingDocumentUploads.get(journeyId)
+      ).toContainEqual(
+        expect.objectContaining({
+          uploadId: 'upload-1',
+          attachConflict: true,
+          files: expect.arrayContaining([
+            expect.objectContaining({ fileId: 'file-1' })
+          ])
+        })
+      )
+    })
+
     const pendingBatch = (files, extra = {}) => ({
       uploadId: 'upload-1',
       status: 'pending',
