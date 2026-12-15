@@ -2,6 +2,7 @@ const uploadPath = '/notification/upload-documents'
 const uploadTableSelector = '[data-upload-table]'
 const pendingStatusSelector = '[data-upload-status-id]'
 const notFoundStatus = 404
+const serviceUnavailableStatus = 503
 const pollingLimitMinutes = 11
 
 const uploadDateParts = new Intl.DateTimeFormat('en-GB', {
@@ -154,7 +155,7 @@ async function refreshResults(journeyId, sort) {
     redirect: 'error',
     cache: 'no-store'
   })
-  if (!response.ok) {
+  if (!response.ok && response.status !== serviceUnavailableStatus) {
     return
   }
   const page = new globalThis.DOMParser().parseFromString(
