@@ -417,7 +417,7 @@ function renderUploadPage(
       .map(({ uploadId }) => uploadId),
     hasPending,
     uploadUrl: openUploadUrl,
-    uploadHint: `Upload files in ${acceptedFileTypes()} format. Maximum file size: ${maximumFileSize()} per file.`,
+    uploadHint: `Upload files in ${acceptedFileTypes()} format. Maximum file size: ${maximumFileSize()} per file. Select no more than ${config.get('uploadMaxFilesPerSelection')} files at a time.`,
     uploadedCount: uploadedCount(records),
     fileSelectorError,
     tableError,

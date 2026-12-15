@@ -63,6 +63,10 @@ function setup({ canSubmit = true } = {}) {
   }
 }
 
+function fileCell(fileKey, name, fileStatus) {
+  return { textContent: name, dataset: { fileKey, fileStatus } }
+}
+
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
@@ -112,7 +116,7 @@ test('does not upload when the selection is cleared', () => {
   expect(page.input.disabled).toBe(false)
 })
 
-test('updates the file list and announces the count without navigating after attachment', async () => {
+test('updates the file list and announces each status change and the count without navigating', async () => {
   vi.useFakeTimers()
   const replace = vi.fn()
   vi.stubGlobal('window', { setTimeout, location: { replace } })
@@ -128,9 +132,19 @@ test('updates the file list and announces the count without navigating after att
       )
       .mockResolvedValueOnce(new Response('<html></html>'))
   )
-  const results = { replaceWith: vi.fn() }
+  const results = {
+    replaceWith: vi.fn(),
+    querySelectorAll: () => [
+      fileCell('upload-1/file-1', 'catch.pdf', 'Uploading'),
+      fileCell('upload-1/file-2', 'statement.pdf', 'Uploaded')
+    ]
+  }
   const progress = new FakeElement()
   const updated = new FakeElement()
+  updated.querySelectorAll = () => [
+    fileCell('upload-1/file-1', 'catch.pdf', 'Uploaded'),
+    fileCell('upload-1/file-2', 'statement.pdf', 'Uploaded')
+  ]
   updated.querySelector = (selector) =>
     selector === '#uploaded-documents-count'
       ? { textContent: '1 document uploaded' }
@@ -167,7 +181,47 @@ test('updates the file list and announces the count without navigating after att
   await vi.advanceTimersByTimeAsync(3000)
   expect(replace).not.toHaveBeenCalled()
   expect(results.replaceWith).toHaveBeenCalledWith(updated)
-  expect(progress.textContent).toBe('1 document uploaded')
+  expect(progress.textContent).toBe('catch.pdf: Uploaded. 1 document uploaded')
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+test('keeps checking a slow scan without asking for a reload until the upload expires', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('window', { setTimeout, location: { replace: vi.fn() } })
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url) =>
+      url === '/notification/upload-documents'
+        ? new Response('', { status: 503 })
+        : Response.json({ status: 'pending', fileStatuses: ['pending'] })
+    )
+  )
+  const message = new FakeElement()
+  stubDocument((selector) =>
+    selector === '[data-upload-poll-message]' ? message : null
+  )
+  document.querySelectorAll = () => [
+    { dataset: { uploadStatusId: 'upload-1', fileStatuses: 'pending' } }
+  ]
+  initUploadDocuments()
+
+  await vi.advanceTimersByTimeAsync(3000 * 20)
+  expect(fetch).toHaveBeenCalledTimes(20)
+
+  await vi.advanceTimersByTimeAsync(9999)
+  expect(fetch).toHaveBeenCalledTimes(20)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(fetch).toHaveBeenCalledTimes(21)
+  expect(message.textContent).toBeUndefined()
+
+  await vi.advanceTimersByTimeAsync(11 * 60 * 1000)
+  expect(fetch).toHaveBeenCalledWith('/notification/upload-documents', {
+    redirect: 'error',
+    cache: 'no-store'
+  })
+  expect(message.textContent).toBe(
+    'Your files are still uploading. Reload the page to check again.'
+  )
   expect(vi.getTimerCount()).toBe(0)
 })
 
