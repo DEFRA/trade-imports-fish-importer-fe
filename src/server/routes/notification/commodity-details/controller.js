@@ -6,6 +6,8 @@ import {
   validateSubmittedCommodities
 } from './validation.js'
 
+export const commodityDetailsNextPageUrl = '/notification/upload-documents'
+
 function renderReferenceDataUnavailable(h, logger, error) {
   logger.error({ err: error }, 'Reference data unavailable')
   return h
@@ -81,7 +83,8 @@ export const submitCommodityDetailsController = {
       return respondWithCommoditySaveError(h, request.logger, error)
     }
     return h
-      .redirect('/notification/upload-documents')
-      .code(statusCodes.seeOther)
+      .response({ success: true, redirectUrl: commodityDetailsNextPageUrl })
+      .type('application/json')
+      .code(statusCodes.ok)
   }
 }

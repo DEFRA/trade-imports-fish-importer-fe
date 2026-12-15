@@ -1,0 +1,11 @@
+{% extends 'layouts/page.njk' %}
+
+{% block content %}
+  <div class="govuk-grid-row">
+    <div class="govuk-grid-column-two-thirds">
+      <h1 class="govuk-heading-l">There is a problem with the service</h1>
+      <p class="govuk-body">We could not load your document summary. Your notification has not been changed.</p>
+      <p class="govuk-body"><a class="govuk-link" href="{{ retryUrl }}">Try again</a></p>
+    </div>
+  </div>
+{% endblock %}

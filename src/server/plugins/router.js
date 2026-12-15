@@ -12,6 +12,7 @@ import { config } from '#/config/config.js'
 import { transportDetails } from '../routes/notification/transport-details/index.js'
 import { commodityDetails } from '../routes/notification/commodity-details/index.js'
 import { uploadDocuments } from '../routes/notification/upload-documents/index.js'
+import { reviewExtractedInformation } from '../routes/notification/review-extracted-information/index.js'
 
 export const router = {
   plugin: {
@@ -31,7 +32,8 @@ export const router = {
         transportDetails,
         consignmentDetails,
         commodityDetails,
-        uploadDocuments
+        uploadDocuments,
+        reviewExtractedInformation
       ])
 
       if (config.get('auth.testUserSignInEnabled')) {

@@ -339,18 +339,7 @@ describe('commodity details routes', () => {
     expect($('[data-commodity-summary] [data-rows] tr')).toHaveLength(0)
   })
 
-  test('redirects to upload supporting documents after a successful save', async () => {
-    const visit = await visitCommodityDetailsWithJourney()
-    const response = await submitCommodityDetails(
-      visit,
-      JSON.stringify(commodities)
-    )
-
-    expect(response.statusCode).toBe(303)
-    expect(response.headers.location).toBe('/notification/upload-documents')
-  })
-
-  test('patches committed commodities with an exact decimal total and redirects', async () => {
+  test('patches committed commodities with an exact decimal total and redirects to upload documents', async () => {
     const [reference] = referenceData
     getCommodities.mockResolvedValue([
       {
@@ -390,8 +379,13 @@ describe('commodity details routes', () => {
       JSON.stringify(submitted)
     )
 
-    expect(response.statusCode).toBe(303)
-    expect(response.headers.location).toBe('/notification/upload-documents')
+    expect(response.statusCode).toBe(200)
+    expect(response.headers['content-type']).toContain('application/json')
+    expect(response.result).toEqual({
+      success: true,
+      redirectUrl: '/notification/upload-documents'
+    })
+    expect(response.headers.location).toBeUndefined()
     expect(notificationsClient.find).toHaveBeenCalledExactlyOnceWith(
       expect.anything(),
       visit.journeyId
@@ -500,6 +494,7 @@ describe('commodity details routes', () => {
     expect(response.statusCode).toBe(409)
     expect(response.headers.location).toBeUndefined()
     expect(response.result.message).toBe(message)
+    expect(response.result).not.toHaveProperty('redirectUrl')
   })
 
   test('reports an unconfirmed save without claiming that nothing was saved', async () => {
