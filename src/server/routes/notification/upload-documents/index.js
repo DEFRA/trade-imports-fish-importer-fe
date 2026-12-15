@@ -42,7 +42,10 @@ export const uploadDocuments = {
         {
           method: 'POST',
           path: '/notification/upload-documents/remove/{uploadId}/{fileId?}',
-          options: { ext: { onPostAuth: guard } },
+          options: {
+            ext: { onPostAuth: guard },
+            plugins: { blankie: getUploadFormCspOptions() }
+          },
           ...removeUploadController
         },
         {
