@@ -2,7 +2,10 @@ import { formatUkDateTime } from '#/common/uk-date-time.js'
 import { FileStatus } from '#/server/common/constants/file-status.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { UploadStatus } from '#/server/common/constants/upload-status.js'
-import { selectionLimitMessage } from '#/server/services/supporting-documents/content.js'
+import {
+  selectionLimitMessage,
+  uploadsUnavailableMessage
+} from '#/server/services/supporting-documents/content.js'
 import { uploadLimits } from '#/server/services/supporting-documents/limits.js'
 import {
   attachedFiles,
@@ -19,9 +22,6 @@ import {
 import { currentUploadVisit } from './visit.js'
 
 export const pagePath = '/notification/upload-documents'
-
-export const initiationFailureMessage =
-  'We could not start the upload. Try again.'
 
 export const saveFailureMessage =
   'We could not save your supporting documents. Try again later.'
@@ -77,7 +77,7 @@ function validationErrors({ fileSelectorError, openUpload }) {
 function serviceErrors(records, { error, uploadsUnavailable }) {
   const errors = error ? [error] : []
   if (uploadsUnavailable) {
-    errors.push(initiationFailureMessage)
+    errors.push(uploadsUnavailableMessage)
   }
   if (records.some(blocksSave) && error !== saveFailureMessage) {
     errors.push(saveFailureMessage)
