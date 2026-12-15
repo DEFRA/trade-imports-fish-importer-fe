@@ -1,6 +1,7 @@
 import { UploadRefreshHeader } from '#/common/upload-refresh-headers.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { UploadStatus } from '#/server/common/constants/upload-status.js'
+import { clearFailedFilesMessage } from '#/server/services/supporting-documents/content.js'
 import { UploadStoreContentionError } from '#/server/services/supporting-documents/upload-store.js'
 import {
   openPicker,
@@ -46,8 +47,6 @@ const jsonContentType = 'application/json'
 
 const noUploadsMessage =
   'Upload at least one document successfully before continuing'
-
-const failedFilesMessage = 'Remove each failed file before continuing'
 
 // A contended update did not commit; earlier changes (such as a pending removal) remain retryable.
 function retryableOnContention(controller, { json = false } = {}) {
@@ -244,7 +243,7 @@ export const saveUploadsController = retryableOnContention({
     if (records.some(listsFailedFile)) {
       return (
         await renderWithPicker(h, request, records, {
-          fileSelectorError: failedFilesMessage
+          fileSelectorError: clearFailedFilesMessage
         })
       ).code(statusCodes.badRequest)
     }

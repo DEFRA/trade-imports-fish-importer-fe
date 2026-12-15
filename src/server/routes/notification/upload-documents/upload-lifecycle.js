@@ -39,7 +39,9 @@ function documentSet(request, record) {
           fileStatus: file.fileStatus ?? toUploaderFileStatus(status)
         }),
         ...(uploadStartedAt && { uploadStartedAt }),
-        ...(removed.includes(file.fileId) && { removed: true })
+        // A rejected file is never attached, so the set keeps its rejection rather than removing it.
+        ...(status !== FileStatus.rejected &&
+          removed.includes(file.fileId) && { removed: true })
       })
     )
   }
