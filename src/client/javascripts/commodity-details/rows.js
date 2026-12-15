@@ -1,4 +1,7 @@
-import { sumSpeciesWeights } from '#/common/commodity-weights.js'
+import {
+  hasAtMostWeightDecimalPlaces,
+  sumSpeciesWeights
+} from '#/common/commodity-weights.js'
 
 const WEIGHT_DECIMAL_PATTERN = /^\d+(?:\.\d+)?$/
 
@@ -18,6 +21,9 @@ function getWeightError(trimmedWeight, netWeightKg) {
   }
   if (sumSpeciesWeights([{ netWeightKg: trimmedWeight }]).error) {
     return 'Enter a weight with fewer digits'
+  }
+  if (!hasAtMostWeightDecimalPlaces(trimmedWeight)) {
+    return 'Enter a weight with no more than 3 decimal places'
   }
   return null
 }
@@ -117,6 +123,20 @@ export function prepareCommoditySubmission(rows, { code, species, weight }) {
       error: {
         id: 'commodityCode',
         message: 'Add at least one commodity before continuing.'
+      }
+    }
+  }
+
+  // Rows restored from a saved draft skip the Add commodity weight check.
+  const tooPrecise = rows.find(
+    (row) => !hasAtMostWeightDecimalPlaces(row.netWeightKg)
+  )
+  if (tooPrecise) {
+    const name = tooPrecise.commonName || tooPrecise.speciesCode
+    return {
+      error: {
+        id: 'weight',
+        message: `${name} (${tooPrecise.commodityCode}) has a weight with more than 3 decimal places. Remove it and add it again with a weight to no more than 3 decimal places`
       }
     }
   }

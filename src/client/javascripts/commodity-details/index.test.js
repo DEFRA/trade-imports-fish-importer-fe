@@ -193,3 +193,31 @@ test('shows the error summary without navigating when the save fails', async () 
   expect(assign).not.toHaveBeenCalled()
   expect(elements['[data-commodity-summary]'].hidden).toBe(false)
 })
+test('keeps entered rows and focuses the error summary after a failed save', async () => {
+  const { form, elements } = createForm([savedCod])
+  const errorContainer = elements['[data-errors]']
+  const formData = new FormData()
+  vi.stubGlobal('FormData', function () {
+    return formData
+  })
+  const saveRequest = vi
+    .fn()
+    .mockResolvedValue(
+      Response.json(
+        { message: 'Check the commodity details and try again.' },
+        { status: 400 }
+      )
+    )
+  vi.stubGlobal('fetch', saveRequest)
+  const assign = vi.fn()
+  vi.stubGlobal('window', { location: { assign } })
+
+  form.dispatchEvent(new Event('submit', { cancelable: true }))
+
+  await vi.waitFor(() =>
+    expect(errorContainer.children[0]?.focus).toHaveBeenCalledOnce()
+  )
+  expect(saveRequest).toHaveBeenCalledOnce()
+  expect(elements['[data-rows]'].children).toHaveLength(1)
+  expect(assign).not.toHaveBeenCalled()
+})
