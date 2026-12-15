@@ -2434,11 +2434,17 @@ describe('upload supporting documents routes', () => {
 
       try {
         const page = await openPage(jar, `${url}?uploadId=upload-1`)
-        await openPage(jar)
+        const reloaded = await openPage(jar, `${url}?uploadId=upload-1`)
 
         const safeMessage =
           'This file could not be uploaded. Try a different file, or contact us if this keeps happening'
         expect(page.count()).toBe('0 documents uploaded')
+        expect(
+          page.$('[data-upload-progress]').attr('data-returned-upload-id')
+        ).toBe('upload-1')
+        expect(
+          reloaded.$('[data-upload-progress]').attr('data-returned-upload-id')
+        ).toBeUndefined()
         expect(page.response.payload).not.toContain('quarantine')
         expect(page.response.payload).not.toContain(
           'The selected file contains a virus'

@@ -293,14 +293,26 @@ export async function refreshUpload(request, record, returned) {
   )
 }
 
-async function checkReturnedUploads(request, records) {
-  const { draftId, returnId, uploadId, check, visitId } = request.query
+function returnedUpload(request, records) {
+  const { draftId, returnId, uploadId } = request.query
   const sameDraft = draftId === request.app.notificationDraft.id
-  const returned = records.find(
+  return records.find(
     (record) =>
       (sameDraft && returnId && record.returnId === returnId) ||
       (uploadId && record.uploadId === uploadId)
   )
+}
+
+// A batch counts as just returned only on the first load after the uploader; a reload has nothing new to announce.
+export function newlyReturnedUploadId(request, records) {
+  const returned = returnedUpload(request, records)
+  return returned && canCheck(returned) ? returned.uploadId : undefined
+}
+
+async function checkReturnedUploads(request, records) {
+  const { draftId, check, visitId } = request.query
+  const sameDraft = draftId === request.app.notificationDraft.id
+  const returned = returnedUpload(request, records)
   // Returns from the uploader, status checks and results refreshes stay in the current visit.
   const currentVisit = currentUploadVisit(request)
   if (

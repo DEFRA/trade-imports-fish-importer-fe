@@ -266,6 +266,25 @@ function statusChanges(before, after) {
     )
 }
 
+function announceReturnedFailures() {
+  const progress = document.querySelector('[data-upload-progress]')
+  const uploadId = progress?.dataset?.returnedUploadId
+  if (!uploadId) {
+    return
+  }
+  const failures = [
+    ...displayedStatuses(document.querySelector('#upload-results'))
+  ].filter(
+    ([key, { status }]) => status === 'Failed' && key.startsWith(`${uploadId}/`)
+  )
+  const announcement = statusChanges(new Map(), failures).join(' ')
+  if (announcement) {
+    window.setTimeout(() => {
+      progress.textContent = announcement
+    }, 0)
+  }
+}
+
 function focusFirst(...candidates) {
   const target = candidates.find(
     (element) =>
@@ -525,6 +544,7 @@ export function initUploadDocuments(initFileUpload, initErrorSummary) {
     })
   initUploadOnSelection(transfer, initErrorSummary)
   initSorting(sort)
+  announceReturnedFailures()
   initStatusPolling((journeyId) =>
     refreshResults(journeyId, sort, transfer, {
       initFileUpload,
