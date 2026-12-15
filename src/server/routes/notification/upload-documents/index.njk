@@ -87,7 +87,7 @@
       } %}
       <div id="upload-selector">
       {% if uploadUrl %}
-        <form method="post" action="{{ uploadUrl }}" enctype="multipart/form-data" data-upload-batch-id="{{ openUploadId }}">
+        <form method="post" action="{{ uploadUrl }}" enctype="multipart/form-data" data-upload-batch-id="{{ openUploadId }}" data-upload-max-files="{{ uploadMaxFiles }}" data-upload-selection-limit-message="{{ selectionLimitMessage }}">
           <p class="govuk-hint" id="upload-on-selection-hint" hidden>Your files will start uploading as soon as you choose them</p>
           {{ govukFileUpload(fileUpload) }}
           <input type="hidden" name="uploadStartedAt" value="" data-upload-started-at>

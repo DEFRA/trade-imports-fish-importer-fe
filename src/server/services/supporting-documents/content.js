@@ -7,6 +7,10 @@ export const uploadFailedMessage =
 export const clearFailedFilesMessage =
   'Remove or replace each failed file before continuing'
 
+export function selectionLimitMessage(limit) {
+  return `Select no more than ${limit} ${limit === 1 ? 'file' : 'files'} at a time`
+}
+
 export function rejectionMessage(errorCode, { sizeLabel, formatLabel }) {
   switch (errorCode) {
     case 'FILE_VIRUS':

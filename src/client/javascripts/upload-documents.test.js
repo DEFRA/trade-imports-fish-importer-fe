@@ -4,9 +4,13 @@ import {
 } from '#/test-helpers/commodity-details-dom.js'
 import { initUploadDocuments } from './upload-documents.js'
 
-function setup({ canSubmit = true, initialize = true } = {}) {
+function setup({ canSubmit = true, initialize = true, maxFiles = '20' } = {}) {
   const form = {
-    dataset: { uploadBatchId: 'upload-2' },
+    dataset: {
+      uploadBatchId: 'upload-2',
+      uploadMaxFiles: maxFiles,
+      uploadSelectionLimitMessage: `Select no more than ${maxFiles} files at a time`
+    },
     ...(canSubmit && { requestSubmit: vi.fn() })
   }
   const input = Object.assign(new FakeElement(), {
@@ -26,6 +30,8 @@ function setup({ canSubmit = true, initialize = true } = {}) {
   const submitButton = new FakeElement()
   submitButton.hidden = false
   const progress = new FakeElement()
+  progress.dataset.uploadRefreshUrl =
+    '/notification/upload-documents?visitId=current-visit'
   const rows = new FakeElement()
   const table = { hidden: true, tBodies: [rows], querySelectorAll: () => [] }
   const uploadedDocuments = { hidden: true }
@@ -304,7 +310,7 @@ test('preserves transferring previews and blocks refreshed removal forms during 
 
   await vi.advanceTimersByTimeAsync(3000)
   expect(fetch).toHaveBeenCalledWith(
-    '/notification/upload-documents',
+    '/notification/upload-documents?visitId=current-visit',
     expect.objectContaining({ headers: { 'x-upload-results-only': '1' } })
   )
   expect(earlier.filenames()).toEqual(filenames)
@@ -620,6 +626,33 @@ test('lets Save and continue submit when no files are uploading from this page',
   expect(submit.preventDefault).not.toHaveBeenCalled()
   expect(page.errors.children).toEqual([])
   expect(document.title).toBe('Supporting documents')
+})
+
+test('refuses the whole selection without uploading any file when it exceeds the configured limit', () => {
+  const page = setup({ maxFiles: '2' })
+  page.input.value = 'C:\\fakepath\\statement.pdf'
+  page.select(
+    new File(['one'], 'catch.pdf'),
+    new File(['two'], 'invoice.png'),
+    new File(['three'], 'statement.pdf')
+  )
+
+  const message = 'Select no more than 2 files at a time'
+  expect(page.form.requestSubmit).not.toHaveBeenCalled()
+  expect(page.displayedRows()).toEqual([])
+  expect(page.startedAtField.value).toBe('')
+  expect(page.input.value).toBe('')
+  const [summary] = page.errors.children
+  expect(summary.link.textContent).toBe(message)
+  // The input stays enabled, so the error links to it rather than the heading.
+  expect(page.input.disabled).toBeFalsy()
+  expect(summary.link.getAttribute('href')).toBe('#supporting-document')
+  expect(page.initErrorSummary).toHaveBeenCalledExactlyOnceWith(summary)
+  const [inline] = page.upload.before.mock.calls[0]
+  expect(inline.children[1]).toBe(` ${message}`)
+
+  page.select(new File(['one'], 'catch.pdf'), new File(['two'], 'invoice.png'))
+  expect(page.form.requestSubmit).toHaveBeenCalledOnce()
 })
 
 function removalForm(path) {
