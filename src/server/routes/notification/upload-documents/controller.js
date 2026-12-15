@@ -37,9 +37,11 @@ import {
   fileStatuses,
   inProgress,
   listsFailedFile,
+  shownInVisit,
   loadUploads,
   uploads
 } from './upload-state.js'
+import { currentUploadVisit } from './visit.js'
 
 // A Remove follows its batch at most from pending to ready to saved.
 const maxRemovalPasses = 3
@@ -230,17 +232,19 @@ export const saveUploadsController = retryableOnContention({
         record.status === UploadStatus.ready && attachedFiles(record).length
     )
 
-    if (recovered.unverified || records.some(blocksSave)) {
+    const visitId = currentUploadVisit(request)
+    const displayed = records.filter((record) => shownInVisit(record, visitId))
+    if (recovered.unverified || displayed.some(blocksSave)) {
       return saveFailurePage(h, request, records)
     }
-    if (records.some(inProgress)) {
+    if (displayed.some(inProgress)) {
       return (
         await renderWithPicker(h, request, records, {
           fileSelectorError: uploadingMessage
         })
       ).code(statusCodes.badRequest)
     }
-    if (records.some(listsFailedFile)) {
+    if (records.some((record) => listsFailedFile(record, visitId))) {
       return (
         await renderWithPicker(h, request, records, {
           fileSelectorError: clearFailedFilesMessage

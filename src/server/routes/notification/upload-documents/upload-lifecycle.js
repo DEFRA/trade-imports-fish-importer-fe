@@ -15,6 +15,7 @@ import {
   updateUploads,
   uploads
 } from './upload-state.js'
+import { currentUploadVisit, startUploadVisit } from './visit.js'
 
 // Unused pickers older than this are pruned once CDP says the session is missing.
 const pickerStaleMs = 10 * 60 * 1000
@@ -293,15 +294,22 @@ export async function refreshUpload(request, record, returned) {
 }
 
 async function checkReturnedUploads(request, records) {
-  const { draftId, returnId, uploadId, check } = request.query
+  const { draftId, returnId, uploadId, check, visitId } = request.query
   const sameDraft = draftId === request.app.notificationDraft.id
   const returned = records.find(
     (record) =>
-      canCheck(record) &&
-      ((sameDraft && returnId && record.returnId === returnId) ||
-        (uploadId && record.uploadId === uploadId))
+      (sameDraft && returnId && record.returnId === returnId) ||
+      (uploadId && record.uploadId === uploadId)
   )
-  if (returned) {
+  // Returns from the uploader, status checks and results refreshes stay in the current visit.
+  const currentVisit = currentUploadVisit(request)
+  if (
+    !currentVisit ||
+    !(visitId === currentVisit || returned || (sameDraft && check === '1'))
+  ) {
+    startUploadVisit(request)
+  }
+  if (returned && canCheck(returned)) {
     await refreshUpload(request, returned, true)
     return uploads(request)
   }

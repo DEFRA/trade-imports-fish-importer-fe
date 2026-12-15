@@ -111,7 +111,7 @@ async function discardPending(request, h, uploadId) {
     (record) =>
       record.uploadId === uploadId && record.status !== UploadStatus.pending
   )
-  return moved ? { records } : { response: redirectToPage(h) }
+  return moved ? { records } : { response: redirectToPage(h, request) }
 }
 
 // Removing a whole upload must not forget a batch whose files may be attached in the BE.
@@ -150,7 +150,7 @@ async function discardUpload(request, h, batch, uploadId) {
       return []
     })
   })
-  return moved ? { records: updated } : { response: redirectToPage(h) }
+  return moved ? { records: updated } : { response: redirectToPage(h, request) }
 }
 
 async function removeFile(request, h, batch, uploadId, fileId) {
@@ -163,7 +163,7 @@ async function removeFile(request, h, batch, uploadId, fileId) {
         }
       }
     }
-    return { response: redirectToPage(h) }
+    return { response: redirectToPage(h, request) }
   }
   // A marker is only safe while no set can have been sent; otherwise the next pass confirms and deletes.
   let moved
@@ -187,7 +187,7 @@ async function removeFile(request, h, batch, uploadId, fileId) {
         : record
     })
   })
-  return moved ? { records: updated } : { response: redirectToPage(h) }
+  return moved ? { records: updated } : { response: redirectToPage(h, request) }
 }
 
 // A pending batch with no file IDs is removed as a whole upload.
@@ -208,7 +208,7 @@ async function clearFailedFile(request, h, uploadId, fileId) {
       isFailedFile(record) ? withRemovedFileIds(record, [fileId]) : record
     )
   )
-  return { response: redirectToPage(h) }
+  return { response: redirectToPage(h, request) }
 }
 
 export async function removeUpload(request, h, records) {

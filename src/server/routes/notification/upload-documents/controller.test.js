@@ -1113,7 +1113,7 @@ describe('upload supporting documents routes', () => {
       Response.json({
         uploadId: 'next',
         uploadUrl: nextUrl,
-        statusUrl: '/status/next'
+        statusUrl: '/uploads/next/poll?version=2'
       })
     )
     const checking = await server.inject({
@@ -1177,9 +1177,12 @@ describe('upload supporting documents routes', () => {
       status: 'pending',
       fileStatuses: ['accepted', 'pending']
     })
+    const refreshUrl = $checking('[data-upload-progress]').attr(
+      'data-upload-refresh-url'
+    )
     const partialPage = await server.inject({
       method: 'GET',
-      url,
+      url: refreshUrl,
       auth,
       headers: { cookie: cookieHeader(jar) }
     })
@@ -1228,7 +1231,7 @@ describe('upload supporting documents routes', () => {
 
     const completed = await server.inject({
       method: 'GET',
-      url,
+      url: refreshUrl,
       auth,
       headers: { cookie: cookieHeader(jar) }
     })
@@ -1269,6 +1272,38 @@ describe('upload supporting documents routes', () => {
     )
     expect(action.find('button .govuk-visually-hidden').text().trim()).toBe(
       catchCertificate.filename
+    )
+
+    await server.inject({
+      method: 'GET',
+      url: '/notification/commodity-details',
+      auth,
+      headers: { cookie: cookieHeader(jar) }
+    })
+    const revisited = await server.inject({
+      method: 'GET',
+      url,
+      auth,
+      headers: { cookie: cookieHeader(jar) }
+    })
+    const $revisited = load(revisited.payload)
+    expect($revisited('tbody tr')).toHaveLength(1)
+    expect($revisited('tbody th').text()).toBe(catchCertificate.filename)
+    expect($revisited('tbody .govuk-tag--green').text().trim()).toBe('Uploaded')
+    expect($revisited('tbody td').eq(1).text().trim()).toBe('11/12/2026 09:05')
+    expect($revisited.text()).not.toContain(invoice.filename)
+    const continued = await server.inject({
+      method: 'POST',
+      url,
+      auth,
+      headers: { cookie: cookieHeader(jar) },
+      payload: {
+        crumb: $revisited('input[name="crumb"]').first().val(),
+        journeyId
+      }
+    })
+    expect(continued.headers.location).toBe(
+      '/notification/review-extracted-information'
     )
   })
 
@@ -1335,12 +1370,7 @@ describe('upload supporting documents routes', () => {
         }
       ],
       '2 documents uploaded',
-      [
-        '02/07/2026 10:10',
-        '02/07/2026 10:10',
-        '02/07/2026 10:10',
-        '02/07/2026 10:20'
-      ]
+      ['02/07/2026 10:10', '02/07/2026 10:10', '02/07/2026 10:20']
     ]
   ])(
     'counts %s and shows UK upload times',
@@ -1464,9 +1494,9 @@ describe('upload supporting documents routes', () => {
     })
     expect(checked.statusCode).toBe(200)
     expect(fetch).not.toHaveBeenCalled()
-    expect(await server.app.supportingDocumentUploads.get(journeyId)).toEqual(
-      readyRecords
-    )
+    expect(
+      await server.app.supportingDocumentUploads.get(journeyId)
+    ).toMatchObject(readyRecords)
 
     const response = await server.inject({
       method: 'GET',
@@ -2046,6 +2076,24 @@ describe('upload supporting documents routes', () => {
       })
     }
 
+    // Failed files belong to the visit that uploaded them, so seed them into a started visit.
+    async function seedInVisit(records) {
+      const { jar, journeyId } = await seed([])
+      const first = await openPage(jar)
+      const visitId = new URL(
+        first.$('[data-upload-progress]').attr('data-upload-refresh-url'),
+        'http://localhost'
+      ).searchParams.get('visitId')
+      nextUpload = 100
+      await server.app.supportingDocumentUploads.set(
+        journeyId,
+        records.map((record) => ({ ...record, visitId }))
+      )
+      fetch.mockClear()
+      const open = () => openPage(jar, `${url}?visitId=${visitId}`)
+      return { jar, journeyId, visitId, open }
+    }
+
     async function seed(records) {
       const jar = {}
       nextUpload = records.length + 1
@@ -2236,7 +2284,7 @@ describe('upload supporting documents routes', () => {
       ]
     ])('%s', async (_label, pendingRemoval, hasAttached, message) => {
       const batch = readyBatch()
-      const { jar, journeyId } = await seed([
+      const { jar, journeyId, open } = await seedInVisit([
         {
           ...batch,
           saved: true,
@@ -2250,7 +2298,7 @@ describe('upload supporting documents routes', () => {
       if (pendingRemoval) {
         fetch.mockResolvedValueOnce(new Response(null, { status: 503 }))
       }
-      const page = await openPage(jar)
+      const page = await open()
       // A failed DELETE shows the file again so it can be removed once more.
       expect(page.statuses()).toContain('Failed')
       fetch.mockClear()
@@ -2273,11 +2321,11 @@ describe('upload supporting documents routes', () => {
     })
 
     test('blocks Continue while a lost upload is listed as Failed', async () => {
-      const { jar, journeyId } = await seed([
+      const { jar, journeyId, open } = await seedInVisit([
         readyBatch('upload-1', { saved: true }),
         { uploadId: 'upload-2', status: 'lost', files: [] }
       ])
-      const page = await openPage(jar)
+      const page = await open()
       expect(page.statuses()).toEqual(['Uploaded', 'Failed'])
 
       const response = await saveAndContinue(jar, journeyId, page.crumb)
@@ -2290,7 +2338,8 @@ describe('upload supporting documents routes', () => {
     })
 
     test('removes each file of a lost upload and then allows Continue', async () => {
-      const { jar, journeyId } = await seed([
+      // The picker records its visit, so a lost upload is listed on that visit.
+      const { jar, journeyId, open } = await seedInVisit([
         readyBatch('upload-1', { saved: true }),
         {
           uploadId: 'upload-2',
@@ -2301,20 +2350,20 @@ describe('upload supporting documents routes', () => {
           ]
         }
       ])
-      const page = await openPage(jar)
+      const page = await open()
       expect(page.statuses()).toEqual(['Uploaded', 'Failed', 'Failed'])
 
       fetch.mockClear()
       const first = await remove(jar, journeyId, page.crumb, 'upload-2/lost-1')
       expect(first.statusCode).toBe(303)
-      const afterFirst = await openPage(jar)
+      const afterFirst = await open()
       expect(afterFirst.statuses()).toEqual(['Uploaded', 'Failed'])
       expect(afterFirst.$('[data-file-status="Failed"]').text().trim()).toBe(
         invoice.filename
       )
 
       await remove(jar, journeyId, afterFirst.crumb, 'upload-2/lost-2')
-      const afterBoth = await openPage(jar)
+      const afterBoth = await open()
       expect(afterBoth.statuses()).toEqual(['Uploaded'])
       // CDP no longer has the upload and no set was written, so nothing is deleted from the BE.
       expect(documentSetCalls()).toHaveLength(0)
@@ -3188,7 +3237,7 @@ describe('upload supporting documents routes', () => {
     })
 
     test('shows only Uploading, Uploaded and Failed, with the reason beneath Failed', async () => {
-      const { jar } = await seed([
+      const { open } = await seedInVisit([
         readyBatch('upload-1', {
           saved: true,
           files: [
@@ -3207,7 +3256,7 @@ describe('upload supporting documents routes', () => {
         })
       ])
 
-      const { $, statuses } = await openPage(jar)
+      const { $, statuses } = await open()
 
       expect(statuses()).toEqual(['Uploading', 'Uploaded', 'Failed', 'Failed'])
       expect(
@@ -3221,8 +3270,40 @@ describe('upload supporting documents routes', () => {
       )
     })
 
+    test('keeps the other failed files listed after removing one in the same visit', async () => {
+      const { jar, journeyId, open } = await seedInVisit([
+        readyBatch('upload-1', {
+          saved: true,
+          files: [catchCertificate, invoice].map((file) => ({
+            ...file,
+            status: 'rejected',
+            errorMessage: 'The selected file is empty'
+          }))
+        })
+      ])
+      const page = await open()
+      const form = page.$(`form[action="${url}/remove/upload-1/file-1"]`)
+
+      const removed = await server.inject({
+        method: 'POST',
+        url: form.attr('action'),
+        auth,
+        headers: { cookie: cookieHeader(jar) },
+        payload: {
+          crumb: page.crumb,
+          journeyId,
+          visitId: form.find('input[name="visitId"]').val()
+        }
+      })
+
+      expect(removed.statusCode).toBe(303)
+      const after = await openPage(jar, removed.headers.location)
+      expect(after.$('tbody th').text().trim()).toBe(invoice.filename)
+      expect(after.statuses()).toEqual(['Failed'])
+    })
+
     test('gives every row its own Remove, named after its file or upload, instead of Discard buttons', async () => {
-      const { jar } = await seed([
+      const { open } = await seedInVisit([
         pendingBatch([catchCertificate, invoice]),
         {
           uploadId: 'upload-2',
@@ -3239,7 +3320,7 @@ describe('upload supporting documents routes', () => {
         Response.json({ uploadStatus: 'pending', form: {} })
       )
 
-      const { $ } = await openPage(jar)
+      const { $ } = await open()
 
       expect($.text()).not.toContain('Discard upload')
       const rows = $('table tbody tr').toArray()
