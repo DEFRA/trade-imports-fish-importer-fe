@@ -4,6 +4,7 @@ import { FileStatus } from '#/server/common/constants/file-status.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { UploadStatus } from '#/server/common/constants/upload-status.js'
 import { isCredentialFreeHttpUrl } from '#/server/common/helpers/is-credential-free-http-url.js'
+import { virusRejectionMessage } from './content.js'
 
 export const acceptedMimeTypes = ['application/pdf', 'image/jpeg', 'image/png']
 const requestTimeoutMs = 10000
@@ -128,7 +129,9 @@ function classifyFile(file) {
     return {
       ...details,
       status: FileStatus.rejected,
-      ...(errorMessage && { errorMessage })
+      ...(errorCode === 'FILE_VIRUS'
+        ? { errorMessage: virusRejectionMessage }
+        : errorMessage && { errorMessage })
     }
   }
   return { ...details, status: FileStatus.pending }
