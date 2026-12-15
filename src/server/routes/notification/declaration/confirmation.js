@@ -32,11 +32,14 @@ function documentRows() {
     const supplied = entries.filter((entry) => entry.type === type)
     return {
       type,
-      label: documentTypeLabels[type],
+      label:
+        type === 'non-manipulation-declaration'
+          ? 'Non-Manipulation declaration'
+          : documentTypeLabels[type],
       notProvided: type !== 'catch-certificate' && supplied.length === 0,
-      references: supplied
-        .map((entry) => entry.reference)
-        .filter((reference) => reference?.trim())
+      references: supplied.map(
+        (entry) => entry.reference?.trim() || 'Reference unavailable'
+      )
     }
   })
 }
@@ -58,7 +61,6 @@ export function showConfirmation(request, h) {
     .view('notification/declaration/confirmation', {
       pageTitle: 'Import notification submitted',
       reference,
-      detailUrl: `/dashboard/notifications/${encodeURIComponent(reference)}`,
       contact: submittedByAgent ? notification.agent : notification.importer,
       contactLabel: submittedByAgent ? 'Agent' : 'Importer',
       goods,
