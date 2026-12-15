@@ -185,6 +185,80 @@ test('updates the file list and announces each status change and the count witho
   expect(vi.getTimerCount()).toBe(0)
 })
 
+test.each([
+  ['a matching upload page', 503, 'draft-1', true, true],
+  ['a different journey', 503, 'draft-2', true, false],
+  ['a page without upload results', 503, 'draft-1', false, false],
+  ['another HTTP error', 500, 'draft-1', true, false]
+])(
+  'refreshes after a polling error only for a matching 503 upload page: %s',
+  async (_label, status, responseJourneyId, hasResults, shouldRefresh) => {
+    vi.useFakeTimers()
+    vi.stubGlobal('window', { setTimeout })
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          Response.json({ status: 'ready', fileStatuses: ['accepted'] })
+        )
+        .mockResolvedValueOnce(new Response('<html></html>', { status }))
+    )
+
+    const results = {
+      replaceWith: vi.fn(),
+      querySelectorAll: () => [fileCell('file-1', 'catch.pdf', 'Uploading')]
+    }
+    const errors = { replaceWith: vi.fn() }
+    const progress = new FakeElement()
+    const fields = {
+      '#upload-results': results,
+      '#upload-errors': errors,
+      '[data-upload-progress]': progress,
+      'input[name="journeyId"]': { value: 'draft-1' }
+    }
+    stubDocument((selector) => fields[selector])
+    document.querySelectorAll = () => [
+      { dataset: { uploadStatusId: 'upload-1', fileStatuses: 'pending' } }
+    ]
+
+    const updated = {
+      querySelectorAll: () => [fileCell('file-1', 'catch.pdf', 'Uploaded')]
+    }
+    const message = 'We could not start the upload. Try again.'
+    const updatedErrors = { querySelector: () => ({ textContent: message }) }
+    vi.stubGlobal(
+      'DOMParser',
+      class {
+        parseFromString() {
+          return {
+            title: 'Error: Supporting documents',
+            querySelector: (selector) =>
+              ({
+                '#upload-results': hasResults ? updated : null,
+                '#upload-errors': updatedErrors,
+                'input[name="journeyId"]': { value: responseJourneyId }
+              })[selector]
+          }
+        }
+      }
+    )
+    initUploadDocuments()
+
+    await vi.advanceTimersByTimeAsync(3000)
+
+    expect(results.replaceWith.mock.calls).toEqual(
+      shouldRefresh ? [[updated]] : []
+    )
+    expect(errors.replaceWith.mock.calls).toEqual(
+      shouldRefresh ? [[updatedErrors]] : []
+    )
+    expect(progress.textContent).toBe(
+      shouldRefresh ? `catch.pdf: Uploaded. ${message}` : undefined
+    )
+  }
+)
+
 test('keeps checking a slow scan without asking for a reload until the upload expires', async () => {
   vi.useFakeTimers()
   vi.stubGlobal('window', { setTimeout, location: { replace: vi.fn() } })
@@ -192,7 +266,7 @@ test('keeps checking a slow scan without asking for a reload until the upload ex
     'fetch',
     vi.fn(async (url) =>
       url === '/notification/upload-documents'
-        ? new Response('', { status: 503 })
+        ? new Response('', { status: 500 })
         : Response.json({ status: 'pending', fileStatuses: ['pending'] })
     )
   )
