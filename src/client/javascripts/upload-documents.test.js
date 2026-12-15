@@ -928,7 +928,7 @@ test.each([
     const updated = {
       querySelectorAll: () => [fileCell('file-1', 'catch.pdf', 'Uploaded')]
     }
-    const message = 'We could not start the upload. Try again.'
+    const message = 'Uploads are not available at the moment. Try again later.'
     const updatedErrors = {
       innerHTML: `<p class="govuk-notification-banner__heading">${message}</p>`,
       querySelector: (selector) =>
