@@ -89,6 +89,7 @@ export function renderUploadPage(h, request, records, options = {}) {
   const {
     fileSelectorError,
     openUpload,
+    returnedUploadId,
     restoreFailed = false,
     showPendingRemovals = false
   } = options
@@ -111,6 +112,7 @@ export function renderUploadPage(h, request, records, options = {}) {
     restoreFailed,
     visitId,
     refreshUrl: uploadVisitUrl(request),
+    returnedUploadId,
     uploads: displayed
       .filter(({ status }) => status !== UploadStatus.initiated)
       .filter(

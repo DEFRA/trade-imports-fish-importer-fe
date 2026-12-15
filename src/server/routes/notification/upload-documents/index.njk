@@ -112,7 +112,7 @@
         {{ govukFileUpload(fileUpload) }}
       {% endif %}
       </div>
-      <p class="govuk-visually-hidden" role="status" data-upload-progress data-upload-refresh-url="{{ refreshUrl }}"></p>
+      <p class="govuk-visually-hidden" role="status" data-upload-progress data-upload-refresh-url="{{ refreshUrl }}"{% if returnedUploadId %} data-returned-upload-id="{{ returnedUploadId }}"{% endif %}></p>
       {# Without the restored documents there is nothing to list or continue with. #}
       {% if not restoreFailed %}
       <div id="upload-results" data-known-uploads="{{ knownUploadIds | dump }}">

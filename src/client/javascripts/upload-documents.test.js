@@ -1315,6 +1315,43 @@ test.each([
   }
 )
 
+test('announces files that already failed when the browser returned from the uploader', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('window', { setTimeout })
+  const progress = new FakeElement()
+  progress.dataset.returnedUploadId = 'returned-upload'
+  const results = {
+    querySelectorAll: () => [
+      fileCell(
+        'previous-upload/1',
+        'previous.pdf',
+        'Failed',
+        'Previous reason'
+      ),
+      fileCell(
+        'returned-upload/1',
+        'empty.pdf',
+        'Failed',
+        'The selected file is empty'
+      ),
+      fileCell('returned-upload/2', 'catch.pdf', 'Uploading')
+    ]
+  }
+  const fields = {
+    '#upload-results': results,
+    '[data-upload-progress]': progress
+  }
+  stubDocument((selector) => fields[selector])
+  document.querySelectorAll = () => []
+
+  initUploadDocuments()
+  await vi.runAllTimersAsync()
+
+  expect(progress.textContent).toBe(
+    'empty.pdf: Failed. The selected file is empty.'
+  )
+})
+
 test('keeps checking a slow scan without asking for a reload', async () => {
   vi.useFakeTimers()
   vi.stubGlobal('window', { setTimeout, location: { replace: vi.fn() } })
