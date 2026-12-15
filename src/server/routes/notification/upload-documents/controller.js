@@ -291,10 +291,17 @@ function restoreFailurePage(h, request, { statusCode, ...options }) {
   return renderUploadPage(h, request, [], options).code(statusCode)
 }
 
-async function attachUploads(request, records, include = () => true) {
+async function attachUploads(
+  request,
+  records,
+  include = () => true,
+  { allowExhausted = false } = {}
+) {
   const candidates = records.filter(
     (record) =>
-      needsAttachment(record) && !attachStuck(record) && include(record)
+      needsAttachment(record) &&
+      (!attachStuck(record) || (allowExhausted && !record.attachConflict)) &&
+      include(record)
   )
   if (!candidates.length) {
     return records
@@ -735,7 +742,8 @@ export const removeUploadController = {
       records = await attachUploads(
         request,
         records,
-        (record) => record === batch
+        (record) => record === batch,
+        { allowExhausted: true }
       )
       if (
         records.some((record) => record.uploadId === uploadId && !record.saved)
