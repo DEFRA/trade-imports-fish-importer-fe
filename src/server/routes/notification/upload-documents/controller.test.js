@@ -2655,6 +2655,27 @@ describe('upload supporting documents routes', () => {
       }
     )
 
+    test('allows the local uploader form on the page shown after Remove fails', async () => {
+      const defaultFetch = fetch.getMockImplementation()
+      fetch.mockImplementation(async (input, init) =>
+        init.method === 'DELETE'
+          ? new Response(null, { status: 503 })
+          : defaultFetch(input, init)
+      )
+
+      const { response } = await postRemove('saved-upload/file-1', [
+        { ...savedBatch, uploadId: 'saved-upload' }
+      ])
+
+      expect(response.statusCode).toBe(503)
+      expect(load(response.payload)('form[enctype]').attr('action')).toBe(
+        `${uploaderBaseUrl}/upload-and-scan/upload-1`
+      )
+      expect(response.headers['content-security-policy'].split(';')).toContain(
+        `form-action 'self' ${uploaderBaseUrl}`
+      )
+    })
+
     test('keeps both files without deleting if confirmation fails again during removal', async () => {
       fetch.mockResolvedValue(new Response(null, { status: 500 }))
       const { response, records } = await postRemove('upload-1/file-1', [
