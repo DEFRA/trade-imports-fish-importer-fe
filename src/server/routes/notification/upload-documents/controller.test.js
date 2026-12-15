@@ -429,6 +429,67 @@ describe('upload supporting documents routes', () => {
     expect($('table tbody tr')).toHaveLength(0)
   })
 
+  test('uses the same configured formats and size for guidance, initiation and rejection reasons', async () => {
+    const jar = {}
+    const journeyId = await saveTransportAndCommodity(jar)
+    const originalMaxFileSize = config.get('cdpUploaderMaxFileSize')
+    const originalMimeTypes = config.get('cdpUploaderMimeTypes')
+    config.set('cdpUploaderMimeTypes', ['image/png'])
+    config.set('cdpUploaderMaxFileSize', 8000000)
+
+    try {
+      const request = (path) =>
+        server.inject({
+          method: 'GET',
+          url: path,
+          auth,
+          headers: { cookie: cookieHeader(jar) }
+        })
+      const prepared = await request(url)
+      receiveCookies(jar, prepared)
+      const $ = load(prepared.payload)
+      expect($('#supporting-document').attr('accept')).toBe('.png,image/png')
+      expect($('#supporting-document-hint').text()).toContain(
+        'Upload files in PNG format. Maximum file size: 8MB per file.'
+      )
+      expect(JSON.parse(initiateCall()[1].body)).toMatchObject({
+        mimeTypes: ['image/png'],
+        maxFileSize: 8000000
+      })
+
+      fetch.mockResolvedValueOnce(
+        Response.json({
+          uploadStatus: 'ready',
+          form: {
+            file: [
+              {
+                ...catchCertificate,
+                fileStatus: 'rejected',
+                errorCode: 'FILE_INVALID_TYPE'
+              },
+              {
+                ...invoice,
+                fileStatus: 'rejected',
+                errorCode: 'FILE_TOO_LARGE'
+              }
+            ]
+          }
+        })
+      )
+
+      await request(`${url}?uploadId=upload-1`)
+      const [{ files }] =
+        await server.app.supportingDocumentUploads.get(journeyId)
+      expect(files.map(({ errorMessage }) => errorMessage)).toEqual([
+        'The selected file must be a PNG',
+        'The selected file must be smaller than 8MB'
+      ])
+    } finally {
+      config.set('cdpUploaderMimeTypes', originalMimeTypes)
+      config.set('cdpUploaderMaxFileSize', originalMaxFileSize)
+    }
+  })
+
   test('keeps the page usable when automatic upload initiation fails', async () => {
     const jar = {}
     await saveTransportAndCommodity(jar)

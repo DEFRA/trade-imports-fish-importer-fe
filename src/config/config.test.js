@@ -78,3 +78,25 @@ describe('config cdpUploaderMaxFileSize', () => {
     expect(config.get('cdpUploaderMaxFileSize')).toBe(5000000)
   })
 })
+
+describe('config cdpUploaderMimeTypes', () => {
+  test('reads the comma-separated upload formats', async () => {
+    const config = await loadConfig({
+      CDP_UPLOADER_MIME_TYPES: 'image/png, application/pdf'
+    })
+
+    expect(config.get('cdpUploaderMimeTypes')).toEqual([
+      'image/png',
+      'application/pdf'
+    ])
+  })
+
+  test.each(['', 'image/png,text/plain'])(
+    'rejects invalid upload formats (%s)',
+    async (mimeTypes) => {
+      await expect(
+        loadConfig({ CDP_UPLOADER_MIME_TYPES: mimeTypes })
+      ).rejects.toThrow('Specify at least one supported upload MIME type')
+    }
+  )
+})

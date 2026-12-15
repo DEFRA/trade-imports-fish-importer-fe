@@ -36,6 +36,26 @@ function defaultNotificationApiUrl() {
 
 convict.addFormats(convictFormatWithValidator)
 
+export const uploadFormats = {
+  'application/pdf': { name: 'PDF', extensions: ['.pdf'] },
+  'image/jpeg': { name: 'JPEG', extensions: ['.jpg', '.jpeg'] },
+  'image/png': { name: 'PNG', extensions: ['.png'] }
+}
+
+convict.addFormat({
+  name: 'upload-mime-types',
+  coerce: (value) => value.split(',').map((type) => type.trim()),
+  validate(value) {
+    if (
+      !Array.isArray(value) ||
+      !value.length ||
+      !value.every((type) => Object.hasOwn(uploadFormats, type))
+    ) {
+      throw new Error('Specify at least one supported upload MIME type')
+    }
+  }
+})
+
 export const config = convict({
   serviceVersion: {
     doc: 'The service version, this variable is injected into your docker container in CDP environments',
@@ -101,6 +121,12 @@ export const config = convict({
     format: 'nat',
     default: 10000000,
     env: 'CDP_UPLOADER_MAX_FILE_SIZE'
+  },
+  cdpUploaderMimeTypes: {
+    doc: 'Comma-separated supporting document MIME types',
+    format: 'upload-mime-types',
+    default: Object.keys(uploadFormats),
+    env: 'CDP_UPLOADER_MIME_TYPES'
   },
   uploadMaxFilesPerSelection: {
     doc: 'Maximum number of supporting documents in one selection',
