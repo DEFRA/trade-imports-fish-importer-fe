@@ -88,7 +88,7 @@ describe('Submitted notification receipt', () => {
     expect(values[8]).toContain('MU-PS-2026-0115')
     expect(values[9]).toContain('CATCH.NM.NL.2026.2203911')
     expect(values[10]).toBe('CHEDP.GB.2027.1234567')
-    expect($('main table tbody tr').toArray().map(text)).toEqual([
+    expect($('.app-receipt-goods-print tbody tr').toArray().map(text)).toEqual([
       '03036390 Haddock 2,500.12567 kg',
       'Whiting 0.0004 kg',
       '16042070 Haddock 0.1 kg'
@@ -113,6 +113,76 @@ describe('Submitted notification receipt', () => {
       'north-quay-seafood@example.com'
     )
     expect($('.govuk-back-link')).toHaveLength(0)
+  })
+
+  test('the native goods disclosure keeps commodity codes with species split across the preview', async () => {
+    const [commodity] = record.notification.commodities
+    commodity.species.push({
+      speciesCode: 'MAC',
+      commonName: 'Atlantic mackerel',
+      netWeightKg: 1.5
+    })
+    commodity.totalNetWeightKg = 2501.62607
+
+    const response = await visit()
+    expect(response.statusCode).toBe(200)
+    const $ = cheerio.load(response.payload)
+    const details = $('main details').filter((_, element) =>
+      $(element).children('summary').text().includes('Show more goods')
+    )
+    const preview = details.prev('[aria-label="Submitted goods"]')
+    const rowTexts = (table) =>
+      table
+        .find('tbody tr')
+        .toArray()
+        .map((row) => $(row).text().replace(/\s+/g, ' ').trim())
+
+    expect(details).toHaveLength(1)
+    expect(details.is('[open]')).toBe(false)
+    expect(rowTexts(preview)).toEqual([
+      '03036390 Haddock 2,500.12567 kg',
+      'Whiting 0.0004 kg'
+    ])
+    expect(rowTexts(details)).toEqual([
+      '03036390 Atlantic mackerel 1.5 kg',
+      '16042070 Haddock 0.1 kg'
+    ])
+    const printGoods = $('.app-receipt-goods-print')
+    expect(rowTexts(printGoods)).toEqual([
+      '03036390 Haddock 2,500.12567 kg',
+      'Whiting 0.0004 kg',
+      'Atlantic mackerel 1.5 kg',
+      '16042070 Haddock 0.1 kg'
+    ])
+    expect(
+      printGoods.find('th[scope="rowgroup"]').first().attr('rowspan')
+    ).toBe('3')
+  })
+
+  test('a receipt with two species shows both without a goods disclosure', async () => {
+    record.notification.commodities.pop()
+    const response = await visit()
+    expect(response.statusCode).toBe(200)
+    const $ = cheerio.load(response.payload)
+
+    expect($('main details summary').text()).not.toContain('Show more goods')
+    expect($('main table')).toHaveLength(1)
+    expect($('main table tbody tr')).toHaveLength(2)
+  })
+
+  test('the receipt includes both print actions and instructions for browsers without JavaScript', async () => {
+    const response = await visit()
+    expect(response.statusCode).toBe(200)
+    const $ = cheerio.load(response.payload)
+
+    expect(
+      $('#receipt-print-action[hidden] button')
+        .toArray()
+        .map((button) => $(button).text())
+    ).toEqual(['Save', 'print this page'])
+    expect($('#receipt-print:not([hidden])').text()).toContain(
+      'Use your browser’s print option'
+    )
   })
 
   test('an older submission without a saved contact still has a receipt without an email link', async () => {
