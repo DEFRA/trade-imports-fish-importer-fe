@@ -95,6 +95,8 @@ const initiationFailure = {
   error: initiationFailureMessage,
   errorHref: '#choose-files'
 }
+const removalFailureMessage =
+  'We could not remove the document. Try again later.'
 const noUploadsMessage =
   'Upload at least one document successfully before continuing'
 const uploadingMessage =
@@ -633,6 +635,85 @@ export const uploadStatusController = {
   }
 }
 
+function withRemovedFileIds(record, fileIds) {
+  return {
+    ...record,
+    removedFileIds: [...new Set([...(record.removedFileIds ?? []), ...fileIds])]
+  }
+}
+
+// Discard must not forget a batch whose files may be attached in the BE.
+async function discardUpload(request, h, loadedRecords, uploadId) {
+  let records = loadedRecords
+  let batch = records.find((record) => record.uploadId === uploadId)
+  const pendingFileIds = (batch?.files ?? []).map((file) => file.fileId)
+  // A pending batch with no file IDs keeps the existing Discard behaviour until a safe outcome is agreed.
+  if (batch?.status === 'pending' && pendingFileIds.length) {
+    await saveUploads(
+      request,
+      records.map((record) =>
+        record === batch ? withRemovedFileIds(record, pendingFileIds) : record
+      )
+    )
+    return h.redirect(pagePath).code(statusCodes.seeOther)
+  }
+  // A ready set may already have committed. Confirm the unchanged write before deleting.
+  if (batch && needsAttachment(batch)) {
+    records = await attachUploads(
+      request,
+      records,
+      (record) => record === batch
+    )
+    batch = records.find((record) => record.uploadId === uploadId)
+    if (batch && !batch.saved) {
+      return renderUploadPage(h, request, records, {
+        error: saveFailureMessage
+      }).code(statusCodes.serviceUnavailable)
+    }
+  }
+  if (batch?.saved) {
+    const detached = []
+    const attached = visibleFiles(batch).filter(
+      (file) => file.status === FileStatus.accepted
+    )
+    for (const { fileId } of attached) {
+      try {
+        await removeSavedDocument(
+          request,
+          uploadId,
+          fileId,
+          request.auth.credentials.organisationId
+        )
+        detached.push(fileId)
+      } catch (error) {
+        request.logger.error(
+          { err: error },
+          'Failed to remove saved supporting document'
+        )
+        const latest = (await uploads(request)).map((record) =>
+          record.uploadId === uploadId
+            ? {
+                ...record,
+                files: record.files.filter(
+                  (file) => !detached.includes(file.fileId)
+                )
+              }
+            : record
+        )
+        await saveUploads(request, latest)
+        return renderUploadPage(h, request, latest, {
+          error: removalFailureMessage
+        }).code(statusCodes.serviceUnavailable)
+      }
+    }
+  }
+  await saveUploads(
+    request,
+    (await uploads(request)).filter((record) => record.uploadId !== uploadId)
+  )
+  return h.redirect(pagePath).code(statusCodes.seeOther)
+}
+
 export const removeUploadController = {
   async handler(request, h) {
     const prerequisite = requireSavedCommodities(request, h)
@@ -640,16 +721,17 @@ export const removeUploadController = {
       return prerequisite
     }
     const { uploadId, fileId } = request.params
-    const loaded = fileId
-      ? await loadUploads(request)
-      : { records: await uploads(request) }
+    const loaded = await loadUploads(request)
     if (loaded.restoreFailure) {
       return restoreFailurePage(h, request, loaded.restoreFailure)
+    }
+    if (!fileId) {
+      return discardUpload(request, h, loaded.records, uploadId)
     }
     let records = loaded.records
     const batch = records.find((record) => record.uploadId === uploadId)
     // A ready set may already have committed. Confirm the unchanged write before deleting.
-    if (fileId && batch && needsAttachment(batch)) {
+    if (batch && needsAttachment(batch)) {
       records = await attachUploads(
         request,
         records,
@@ -666,7 +748,7 @@ export const removeUploadController = {
     const saved = records.find(
       (record) => record.uploadId === uploadId && record.saved
     )
-    if (fileId && saved?.files.some((file) => file.fileId === fileId)) {
+    if (saved?.files.some((file) => file.fileId === fileId)) {
       try {
         await removeSavedDocument(
           request,
@@ -680,7 +762,7 @@ export const removeUploadController = {
           'Failed to remove saved supporting document'
         )
         return renderUploadPage(h, request, records, {
-          error: 'We could not remove the document. Try again later.'
+          error: removalFailureMessage
         }).code(statusCodes.serviceUnavailable)
       }
       records = await uploads(request)
@@ -689,19 +771,9 @@ export const removeUploadController = {
       if (record.uploadId !== uploadId) {
         return [record]
       }
-      if (!fileId) {
-        return []
-      }
       if (!record.saved) {
         return record.status === 'pending' || record.status === 'ready'
-          ? [
-              {
-                ...record,
-                removedFileIds: [
-                  ...new Set([...(record.removedFileIds ?? []), fileId])
-                ]
-              }
-            ]
+          ? [withRemovedFileIds(record, [fileId])]
           : [record]
       }
       const files = record.files.filter((file) => file.fileId !== fileId)
