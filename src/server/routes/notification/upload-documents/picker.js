@@ -9,6 +9,7 @@ import {
   renderUploadPage,
   saveFailure
 } from './upload-page.js'
+import { currentUploadVisit } from './visit.js'
 
 async function newUpload(request) {
   const { notification, notificationDraft } = request.app
@@ -24,7 +25,8 @@ async function newUpload(request) {
   return {
     ...initiation,
     status: UploadStatus.initiated,
-    startedAt: new Date().toISOString()
+    startedAt: new Date().toISOString(),
+    visitId: currentUploadVisit(request)
   }
 }
 

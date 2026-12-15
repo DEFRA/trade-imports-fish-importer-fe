@@ -105,12 +105,29 @@ export function inProgress(record) {
   )
 }
 
+// Failed files belong to the visit that uploaded them (FISB-56); earlier visits' failures are not listed.
+export function visitFiles(record, visitId) {
+  return visibleFiles(record).filter(
+    ({ status }) => status !== FileStatus.rejected || record.visitId === visitId
+  )
+}
+
+export function shownInVisit(record, visitId) {
+  if (record.status === UploadStatus.lost) {
+    return record.visitId === visitId
+  }
+  return !record.files?.length || visitFiles(record, visitId).length > 0
+}
+
 // A lost upload and a rejected file still listed (not pending removal) both show as Failed.
-export function listsFailedFile(record) {
+export function listsFailedFile(record, visitId) {
+  if (!shownInVisit(record, visitId)) {
+    return false
+  }
   return (
     (record.status === UploadStatus.lost && !allRemoved(record)) ||
     (record.status === UploadStatus.ready &&
-      visibleFiles(record).some(
+      visitFiles(record, visitId).some(
         (file) =>
           file.status === FileStatus.rejected &&
           !removalPending(record, file.fileId)
