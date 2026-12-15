@@ -7,6 +7,9 @@ export const uploadFailedMessage =
 export const clearFailedFilesMessage =
   'Remove or replace each failed file before continuing'
 
+export const uploadsUnavailableMessage =
+  'Uploads are not available at the moment. Try again later.'
+
 export function selectionLimitMessage(limit) {
   return `Select no more than ${limit} ${limit === 1 ? 'file' : 'files'} at a time`
 }

@@ -539,7 +539,7 @@ describe('upload supporting documents routes', () => {
       expect(response.statusCode).toBe(503)
       expectUploadPageWithServiceError(
         response,
-        'We could not start the upload. Try again.'
+        'Uploads are not available at the moment. Try again later.'
       )
       expect(
         $('.govuk-notification-banner').parent().nextAll('h1, .govuk-caption-l')
@@ -660,7 +660,9 @@ describe('upload supporting documents routes', () => {
         .toArray()
         .map((heading) => $(heading).text().trim())
 
-      expect(banner).toContain('We could not start the upload. Try again.')
+      expect(banner).toContain(
+        'Uploads are not available at the moment. Try again later.'
+      )
       expect($('#supporting-document').attr('disabled')).toBeDefined()
       if (outcome === 'an empty no-JavaScript upload') {
         expect(response.statusCode).toBe(400)
@@ -1486,7 +1488,7 @@ describe('upload supporting documents routes', () => {
       expect(response.statusCode).toBe(503)
       expectUploadPageWithServiceError(
         response,
-        'We could not start the upload. Try again.'
+        'Uploads are not available at the moment. Try again later.'
       )
       expect(load(response.payload)('form[enctype]')).toHaveLength(0)
       expect(await server.app.supportingDocumentUploads.get(journeyId)).toEqual(
@@ -1709,7 +1711,7 @@ describe('upload supporting documents routes', () => {
     )
     expect($('#supporting-document').attr('disabled')).toBeDefined()
     expect($('.govuk-notification-banner__heading').text().trim()).toBe(
-      'We could not start the upload. Try again.'
+      'Uploads are not available at the moment. Try again later.'
     )
     // The error summary takes focus on load, so the banner must not take it too.
     expect($('#upload-errors .govuk-error-summary').attr('data-module')).toBe(
