@@ -109,7 +109,7 @@ function showTable(root, table) {
   root.querySelector('[data-uploaded-documents]').hidden = false
 }
 
-function initUploadOnSelection(transfer) {
+function initUploadOnSelection(transfer, initErrorSummary) {
   const upload = document.querySelector(uploadSelector)
   const input = upload?.querySelector('input[type="file"]')
   const form = input?.form
@@ -139,6 +139,15 @@ function initUploadOnSelection(transfer) {
   input.addEventListener('change', () => {
     const files = Array.from(input.files)
     if (transfer.active || files.length === 0) {
+      return
+    }
+    // FISB-79 refuses the whole selection before anything is sent to the uploader.
+    if (files.length > Number(form.dataset.uploadMaxFiles)) {
+      input.value = ''
+      showUploadingError(
+        form.dataset.uploadSelectionLimitMessage,
+        initErrorSummary
+      )
       return
     }
     const table = document.querySelector(uploadTableSelector)
@@ -280,7 +289,7 @@ function updatePicker(form, nextForm) {
   }
 }
 
-function refreshSelector(page, transfer, initFileUpload, focused) {
+function refreshSelector(page, transfer, components, focused) {
   const form = document.querySelector(fileInputSelector)?.form
   const nextForm = page.querySelector(fileInputSelector)?.form
   if (form && nextForm) {
@@ -288,11 +297,11 @@ function refreshSelector(page, transfer, initFileUpload, focused) {
     return
   }
   if (form || nextForm) {
-    replaceSelector(page, transfer, initFileUpload, focused, nextForm)
+    replaceSelector(page, transfer, components, focused, nextForm)
   }
 }
 
-function replaceSelector(page, transfer, initFileUpload, focused, nextForm) {
+function replaceSelector(page, transfer, components, focused, nextForm) {
   const current = document.querySelector('#upload-selector')
   const next = page.querySelector('#upload-selector')
   if (!current || !next) {
@@ -302,11 +311,11 @@ function replaceSelector(page, transfer, initFileUpload, focused, nextForm) {
   const inlineError = current.querySelector(`#${fileSelectorErrorId}`)
   current.replaceWith(next)
   if (nextForm) {
-    initUploadOnSelection(transfer)
+    initUploadOnSelection(transfer, components.initErrorSummary)
   }
   // A selector without a form is the disabled one shown while uploads are unavailable.
   if (next.querySelector(fileInputSelector)) {
-    initFileUpload(next)
+    components.initFileUpload(next)
     keepSelectorError(next, inlineError)
   }
   if (restoreFocus) {
@@ -442,21 +451,21 @@ function announceChanges(changes, errors, next) {
   ].join(' ')
 }
 
-async function refreshResults(journeyId, sort, transfer, initFileUpload) {
+async function refreshResults(journeyId, sort, transfer, components) {
   const pickerId =
     document.querySelector(fileInputSelector)?.form?.dataset?.uploadBatchId
   const results = await loadResults(journeyId, transfer.active, pickerId)
   if (results?.restoreFailed) {
-    showRestoreFailure(results, initFileUpload)
+    showRestoreFailure(results, components.initFileUpload)
     return { stop: false }
   }
   if (results && !results.draftChanged) {
-    applyResults(results, sort, transfer, initFileUpload)
+    applyResults(results, sort, transfer, components)
   }
   return { stop: results?.draftChanged === true }
 }
 
-function applyResults({ page, errors, next }, sort, transfer, initFileUpload) {
+function applyResults({ page, errors, next }, sort, transfer, components) {
   const current = document.querySelector('#upload-results')
   const focused = document.activeElement
   const restoreFocus = focused && current.contains(focused)
@@ -469,7 +478,7 @@ function applyResults({ page, errors, next }, sort, transfer, initFileUpload) {
   preservePreviews(next, transfer)
   current.replaceWith(next)
   if (!transfer.active) {
-    refreshSelector(page, transfer, initFileUpload, focused)
+    refreshSelector(page, transfer, components, focused)
   }
   initSorting(sort)
   const nextContainer = next.querySelector?.('.app-upload-table-container')
@@ -514,9 +523,12 @@ export function initUploadDocuments(initFileUpload, initErrorSummary) {
         showUploadingError(message, initErrorSummary)
       }
     })
-  initUploadOnSelection(transfer)
+  initUploadOnSelection(transfer, initErrorSummary)
   initSorting(sort)
   initStatusPolling((journeyId) =>
-    refreshResults(journeyId, sort, transfer, initFileUpload)
+    refreshResults(journeyId, sort, transfer, {
+      initFileUpload,
+      initErrorSummary
+    })
   )
 }
