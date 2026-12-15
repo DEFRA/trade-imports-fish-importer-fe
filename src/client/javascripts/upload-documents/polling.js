@@ -38,7 +38,10 @@ function readResults(page, response, journeyId) {
 }
 
 export async function loadResults(journeyId, active, pickerId) {
-  const response = await fetch(uploadPath, {
+  // The server's refresh URL keeps the request in the current upload visit.
+  const refreshUrl = document.querySelector('[data-upload-progress]')?.dataset
+    ?.uploadRefreshUrl
+  const response = await fetch(refreshUrl || uploadPath, {
     redirect: 'error',
     cache: 'no-store',
     ...(active

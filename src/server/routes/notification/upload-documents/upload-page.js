@@ -12,8 +12,10 @@ import {
   fileStatuses,
   inProgress,
   removalPending,
-  visibleFiles
+  shownInVisit,
+  visitFiles
 } from './upload-state.js'
+import { currentUploadVisit } from './visit.js'
 
 export const pagePath = '/notification/upload-documents'
 
@@ -89,12 +91,14 @@ export function renderUploadPage(h, request, records, options = {}) {
     restoreFailed = false,
     showPendingRemovals = false
   } = options
+  const visitId = currentUploadVisit(request)
   // A removed file disappears at once; it only reappears when its removal has failed.
   const listedFiles = (record) =>
-    visibleFiles(record).filter(
+    visitFiles(record, visitId).filter(
       (file) => showPendingRemovals || !removalPending(record, file.fileId)
     )
-  const hasPending = records.some(
+  const displayed = records.filter((record) => shownInVisit(record, visitId))
+  const hasPending = displayed.some(
     (record) => inProgress(record) || record.pendingRemovalFileIds?.length
   )
   const errorList = validationErrors(options)
@@ -104,7 +108,9 @@ export function renderUploadPage(h, request, records, options = {}) {
     pageTitle: `${errorList.length ? 'Error: ' : ''}Supporting documents`,
     journeyId: request.app.notificationDraft.id,
     restoreFailed,
-    uploads: records
+    visitId,
+    refreshUrl: uploadVisitUrl(request),
+    uploads: displayed
       .filter(({ status }) => status !== UploadStatus.initiated)
       .filter(
         (record) =>
@@ -137,14 +143,21 @@ export function renderUploadPage(h, request, records, options = {}) {
     uploadingMessage,
     fileSelectorError,
     errorList,
-    serviceErrors: serviceErrors(records, options)
+    serviceErrors: serviceErrors(displayed, options)
   })
 }
 
 export const saveFailure = { error: saveFailureMessage }
 
-export function redirectToPage(h) {
-  return h.redirect(pagePath).code(statusCodes.seeOther)
+// The visit ID keeps this visit's failed files listed after a form posts back to the page.
+export function uploadVisitUrl(request) {
+  const visitId = currentUploadVisit(request)
+  return visitId ? `${pagePath}?${new URLSearchParams({ visitId })}` : pagePath
+}
+
+export function redirectToPage(h, request) {
+  const path = request.payload?.visitId ? uploadVisitUrl(request) : pagePath
+  return h.redirect(path).code(statusCodes.seeOther)
 }
 
 // A removed row reappears when its removal has failed.

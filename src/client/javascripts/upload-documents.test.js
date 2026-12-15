@@ -685,6 +685,8 @@ test('updates the file list and announces each status change and the count witho
     ]
   }
   const progress = new FakeElement()
+  progress.dataset.uploadRefreshUrl =
+    '/notification/upload-documents?visitId=current-visit'
   const updated = new FakeElement()
   // Rows new to the list are announced only once they have a result.
   updated.querySelectorAll = () => [
@@ -734,6 +736,10 @@ test('updates the file list and announces each status change and the count witho
   await vi.advanceTimersByTimeAsync(3000)
   expect(replace).not.toHaveBeenCalled()
   expect(results.replaceWith).toHaveBeenCalledWith(updated)
+  expect(fetch).toHaveBeenLastCalledWith(progress.dataset.uploadRefreshUrl, {
+    redirect: 'error',
+    cache: 'no-store'
+  })
   expect(progress.textContent).toBe(
     'catch.pdf: Uploaded. invoice.pdf: Failed. The selected file is empty. 2 documents uploaded'
   )

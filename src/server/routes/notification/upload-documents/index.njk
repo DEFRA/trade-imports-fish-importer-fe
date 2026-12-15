@@ -112,7 +112,7 @@
         {{ govukFileUpload(fileUpload) }}
       {% endif %}
       </div>
-      <p class="govuk-visually-hidden" role="status" data-upload-progress></p>
+      <p class="govuk-visually-hidden" role="status" data-upload-progress data-upload-refresh-url="{{ refreshUrl }}"></p>
       {# Without the restored documents there is nothing to list or continue with. #}
       {% if not restoreFailed %}
       <div id="upload-results" data-known-uploads="{{ knownUploadIds | dump }}">
@@ -130,6 +130,7 @@
             <form method="post" action="/notification/upload-documents/remove/{{ upload.uploadId | urlencode }}{% if file.fileId %}/{{ file.fileId | urlencode }}{% endif %}" data-upload-removal>
               <input type="hidden" name="crumb" value="{{ crumb }}">
               <input type="hidden" name="journeyId" value="{{ journeyId }}">
+              <input type="hidden" name="visitId" value="{{ visitId }}">
               <button type="submit" class="govuk-link app-upload-remove">Remove<span class="govuk-visually-hidden"> {{ file.filename if file.fileId else "upload " + uploadNumber + " (file details unavailable)" }}</span></button>
             </form>
           {% endset %}
@@ -178,6 +179,7 @@
           <form method="get" action="/notification/upload-documents">
             <input type="hidden" name="draftId" value="{{ journeyId }}">
             <input type="hidden" name="check" value="1">
+            <input type="hidden" name="visitId" value="{{ visitId }}">
             {{ govukButton({ text: "Check upload status", classes: "govuk-button--secondary" }) }}
           </form>
         </noscript>
