@@ -1897,6 +1897,48 @@ describe('upload supporting documents routes', () => {
       })
     }
 
+    test('keeps a document removed in another tab out of the results when initiating an upload', async () => {
+      const { jar, journeyId } = await seed([
+        readyBatch('upload-1', {
+          saved: true,
+          files: [catchCertificate, invoice].map((file) => ({
+            ...file,
+            status: 'accepted'
+          }))
+        })
+      ])
+      fetch.mockRejectedValueOnce(new Error('Automatic initiation failed'))
+      const page = await openPage(jar)
+      const defaultFetch = fetch.getMockImplementation()
+      let removal
+      fetch.mockImplementation(async (input, init) => {
+        if (init.method === 'DELETE') {
+          return new Response(null, { status: 204 })
+        }
+        if (new URL(input).pathname.endsWith('/document-uploads')) {
+          removal = await remove(jar, journeyId, page.crumb, 'upload-1/file-1')
+        }
+        return defaultFetch(input, init)
+      })
+
+      const initiated = await server.inject({
+        method: 'POST',
+        url: `${url}/initiate`,
+        auth,
+        headers: { cookie: cookieHeader(jar), accept: 'application/json' },
+        payload: { crumb: page.crumb, journeyId }
+      })
+
+      expect(removal.statusCode).toBe(303)
+      expect(initiated.statusCode).toBe(200)
+      const updated = await openPage(jar)
+      expect(updated.$('tbody th').text().trim()).toBe(invoice.filename)
+      expect(updated.count()).toBe('1 document uploaded')
+      expect(updated.$('form[enctype]').attr('action')).toBe(
+        initiated.result.uploadUrl
+      )
+    })
+
     test('replays a committed set unchanged before deleting a file after a lost response', async () => {
       const { jar, journeyId } = await seed([
         readyBatch('upload-1', {
