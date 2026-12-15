@@ -4,6 +4,9 @@ export const virusRejectionMessage =
 export const uploadFailedMessage =
   'The selected file could not be uploaded – try again'
 
+export const clearFailedFilesMessage =
+  'Remove or replace each failed file before continuing'
+
 export function rejectionMessage(errorCode, { sizeLabel, formatLabel }) {
   switch (errorCode) {
     case 'FILE_VIRUS':

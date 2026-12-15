@@ -2107,7 +2107,7 @@ describe('upload supporting documents routes', () => {
 
       fetch.mockClear()
       const blocked = await saveAndContinue(jar, journeyId, page.crumb)
-      const message = 'Remove each failed file before continuing'
+      const message = 'Remove or replace each failed file before continuing'
       expect(blocked.statusCode).toBe(400)
       expectUploadPageWithError(blocked, message)
       expectFileSelectorError(blocked, message)
@@ -2118,7 +2118,6 @@ describe('upload supporting documents routes', () => {
       expect(callsBesidesPicker()).toEqual(['GET'])
       fetch.mockClear()
 
-      fetch.mockResolvedValueOnce(new Response(null, { status: 204 }))
       const removal = await remove(
         jar,
         journeyId,
@@ -2126,12 +2125,8 @@ describe('upload supporting documents routes', () => {
         'upload-1/file-2'
       )
       expect(removal.statusCode).toBe(303)
-      expect(fetch).toHaveBeenCalledTimes(1)
-      const [[removeUrl, removeRequest]] = fetch.mock.calls
-      expect(removeUrl.pathname).toBe(
-        '/document-uploads/upload-1/document-sets/files/file-2'
-      )
-      expect(removeRequest.method).toBe('DELETE')
+      // The rejection stays recorded; a failed file is only cleared from this visit's table.
+      expect(fetch).not.toHaveBeenCalled()
 
       const afterRemoval = await openPage(jar, removal.headers.location)
       expect(afterRemoval.statuses()).toEqual(['Uploaded'])
@@ -2145,7 +2140,7 @@ describe('upload supporting documents routes', () => {
       )
     })
 
-    test('saves a rejection-only batch and deletes its rejected file when removed', async () => {
+    test('saves a rejection-only batch and keeps its rejection record when the file is removed', async () => {
       const jar = {}
       const journeyId = await saveTransportAndCommodity(jar)
       await openPage(jar)
@@ -2177,7 +2172,6 @@ describe('upload supporting documents routes', () => {
 
       const setCalls = documentSetCalls()
       fetch.mockClear()
-      fetch.mockResolvedValueOnce(new Response(null, { status: 204 }))
       const response = await remove(
         jar,
         journeyId,
@@ -2186,14 +2180,7 @@ describe('upload supporting documents routes', () => {
       )
 
       expect(response.statusCode).toBe(303)
-      expect(
-        documentSetCalls().map(([input, { method }]) => [String(input), method])
-      ).toEqual([
-        [
-          `${documentSetsUrl('upload-1')}/files/${rejected.fileId}?organisationId=${auth.credentials.organisationId}`,
-          'DELETE'
-        ]
-      ])
+      expect(documentSetCalls()).toEqual([])
       expect(setCalls).toHaveLength(1)
       const [[setUrl, setRequest]] = setCalls
       expect(setUrl.toString()).toBe(documentSetsUrl('upload-1'))
@@ -2222,8 +2209,9 @@ describe('upload supporting documents routes', () => {
       expect(response.statusCode).toBe(303)
       const [[setUrl, setRequest]] = documentSetCalls()
       expect(setUrl.toString()).toBe(documentSetsUrl('upload-2'))
+      // A cleared failed file keeps its rejection record instead of being marked removed.
       expect(JSON.parse(setRequest.body).files).toEqual([
-        { ...invoice, fileStatus: 'rejected', removed: true }
+        { ...invoice, fileStatus: 'rejected' }
       ])
     })
 
@@ -2244,7 +2232,7 @@ describe('upload supporting documents routes', () => {
         'blocks Continue for a rejection not pending removal',
         false,
         true,
-        'Remove each failed file before continuing'
+        'Remove or replace each failed file before continuing'
       ]
     ])('%s', async (_label, pendingRemoval, hasAttached, message) => {
       const batch = readyBatch()
@@ -2297,7 +2285,7 @@ describe('upload supporting documents routes', () => {
       expect(response.statusCode).toBe(400)
       expectUploadPageWithError(
         response,
-        'Remove each failed file before continuing'
+        'Remove or replace each failed file before continuing'
       )
     })
 
