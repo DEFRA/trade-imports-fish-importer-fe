@@ -431,7 +431,7 @@ describe('upload supporting documents routes', () => {
 
   test('uses the same configured formats and size for guidance, initiation and rejection reasons', async () => {
     const jar = {}
-    const journeyId = await saveTransportAndCommodity(jar)
+    await saveTransportAndCommodity(jar)
     const originalMaxFileSize = config.get('cdpUploaderMaxFileSize')
     const originalMimeTypes = config.get('cdpUploaderMimeTypes')
     config.set('cdpUploaderMimeTypes', ['image/png'])
@@ -477,13 +477,13 @@ describe('upload supporting documents routes', () => {
         })
       )
 
-      await request(`${url}?uploadId=upload-1`)
-      const [{ files }] =
-        await server.app.supportingDocumentUploads.get(journeyId)
-      expect(files.map(({ errorMessage }) => errorMessage)).toEqual([
-        'The selected file must be a PNG',
+      const results = load((await request(`${url}?uploadId=upload-1`)).payload)
+      expect(results('table tbody').text()).toContain(
+        'The selected file must be a PNG'
+      )
+      expect(results('table tbody').text()).toContain(
         'The selected file must be smaller than 8MB'
-      ])
+      )
     } finally {
       config.set('cdpUploaderMimeTypes', originalMimeTypes)
       config.set('cdpUploaderMaxFileSize', originalMaxFileSize)
@@ -1236,8 +1236,15 @@ describe('upload supporting documents routes', () => {
     const completedRows = $completed('table tbody tr')
     expect(completedRows).toHaveLength(2)
     expect(completedRows.first().text()).toContain('Uploaded')
-    expect(completedRows.last().find('.govuk-tag').text().trim()).toBe('Failed')
-    expect(completedRows.last().text()).not.toContain('The file is empty')
+    const failedRow = completedRows.last()
+    const failedStatus = failedRow.find('td').first()
+    expect(failedRow.find('th').text()).toBe(invoice.filename)
+    expect(failedStatus.find('.govuk-tag--red').text().trim()).toBe('Failed')
+    expect(failedStatus.find('p').text()).toBe('The file is empty')
+    expect(failedRow.find('a')).toHaveLength(0)
+    expect(failedRow.find('button').text().trim()).toBe(
+      `Remove ${invoice.filename}`
+    )
     expect(
       completedRows
         .toArray()
@@ -1248,7 +1255,11 @@ describe('upload supporting documents routes', () => {
       completedRows.toArray().map((row) => $completed(row).find('th').data())
     ).toEqual([
       { fileKey: 'upload-1/file-1', fileStatus: 'Uploaded' },
-      { fileKey: 'upload-1/file-2', fileStatus: 'Failed' }
+      {
+        fileKey: 'upload-1/file-2',
+        fileStatus: 'Failed',
+        fileFailureReason: 'The file is empty'
+      }
     ])
     const action = completedRows.first().find('td').last().find('form')
     expect(action.attr('action')).toBe(`${url}/remove/upload-1/file-1`)
@@ -2014,7 +2025,9 @@ describe('upload supporting documents routes', () => {
         statuses: () =>
           $('table tbody tr')
             .toArray()
-            .map((row) => $(row).find('td').first().text().trim()),
+            .map((row) =>
+              $(row).find('td').first().find('.govuk-tag').text().trim()
+            ),
         count: () => $('#uploaded-documents-count').text().trim(),
         error: () => $('.govuk-error-summary__list').text().trim(),
         serviceError: () =>
@@ -2362,6 +2375,15 @@ describe('upload supporting documents routes', () => {
           'This file could not be uploaded. Try a different file, or contact us if this keeps happening'
         expect(page.count()).toBe('0 documents uploaded')
         expect(page.response.payload).not.toContain('quarantine')
+        expect(page.response.payload).not.toContain(
+          'The selected file contains a virus'
+        )
+        expect(page.$('tbody .govuk-tag--red').text().trim()).toBe('Failed')
+        expect(
+          page
+            .$('tbody [data-file-failure-reason]')
+            .attr('data-file-failure-reason')
+        ).toBe(safeMessage)
         expect(documentSetCalls()).toHaveLength(1)
         const [[, setRequest]] = documentSetCalls()
         expect(JSON.parse(setRequest.body)).toEqual({
@@ -3177,7 +3199,7 @@ describe('upload supporting documents routes', () => {
       ...extra
     })
 
-    test('shows only Uploading, Uploaded and Failed, without rejection reasons', async () => {
+    test('shows only Uploading, Uploaded and Failed, with the reason beneath Failed', async () => {
       const { jar } = await seed([
         readyBatch('upload-1', {
           saved: true,
@@ -3206,7 +3228,9 @@ describe('upload supporting documents routes', () => {
           .map((cell) => $(cell).attr('data-file-status'))
       ).toEqual(['Uploading', 'Uploaded', 'Failed', 'Failed'])
       expect($('tbody .govuk-tag--red')).toHaveLength(2)
-      expect($.text()).not.toContain('The selected file is empty')
+      expect($('tbody tr').eq(2).find('td').first().find('p').text()).toBe(
+        'The selected file is empty'
+      )
     })
 
     test('gives every row its own Remove, named after its file or upload, instead of Discard buttons', async () => {
