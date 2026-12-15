@@ -2322,6 +2322,80 @@ describe('upload supporting documents routes', () => {
       expect(response.statusCode).toBe(303)
     })
 
+    test('records an all-rejected batch and raises a security event without forwarding a storage location', async () => {
+      const jar = {}
+      await saveTransportAndCommodity(jar)
+      await openPage(jar)
+      const events = []
+      const trackRejections = (_request, event, tags) => {
+        if (tags['supporting-document-rejected']) {
+          events.push({ ...event.data, security: tags.security })
+        }
+      }
+      server.events.on('request', trackRejections)
+      fetch.mockClear()
+      fetch
+        .mockResolvedValueOnce(
+          Response.json({
+            uploadStatus: 'ready',
+            form: {
+              uploadStartedAt: '2026-12-11T09:05:00.000Z',
+              file: {
+                ...catchCertificate,
+                fileStatus: 'rejected',
+                hasError: true,
+                errorCode: 'FILE_VIRUS',
+                errorMessage: 'The selected file contains a virus',
+                s3Key: 'quarantine/rejected-file',
+                s3Bucket: 'quarantine'
+              }
+            }
+          })
+        )
+        .mockResolvedValueOnce(new Response(null, { status: 201 }))
+
+      try {
+        const page = await openPage(jar, `${url}?uploadId=upload-1`)
+        await openPage(jar)
+
+        const safeMessage =
+          'This file could not be uploaded. Try a different file, or contact us if this keeps happening'
+        expect(page.count()).toBe('0 documents uploaded')
+        expect(page.response.payload).not.toContain('quarantine')
+        expect(documentSetCalls()).toHaveLength(1)
+        const [[, setRequest]] = documentSetCalls()
+        expect(JSON.parse(setRequest.body)).toEqual({
+          organisationId: auth.credentials.organisationId,
+          uploadStatus: 'ready',
+          files: [
+            {
+              ...catchCertificate,
+              fileStatus: 'rejected',
+              errorCode: 'FILE_VIRUS',
+              errorMessage: safeMessage,
+              uploadStartedAt: '2026-12-11T09:05:00.000Z'
+            }
+          ]
+        })
+        expect(events).toEqual([
+          {
+            uploadId: 'upload-1',
+            fileId: catchCertificate.fileId,
+            filename: catchCertificate.filename,
+            status: 'rejected',
+            errorCode: 'FILE_VIRUS',
+            errorMessage: safeMessage,
+            userId: auth.credentials.userId,
+            organisationId: auth.credentials.organisationId,
+            rejectedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+            security: true
+          }
+        ])
+      } finally {
+        server.events.removeListener('request', trackRejections)
+      }
+    })
+
     test('attaches a batch once and does not send it again', async () => {
       const { jar } = await seed([readyBatch()])
       fetch.mockResolvedValue(new Response(null, { status: 201 }))
