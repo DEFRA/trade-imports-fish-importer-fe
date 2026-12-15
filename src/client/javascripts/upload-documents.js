@@ -1,4 +1,8 @@
 const uploadPath = '/notification/upload-documents'
+const uploadTableSelector = '[data-upload-table]'
+const pendingStatusSelector = '[data-upload-status-id]'
+const notFoundStatus = 404
+const pollingLimitMinutes = 11
 
 const uploadDateParts = new Intl.DateTimeFormat('en-GB', {
   day: '2-digit',
@@ -27,7 +31,7 @@ function initUploadOnSelection() {
   const template = document.querySelector('[data-upload-preview]')
   if (
     !input ||
-    !document.querySelector('[data-upload-table]') ||
+    !document.querySelector(uploadTableSelector) ||
     !template ||
     typeof form?.requestSubmit !== 'function'
   ) {
@@ -38,8 +42,10 @@ function initUploadOnSelection() {
 
   input.addEventListener('change', () => {
     const files = Array.from(input.files)
-    if (files.length === 0) return
-    const table = document.querySelector('[data-upload-table]')
+    if (files.length === 0) {
+      return
+    }
+    const table = document.querySelector(uploadTableSelector)
     const selectedAt = new Date()
     const startedAt = formatUploadDate(selectedAt)
     startedAtField.value = selectedAt.toISOString()
@@ -83,15 +89,19 @@ function compareCells(left, right, direction) {
 }
 
 function initSorting(sort) {
-  const table = document.querySelector('[data-upload-table]')
-  if (!table) return
+  const table = document.querySelector(uploadTableSelector)
+  if (!table) {
+    return
+  }
   const headers = table.querySelectorAll('th[data-sortable]')
   const body = table.tBodies[0]
   const selection = [...body.children]
 
   function applySort() {
     const { column, direction } = sort
-    for (const header of headers) header.removeAttribute('aria-sort')
+    for (const header of headers) {
+      header.removeAttribute('aria-sort')
+    }
     headers[column].setAttribute(
       'aria-sort',
       direction === 1 ? 'ascending' : 'descending'
@@ -115,7 +125,9 @@ function initSorting(sort) {
     })
     header.replaceChildren(button)
   })
-  if (sort.column !== undefined) applySort()
+  if (sort.column !== undefined) {
+    applySort()
+  }
 }
 
 function displayedStatuses(container) {
@@ -142,13 +154,17 @@ async function refreshResults(journeyId, sort) {
     redirect: 'error',
     cache: 'no-store'
   })
-  if (!response.ok) return
+  if (!response.ok) {
+    return
+  }
   const page = new globalThis.DOMParser().parseFromString(
     await response.text(),
     'text/html'
   )
   const next = page.querySelector('#upload-results')
-  if (!next || page.querySelector(journeyField)?.value !== journeyId) return
+  if (!next || page.querySelector(journeyField)?.value !== journeyId) {
+    return
+  }
 
   const focusedForm = document.activeElement?.form
   const focusedColumn =
@@ -190,10 +206,10 @@ const fastChecks = 20
 const fastCheckDelayMs = 3000
 const slowCheckDelayMs = 10000
 // Uploads expire on the server after 10 minutes; a final refresh after that shows the expiry.
-const pollingLimitMs = 11 * 60 * 1000
+const pollingLimitMs = pollingLimitMinutes * 60 * 1000
 
 function initStatusPolling(sort) {
-  let pending = document.querySelectorAll('[data-upload-status-id]')
+  let pending = document.querySelectorAll(pendingStatusSelector)
   if (pending.length === 0) {
     return
   }
@@ -211,22 +227,26 @@ function initStatusPolling(sort) {
           `${uploadPath}/status/${encodeURIComponent(uploadId)}?journeyId=${encodeURIComponent(journeyId ?? '')}`,
           { headers: { accept: 'application/json' } }
         )
-        if (!response.ok && response.status !== 404) continue
+        if (!response.ok && response.status !== notFoundStatus) {
+          continue
+        }
         const result = await response.json()
         if (
-          response.status === 404 ||
+          response.status === notFoundStatus ||
           !['pending', 'attaching'].includes(result.status) ||
           result.fileStatuses.join(',') !== item.dataset.fileStatuses
         ) {
           await refreshResults(journeyId, sort)
-          pending = document.querySelectorAll('[data-upload-status-id]')
+          pending = document.querySelectorAll(pendingStatusSelector)
           break
         }
       } catch (error) {
         console.warn('Could not refresh supporting document status', error)
       }
     }
-    if (!pending.length) return
+    if (!pending.length) {
+      return
+    }
     if (Date.now() - pollingStartedAt < pollingLimitMs) {
       window.setTimeout(
         checkStatuses,
@@ -236,7 +256,7 @@ function initStatusPolling(sort) {
     }
     try {
       await refreshResults(journeyId, sort)
-      pending = document.querySelectorAll('[data-upload-status-id]')
+      pending = document.querySelectorAll(pendingStatusSelector)
     } catch (error) {
       console.warn('Could not refresh supporting document status', error)
     }

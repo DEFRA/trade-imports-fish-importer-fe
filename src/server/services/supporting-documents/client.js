@@ -1,4 +1,5 @@
 import { config } from '#/config/config.js'
+import { statusCodes } from '#/server/common/constants/status-codes.js'
 
 async function sendSupportingDocuments(
   request,
@@ -35,7 +36,10 @@ async function sendSupportingDocuments(
     return response.json()
   }
   await response.body?.cancel()
-  if (!succeeded && !(allowNotFound && response.status === 404)) {
+  if (
+    !succeeded &&
+    !(allowNotFound && response.status === statusCodes.notFound)
+  ) {
     const error = new Error(
       `${operation} API ${method} failed with status ${response.status}`
     )
@@ -60,7 +64,7 @@ export function saveDocumentSet(request, uploadId, payload) {
     path: `/document-uploads/${encodeURIComponent(uploadId)}/document-sets`,
     payload,
     operation: 'Document set',
-    expectedStatuses: [200, 201]
+    expectedStatuses: [statusCodes.ok, statusCodes.created]
   })
 }
 
