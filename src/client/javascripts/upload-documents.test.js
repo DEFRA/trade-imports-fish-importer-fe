@@ -186,6 +186,92 @@ test('updates the file list and announces each status change and the count witho
 })
 
 test.each([
+  ['matching page', 'draft-1', '/upload-and-scan/new', '/upload-and-scan/new'],
+  [
+    'different journey',
+    'draft-2',
+    '/upload-and-scan/new',
+    '/upload-and-scan/old'
+  ],
+  ['no new upload form', 'draft-1', null, '/upload-and-scan/old']
+])(
+  'updates the existing upload form action only from a %s',
+  async (_label, journeyId, nextAction, expectedAction) => {
+    vi.useFakeTimers()
+    vi.stubGlobal('window', { setTimeout })
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          Response.json({ status: 'ready', fileStatuses: ['accepted'] })
+        )
+        .mockResolvedValueOnce(new Response('<html></html>'))
+    )
+    const form = {
+      action: '/upload-and-scan/old',
+      setAttribute: vi.fn(function (_name, value) {
+        this.action = value
+      })
+    }
+    const input = { form }
+    const results = {
+      replaceWith: vi.fn(),
+      querySelectorAll: () => []
+    }
+    const updated = {
+      querySelectorAll: () => [],
+      querySelector: () => ({ textContent: '1 document uploaded' })
+    }
+    const fields = {
+      '#upload-results': results,
+      '[data-upload-progress]': new FakeElement(),
+      'input[name="journeyId"]': { value: 'draft-1' },
+      '[data-module="govuk-file-upload"] input[type="file"]': input
+    }
+    stubDocument((selector) => fields[selector])
+    document.querySelectorAll = () => [
+      { dataset: { uploadStatusId: 'upload-1', fileStatuses: 'pending' } }
+    ]
+    vi.stubGlobal(
+      'DOMParser',
+      class {
+        parseFromString() {
+          return {
+            querySelector: (selector) =>
+              ({
+                '#upload-results': updated,
+                'input[name="journeyId"]': { value: journeyId },
+                '[data-module="govuk-file-upload"] input[type="file"]':
+                  nextAction
+                    ? {
+                        form: {
+                          getAttribute: () => nextAction
+                        }
+                      }
+                    : null
+              })[selector]
+          }
+        }
+      }
+    )
+    initUploadDocuments()
+
+    await vi.advanceTimersByTimeAsync(3000)
+
+    expect(form.action).toBe(expectedAction)
+    expect(
+      document.querySelector(
+        '[data-module="govuk-file-upload"] input[type="file"]'
+      )
+    ).toBe(input)
+    expect(results.replaceWith).toHaveBeenCalledTimes(
+      journeyId === 'draft-1' ? 1 : 0
+    )
+  }
+)
+
+test.each([
   ['a matching upload page', 503, 'draft-1', true, true],
   ['a different journey', 503, 'draft-2', true, false],
   ['a page without upload results', 503, 'draft-1', false, false],

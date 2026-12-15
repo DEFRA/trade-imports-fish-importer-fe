@@ -1,6 +1,7 @@
 const uploadPath = '/notification/upload-documents'
 const uploadTableSelector = '[data-upload-table]'
 const pendingStatusSelector = '[data-upload-status-id]'
+const fileInputSelector = '[data-module="govuk-file-upload"] input[type="file"]'
 const notFoundStatus = 404
 const serviceUnavailableStatus = 503
 const pollingLimitMinutes = 11
@@ -165,6 +166,14 @@ async function refreshResults(journeyId, sort) {
   const next = page.querySelector('#upload-results')
   if (!next || page.querySelector(journeyField)?.value !== journeyId) {
     return
+  }
+
+  const form = document.querySelector(fileInputSelector)?.form
+  const action = page
+    .querySelector(fileInputSelector)
+    ?.form?.getAttribute('action')
+  if (form && action) {
+    form.setAttribute('action', action)
   }
 
   const focusedForm = document.activeElement?.form
