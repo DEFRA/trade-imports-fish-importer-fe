@@ -518,7 +518,7 @@ describe('Review extracted information route', () => {
 
     expect(response.statusCode).toBe(200)
     expect(
-      $('table tbody td')
+      $('.app-document-summary table tbody td')
         .slice(0, 3)
         .map((_, cell) => $(cell).text().trim())
         .get()
@@ -759,7 +759,9 @@ describe('Review extracted information route', () => {
     const jar = {}
     const page = await visitWithDraft(jar, `${url}?page=2`)
     receiveCookies(jar, page)
-    const reviewUrl = load(page.payload)('table tbody a').first().attr('href')
+    const reviewUrl = load(page.payload)('.app-document-summary table tbody a')
+      .first()
+      .attr('href')
     getDocumentSummary.mockReturnValueOnce([])
 
     const visit = (path) =>
