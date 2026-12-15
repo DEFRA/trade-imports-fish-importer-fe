@@ -185,6 +185,110 @@ describe('Consignment details journey', () => {
     return postArrival(await startDraft(), overrides)
   }
 
+  test('changing saved consignment details returns to the same review page', async () => {
+    const jar = await startDraft()
+    expect((await postArrival(jar)).statusCode).toBe(303)
+    const review = await server.inject({
+      method: 'GET',
+      url: '/notification/review-extracted-information?page=2',
+      auth,
+      headers: { cookie: cookieHeader(jar) }
+    })
+    const $review = cheerio.load(review.payload)
+    const changeUrl = $review('h2')
+      .filter(
+        (_, node) => $review(node).text().trim() === 'Consignment details'
+      )
+      .closest('.govuk-summary-card')
+      .find('a')
+      .attr('href')
+    const change = await server.inject({
+      method: 'GET',
+      url: changeUrl,
+      auth,
+      headers: { cookie: cookieHeader(jar) }
+    })
+    const $change = cheerio.load(change.payload)
+    expect($change('#port').val()).toBe('DOVER')
+    expect($change('.govuk-back-link').attr('href')).toBe(
+      '/notification/review-extracted-information?page=2'
+    )
+    const saved = await submitArrivalForm(jar, $change, {
+      port: 'HULL',
+      from: $change('input[name="from"]').val(),
+      reviewPage: $change('input[name="reviewPage"]').val()
+    })
+    expect(saved.statusCode).toBe(303)
+    expect(saved.headers.location).toBe(
+      '/notification/review-extracted-information?page=2'
+    )
+    const updated = await server.inject({
+      method: 'GET',
+      url: saved.headers.location,
+      auth,
+      headers: { cookie: cookieHeader(jar) }
+    })
+    const $updated = cheerio.load(updated.payload)
+    expect(
+      $updated('h2')
+        .filter(
+          (_, node) => $updated(node).text().trim() === 'Consignment details'
+        )
+        .closest('.govuk-summary-card')
+        .text()
+    ).toContain('Hull')
+  })
+
+  test('keeps the review destination after a validation error', async () => {
+    const jar = await startDraft()
+    const change = await server.inject({
+      method: 'GET',
+      url: `${url}?from=review&page=2`,
+      auth,
+      headers: { cookie: cookieHeader(jar) }
+    })
+    const $change = cheerio.load(change.payload)
+    const invalid = await submitArrivalForm(jar, $change, {
+      port: '',
+      from: $change('input[name="from"]').val(),
+      reviewPage: $change('input[name="reviewPage"]').val()
+    })
+    const $invalid = cheerio.load(invalid.payload)
+    expect(invalid.statusCode).toBe(400)
+    expect($invalid('.govuk-back-link').attr('href')).toBe(
+      '/notification/review-extracted-information?page=2'
+    )
+    expect($invalid('input[name="from"]').val()).toBe('review')
+    expect($invalid('input[name="reviewPage"]').val()).toBe('2')
+
+    const saved = await submitArrivalForm(jar, $invalid, {
+      from: $invalid('input[name="from"]').val(),
+      reviewPage: $invalid('input[name="reviewPage"]').val()
+    })
+    expect(saved.statusCode).toBe(303)
+    expect(saved.headers.location).toBe(
+      '/notification/review-extracted-information?page=2'
+    )
+  })
+
+  test('stays on the normal journey for an unrecognised return marker', async () => {
+    const jar = await startDraft()
+    const page = await server.inject({
+      method: 'GET',
+      url: `${url}?from=${encodeURIComponent('https://example.com')}&page=2`,
+      auth,
+      headers: { cookie: cookieHeader(jar) }
+    })
+    const $ = cheerio.load(page.payload)
+    expect($('.govuk-back-link').attr('href')).toBe(transportUrl)
+    expect($('input[name="from"]')).toHaveLength(0)
+    const saved = await submitArrivalForm(jar, $, {
+      from: 'https://example.com',
+      reviewPage: '2'
+    })
+    expect(saved.headers.location).toBe('/notification/commodity-details')
+  })
+
   test.each([
     ['2027-06-18T10:00:00Z', '20 6 2027'],
     ['2026-07-31T23:30:00Z', '13 8 2026'],
@@ -670,6 +774,19 @@ describe('Consignment details journey', () => {
       'ched-reference': 'CHEDP.GB.2026.1234567'
     })
 
+    const visitReview = () =>
+      server.inject({
+        method: 'GET',
+        url: '/notification/review-extracted-information',
+        auth,
+        headers: { cookie: cookieHeader(jar) }
+      })
+    expect(
+      cheerio
+        .load((await visitReview()).payload)('main')
+        .text()
+    ).toContain('CHEDP.GB.2026.1234567')
+
     const response = await postArrival(jar, {
       'country-of-export': 'FR',
       'ched-reference': 'CHEDP.GB.2026.1234567'
@@ -687,6 +804,14 @@ describe('Consignment details journey', () => {
     const $ = cheerio.load((await visitArrival(jar)).payload)
     expect($('#country-of-export').val()).toBe('FR')
     expect($('#ched-reference').val()).toBe('')
+    const $review = cheerio.load((await visitReview()).payload)
+    const card = $review('h2')
+      .filter(
+        (_, node) => $review(node).text().trim() === 'Consignment details'
+      )
+      .closest('.govuk-summary-card')
+    expect(card.text()).toContain('France')
+    expect(card.text()).not.toContain('CHED reference')
   })
 
   test('prefills an old CHED without arrival and requires its correction on submit', async () => {

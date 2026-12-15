@@ -488,7 +488,10 @@ describe('commodity details routes', () => {
       headers: { cookie }
     })
     const $review = load(review.payload)
-    const change = $review('.govuk-summary-card a').attr('href')
+    const change = $review('#commodity-details-heading')
+      .closest('.govuk-summary-card')
+      .find('a')
+      .attr('href')
     expect(change).toBe(`${url}?from=review&page=1`)
 
     const response = await server.inject({
