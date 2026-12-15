@@ -2400,7 +2400,7 @@ describe('upload supporting documents routes', () => {
       expect(response.statusCode).toBe(303)
     })
 
-    test('records an all-rejected batch and raises a security event without forwarding a storage location', async () => {
+    test('records an all-rejected batch and raises one security event across pending and ready checks', async () => {
       const jar = {}
       await saveTransportAndCommodity(jar)
       await openPage(jar)
@@ -2412,10 +2412,13 @@ describe('upload supporting documents routes', () => {
       }
       server.events.on('request', trackRejections)
       fetch.mockClear()
-      fetch
-        .mockResolvedValueOnce(
-          Response.json({
-            uploadStatus: 'ready',
+      const defaultFetch = fetch.getMockImplementation()
+      let uploadStatus = 'pending'
+      fetch.mockImplementation((input, init) => {
+        const path = String(input)
+        if (path.endsWith(statusPath)) {
+          return Response.json({
+            uploadStatus,
             form: {
               uploadStartedAt: '2026-12-11T09:05:00.000Z',
               file: {
@@ -2429,11 +2432,27 @@ describe('upload supporting documents routes', () => {
               }
             }
           })
-        )
-        .mockResolvedValueOnce(new Response(null, { status: 201 }))
+        }
+        if (path.endsWith('/document-sets')) {
+          return new Response(null, { status: 201 })
+        }
+        return defaultFetch(input, init)
+      })
 
       try {
         const page = await openPage(jar, `${url}?uploadId=upload-1`)
+        expect(documentSetCalls()).toHaveLength(0)
+        uploadStatus = 'ready'
+        const polled = await server.inject({
+          method: 'GET',
+          url: `${url}/status/upload-1`,
+          auth,
+          headers: { cookie: cookieHeader(jar) }
+        })
+        expect(polled.result).toEqual({
+          status: 'ready',
+          fileStatuses: ['rejected']
+        })
         const reloaded = await openPage(jar, `${url}?uploadId=upload-1`)
 
         const safeMessage =
