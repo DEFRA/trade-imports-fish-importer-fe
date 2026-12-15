@@ -1,4 +1,5 @@
 import { UploadRefreshHeader } from '#/common/upload-refresh-headers.js'
+import { FileStatus } from '#/server/common/constants/file-status.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { UploadStatus } from '#/server/common/constants/upload-status.js'
 import { saveDocumentSet } from '#/server/services/supporting-documents/client.js'
@@ -101,6 +102,58 @@ export async function attachUploads(
   )
 }
 
+function rejectedFileIds(record) {
+  return new Set(
+    (record?.files ?? [])
+      .filter(({ status }) => status === FileStatus.rejected)
+      .map(({ fileId }) => fileId)
+  )
+}
+
+// FISB-79 records each rejection once, and FILE_VIRUS raises a security event.
+function logRejections(request, previous, refreshed) {
+  const before = new Map(previous.map((record) => [record.uploadId, record]))
+  const { userId, organisationId } = request.auth.credentials
+  for (const record of refreshed) {
+    const alreadyRejected = rejectedFileIds(before.get(record.uploadId))
+    for (const file of record.files ?? []) {
+      if (
+        file.status !== FileStatus.rejected ||
+        alreadyRejected.has(file.fileId)
+      ) {
+        continue
+      }
+      request.log(
+        file.errorCode === 'FILE_VIRUS'
+          ? ['warn', 'security', 'supporting-document-rejected']
+          : ['info', 'supporting-document-rejected'],
+        {
+          uploadId: record.uploadId,
+          fileId: file.fileId,
+          filename: file.filename,
+          status: file.status,
+          errorCode: file.errorCode,
+          errorMessage: file.errorMessage,
+          userId,
+          organisationId,
+          rejectedAt: new Date(request.info.received).toISOString()
+        }
+      )
+    }
+  }
+}
+
+// Applies uploader results and records any newly rejected files.
+async function applyUploaderResults(request, change) {
+  let previous = []
+  const refreshed = await updateUploads(request, (records) => {
+    previous = records
+    return change(records)
+  })
+  logRejections(request, previous, refreshed)
+  return refreshed
+}
+
 export function addInitiatedUpload(request, batch) {
   return updateUploads(request, (records) => [...records, batch])
 }
@@ -138,7 +191,7 @@ async function checkPickers(request, records, recover) {
   if (!updates.size) {
     return { records, unverified }
   }
-  const latest = await updateUploads(request, (current) =>
+  const latest = await applyUploaderResults(request, (current) =>
     current.flatMap((record) => {
       const update = updates.get(record.uploadId)
       if (!update || record.status !== UploadStatus.initiated) {
@@ -217,7 +270,7 @@ async function fetchUpdates(request, batches, returned = false) {
 
 async function refreshUploads(request, batches, returned = false) {
   const updates = await fetchUpdates(request, batches, returned)
-  return updateUploads(request, (records) =>
+  return applyUploaderResults(request, (records) =>
     records.map((record) => {
       const update = updates.get(record.uploadId)
       if (!update || !canCheck(record)) {
