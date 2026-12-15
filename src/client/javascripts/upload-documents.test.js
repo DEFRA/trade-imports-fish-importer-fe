@@ -157,8 +157,11 @@ function setup({ canSubmit = true, initialize = true } = {}) {
   }
 }
 
-function fileCell(fileKey, name, fileStatus) {
-  return { textContent: name, dataset: { fileKey, fileStatus } }
+function fileCell(fileKey, name, fileStatus, fileFailureReason) {
+  return {
+    textContent: name,
+    dataset: { fileKey, fileStatus, fileFailureReason }
+  }
 }
 
 afterEach(() => {
@@ -687,7 +690,12 @@ test('updates the file list and announces each status change and the count witho
   updated.querySelectorAll = () => [
     fileCell('upload-1/file-1', 'catch.pdf', 'Uploaded'),
     fileCell('upload-1/file-2', 'statement.pdf', 'Uploaded'),
-    fileCell('upload-2/file-1', 'invoice.pdf', 'Failed'),
+    fileCell(
+      'upload-2/file-1',
+      'invoice.pdf',
+      'Failed',
+      'The selected file is empty'
+    ),
     fileCell('upload-3/file-1', 'permit.pdf', 'Uploading')
   ]
   updated.querySelector = (selector) =>
@@ -727,7 +735,7 @@ test('updates the file list and announces each status change and the count witho
   expect(replace).not.toHaveBeenCalled()
   expect(results.replaceWith).toHaveBeenCalledWith(updated)
   expect(progress.textContent).toBe(
-    'catch.pdf: Uploaded. invoice.pdf: Failed. 2 documents uploaded'
+    'catch.pdf: Uploaded. invoice.pdf: Failed. The selected file is empty. 2 documents uploaded'
   )
   expect(vi.getTimerCount()).toBe(0)
 })

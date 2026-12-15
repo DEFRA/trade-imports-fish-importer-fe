@@ -135,7 +135,9 @@
           {% endset %}
           {% set statusCell %}
             {{ govukTag(statusTags[status]) }}
-            {% if upload.statusFailure and upload.status == "pending" and loop.first %}
+            {% if status == "failed" and file.errorMessage %}
+              <p class="govuk-body-s govuk-!-margin-top-1 govuk-!-margin-bottom-0">{{ file.errorMessage }}</p>
+            {% elif upload.statusFailure and upload.status == "pending" and loop.first %}
               <p class="govuk-body-s govuk-!-margin-top-1 govuk-!-margin-bottom-0">We could not check the upload status. Try again shortly.</p>
             {% endif %}
           {% endset %}
@@ -145,7 +147,8 @@
               classes: "app-upload-file-name",
               attributes: {
                 "data-file-key": upload.uploadId + "/" + (file.fileId or loop.index0),
-                "data-file-status": statusTags[status].text
+                "data-file-status": statusTags[status].text,
+                "data-file-failure-reason": { value: file.errorMessage if status == "failed" else false, optional: true }
               }
             },
             { html: statusCell },

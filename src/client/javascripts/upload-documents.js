@@ -235,7 +235,11 @@ function displayedStatuses(container) {
   return new Map(
     [...container.querySelectorAll('[data-file-key]')].map((cell) => [
       cell.dataset.fileKey,
-      { name: cell.textContent.trim(), status: cell.dataset.fileStatus }
+      {
+        name: cell.textContent.trim(),
+        status: cell.dataset.fileStatus,
+        reason: cell.dataset.fileFailureReason
+      }
     ])
   )
 }
@@ -247,7 +251,10 @@ function statusChanges(before, after) {
         ? before.get(key).status !== status
         : status !== 'Uploading'
     )
-    .map(([, { name, status }]) => `${name}: ${status}.`)
+    .map(
+      ([, { name, status, reason }]) =>
+        `${name}: ${status}.${reason ? ` ${reason}.` : ''}`
+    )
 }
 
 function focusFirst(...candidates) {
