@@ -589,7 +589,7 @@ export const initiateUploadController = {
           .type('application/json')
           .code(statusCodes.internalServerError)
       }
-      await saveUploads(request, [...records, batch])
+      await saveUploads(request, [...(await uploads(request)), batch])
     }
     if (request.headers.accept?.includes('application/json')) {
       return h.response({ uploadUrl: batch.uploadUrl }).code(statusCodes.ok)
