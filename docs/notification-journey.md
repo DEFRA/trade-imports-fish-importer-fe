@@ -2,7 +2,7 @@
 
 The [router plugin](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/plugins/router.js) registers guidance, transport details, consignment details, commodity details, review extracted information, declaration and confirmation. Their code lives under [`src/server/routes/notification`](https://github.com/DEFRA/trade-imports-fish-importer-fe/tree/main/src/server/routes/notification).
 
-The forward journey is guidance -> transport details -> consignment details -> commodity details -> review extracted information. Back links normally follow the reverse order, with guidance returning to the home page. The review extracted information page is available at `/notification/review-extracted-information` after a notification has been started and saved; it currently shows seeded document-summary data. After a confirmed save, the commodity details page sends the browser on to it. The destination is a temporary value (`commodityDetailsNextPageUrl`) that is meant to change to `/notification/upload-documents` once that page exists.
+The forward journey is guidance -> transport details -> consignment details -> commodity details -> supporting documents -> review extracted information. Back links normally follow the reverse order, with guidance returning to the home page. After a confirmed commodity save, the browser goes to `/notification/upload-documents`, described in [Supporting documents page](#supporting-documents-page). After Save and continue on that page, the browser goes to the review extracted information page at `/notification/review-extracted-information`. It requires a saved draft and currently shows seeded document-summary data.
 
 The document summary uses a full-width table with wrapping filenames rather than truncated names. On narrow screens, its labelled, keyboard-focusable region allows horizontal scrolling without widening the whole page.
 
@@ -48,7 +48,7 @@ The card's **Change** link opens Consignment details with a fixed `from=review` 
 - "Fields extracted" shows `extracted/total` as plain text, such as `15/42`, with no colour treatment. Totals are 42 for Catch Certificate, 8 for Processing Statement and 10 for Non-Manipulation Declaration.
 - An entry with no extracted field counts (an unprocessable file, or an unclassifiable entry in a pack) stays in the list as type Other, with "No data for review" as its reference, "N/A" under Fields extracted and an empty Review cell. Design accepted this wording and placement for now (December 2026); it may be revisited after data extraction.
 - Catch Certificate, Processing Statement and Non-Manipulation Declaration entries with extracted data link to a guarded informational placeholder at `/notification/review-extracted-information/documents/{id}`. Its Back link returns to the summary page the user came from. If a non-empty summary has no matching reviewable ID, the page returns 404. The link text is "Review" with a visually hidden label of the reference, or the type and file name when there is no reference. Detailed review is not implemented.
-- The Back link goes to `/notification/commodity-details`. Rows for entries from the same file share a row-group header that displays the file name in regular weight.
+- The Back link goes to `/notification/upload-documents`. Rows for entries from the same file share a row-group header that displays the file name in regular weight.
 - If the summary cannot be loaded or is empty, both the summary page and the document review placeholder log the failure and show a 503 page with a retry link to the same URL, including `?page=N`. The 503 page does not show Save and continue or change the notification. A summary containing only unprocessable files is still shown.
 - Save and continue posts a CSRF-protected form through the shared guard and redirects importers (303) to `/notification/declaration`. It does not save or submit the notification. The declaration Back link preserves a valid `?page=N`.
 
@@ -256,12 +256,12 @@ Before saving, the handler replaces the browser labels with the reference data's
 
 The [draft service](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/services/notifications/draft-session.js) sends these values as `notification.commodities` in a PATCH to the draft checked by the guard, without a second journey lookup. The [API client](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/services/notifications/client.js) checks that the returned list matches what it sent before the handler reports success.
 
-| HTTP status | Response and meaning                                                                                                                              |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 200         | `{"success":true,"redirectUrl":"/notification/review-extracted-information"}`: the save was confirmed and the browser navigates to review.        |
-| 400         | `{"message":"Check the commodity details and try again."}`: validation failed and the handler did not attempt to save.                            |
-| 409         | A `message` describing the draft conflict.                                                                                                        |
-| 500         | `{"message":"We could not confirm that your commodity details were saved. Try again later."}`: the handler could not attempt or confirm the save. |
+| HTTP status | Response and meaning                                                                                                                                                                        |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 200         | `{"success":true,"redirectUrl":"/notification/upload-documents"}`: the save was confirmed. When editing from review, `redirectUrl` points back to the same review page (`?page=N`) instead. |
+| 400         | `{"message":"Check the commodity details and try again."}`: validation failed and the handler did not attempt to save.                                                                      |
+| 409         | A `message` describing the draft conflict.                                                                                                                                                  |
+| 500         | `{"message":"We could not confirm that your commodity details were saved. Try again later."}`: the handler could not attempt or confirm the save.                                           |
 
 If reference data is unavailable during POST, the handler returns 500 **without** attempting to save. Other 500 responses, such as a mismatch in the returned commodity list, do not establish whether the backend saved the changes.
 
