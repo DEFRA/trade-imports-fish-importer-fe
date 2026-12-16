@@ -4,6 +4,7 @@ import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { UploadStatus } from '#/server/common/constants/upload-status.js'
 import {
   selectionLimitMessage,
+  uploadFailedMessage,
   uploadsUnavailableMessage
 } from '#/server/services/supporting-documents/content.js'
 import { uploadLimits } from '#/server/services/supporting-documents/limits.js'
@@ -128,6 +129,9 @@ export function renderUploadPage(h, request, records, options = {}) {
           status: displayFileStatus(record, file),
           uploadDate: uploadDate(file.uploadStartedAt)
         })),
+        // CDP no longer has the upload, so it was interrupted or expired (FISB-56).
+        failureReason:
+          record.status === UploadStatus.lost ? uploadFailedMessage : undefined,
         inProgress: inProgress(record) || record.pendingRemovalFileIds?.length,
         fileStatuses: fileStatuses(record).join(',')
       })),

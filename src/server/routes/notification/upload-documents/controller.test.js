@@ -2349,6 +2349,41 @@ describe('upload supporting documents routes', () => {
       }
     })
 
+    test('shows an upload that CDP no longer has as Failed with the could-not-be-uploaded reason', async () => {
+      const { jar, open } = await seedInVisit([
+        readyBatch('upload-1', { saved: true }),
+        {
+          uploadId: 'upload-2',
+          status: 'pending',
+          statusUrl: `${uploaderBaseUrl}/status/upload-2`,
+          startedAt: new Date().toISOString()
+        }
+      ])
+      // Polling announces a change by matching each row's file key before and after.
+      const row = (page) => page.$('tbody [data-file-key="upload-2/0"]')
+      const uploading = await open()
+      expect(row(uploading).attr('data-file-status')).toBe('Uploading')
+
+      fetch.mockResolvedValueOnce(new Response(null, { status: 404 }))
+      const polled = await server.inject({
+        method: 'GET',
+        url: `${url}/status/upload-2`,
+        auth,
+        headers: { cookie: cookieHeader(jar) }
+      })
+      expect(polled.result).toEqual({ status: 'lost', fileStatuses: [] })
+
+      const page = await open()
+      const reason = 'The selected file could not be uploaded – try again'
+      expect(page.statuses()).toEqual(['Uploaded', 'Failed'])
+      expect(row(page).attr('data-file-status')).toBe('Failed')
+      expect(row(page).attr('data-file-failure-reason')).toBe(reason)
+      expect(row(page).closest('tr').find('td').first().text()).toContain(
+        reason
+      )
+      expect(row(page).closest('tr').find('a')).toHaveLength(0)
+    })
+
     test('blocks Continue while a lost upload is listed as Failed', async () => {
       const { jar, journeyId, open } = await seedInVisit([
         readyBatch('upload-1', { saved: true }),
