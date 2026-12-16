@@ -195,6 +195,8 @@ test('preserves every transferring preview through earlier-batch polling until t
       ...filenames.map((textContent) => ({ name: { textContent } }))
     )
   elements['#upload-results'] = initial
+  const selector = { replaceWith: vi.fn() }
+  elements['#upload-selector'] = selector
   elements[journeySelector] = { value: 'draft-1' }
   elements[inputSelector] = { form }
   document.querySelectorAll = () =>
@@ -221,7 +223,8 @@ test('preserves every transferring preview through earlier-batch polling until t
           querySelector: (selector) =>
             ({
               [journeySelector]: elements[journeySelector],
-              '#upload-results': next
+              '#upload-results': next,
+              '#upload-selector': new FakeElement()
             })[selector]
         }
       }
@@ -239,6 +242,99 @@ test('preserves every transferring preview through earlier-batch polling until t
   await vi.advanceTimersByTimeAsync(3000)
   expect(acknowledged.filenames()).toEqual(filenames)
   expect(form.requestSubmit).toHaveBeenCalledOnce()
+  expect(selector.replaceWith).not.toHaveBeenCalled()
+})
+
+test('replaces an expired picker with the fallback and enhances a recovered picker once', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('window', { setTimeout })
+  const recovered = setup({ initialize: false })
+  recovered.form.getAttribute = () => '/upload-and-scan/recovered'
+  recovered.form.setAttribute = vi.fn()
+  const initial = setup({ initialize: false })
+  const { elements } = initial
+  const inputSelector = '[data-module="govuk-file-upload"] input[type="file"]'
+  const journeyField = 'input[name="journeyId"]'
+  const selectorFields = [
+    '[data-module="govuk-file-upload"]',
+    '[data-upload-submit]',
+    '#upload-on-selection-hint',
+    '[data-upload-started-at]'
+  ]
+  function selector(picker) {
+    return {
+      input: picker?.input,
+      chooseFiles: !picker && new FakeElement(),
+      replaceWith(next) {
+        elements['#upload-selector'] = next
+        elements[inputSelector] = next.input
+        for (const field of selectorFields) {
+          elements[field] = next.input && recovered.elements[field]
+        }
+      }
+    }
+  }
+  const fallback = selector()
+  const picker = selector(recovered)
+  const initFileUpload = vi.fn(() => {
+    expect(recovered.instruction.hidden).toBe(false)
+  })
+  const results = {
+    replaceWith: vi.fn(),
+    querySelectorAll: () => [],
+    querySelector: () => ({ textContent: '0 documents uploaded' })
+  }
+  elements['#upload-selector'] = selector(initial)
+  elements[inputSelector] = initial.input
+  elements['#upload-results'] = results
+  elements[journeyField] = { value: 'draft-1' }
+  document.querySelectorAll = () => [
+    { dataset: { uploadStatusId: 'earlier', fileStatuses: 'pending' } }
+  ]
+  const refreshes = [fallback, picker, selector(recovered)]
+  vi.stubGlobal(
+    'DOMParser',
+    class {
+      parseFromString() {
+        const next = refreshes.shift()
+        return {
+          querySelector: (field) =>
+            ({
+              [inputSelector]: next.input,
+              [journeyField]: elements[journeyField],
+              '#upload-selector': next,
+              '#upload-results': results
+            })[field]
+        }
+      }
+    }
+  )
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url) =>
+      url.includes('/status/')
+        ? Response.json({ status: 'ready', fileStatuses: ['accepted'] })
+        : new Response('<html></html>', {
+            status: refreshes[0] === fallback ? 503 : 200
+          })
+    )
+  )
+  initUploadDocuments(initFileUpload)
+
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(elements['#upload-selector'].chooseFiles).toBe(fallback.chooseFiles)
+  expect(elements[inputSelector]).toBeUndefined()
+  expect(initFileUpload).not.toHaveBeenCalled()
+
+  await vi.advanceTimersByTimeAsync(6000)
+  expect(elements[inputSelector]).toBe(recovered.input)
+  expect(initFileUpload).toHaveBeenCalledExactlyOnceWith(picker)
+  expect(recovered.form.setAttribute).toHaveBeenCalledWith(
+    'action',
+    '/upload-and-scan/recovered'
+  )
+  recovered.select(new File(['file'], 'catch.pdf'))
+  expect(recovered.form.requestSubmit).toHaveBeenCalledOnce()
 })
 
 test('does not upload when the selection is cleared', () => {

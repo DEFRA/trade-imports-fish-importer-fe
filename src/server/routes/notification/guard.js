@@ -59,7 +59,8 @@ export function notificationJourneyGuard({
   requiresConsignment = false,
   validateWithoutDraft = false,
   readSaved = false,
-  allowSubmitted = false
+  allowSubmitted = false,
+  staleFormRedirect
 } = {}) {
   return {
     async method(request, h) {
@@ -94,7 +95,10 @@ export function notificationJourneyGuard({
       }
       if (isStaleForm(request, draft)) {
         request.logger.warn('Rejecting form for an inactive notification')
-        return h.redirect(request.path).code(statusCodes.seeOther).takeover()
+        return h
+          .redirect(staleFormRedirect ?? request.path)
+          .code(statusCodes.seeOther)
+          .takeover()
       }
       return h.continue
     }

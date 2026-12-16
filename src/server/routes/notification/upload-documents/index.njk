@@ -57,6 +57,7 @@
       </ul>
       <p class="govuk-body">The Port Health Authority may ask for additional information if further evidence is needed.</p>
 
+      <div id="upload-selector">
       {% if uploadUrl %}
         <form method="post" action="{{ uploadUrl }}" enctype="multipart/form-data" data-upload-batch-id="{{ openUploadId }}">
           <p class="govuk-hint" id="upload-on-selection-hint" hidden>Your files will start uploading as soon as you choose them</p>
@@ -97,6 +98,7 @@
           }) }}
         </form>
       {% endif %}
+      </div>
       <p class="govuk-visually-hidden" role="status" data-upload-progress></p>
       <div id="upload-results" data-known-uploads="{{ knownUploadIds | dump }}">
       <p class="govuk-body" id="uploaded-documents-count">{{ uploadedCount }}</p>
