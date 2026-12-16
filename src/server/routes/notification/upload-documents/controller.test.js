@@ -148,8 +148,12 @@ describe('upload supporting documents routes', () => {
           return Response.json({
             ...uploaderSession,
             uploadId,
+            statusUrl: `/uploads/${uploadId}/poll?version=2`,
             uploadUrl: `${uploaderBaseUrl}/upload-and-scan/${uploadId}`
           })
+        }
+        if (pathname.endsWith('/poll')) {
+          return Response.json({ uploadStatus: 'initiated' })
         }
         return Response.json(uploaderSession)
       })
@@ -607,7 +611,10 @@ describe('upload supporting documents routes', () => {
           })
         }
         if (operation === 'status') {
-          if (mode === 'late return' && uploadId === 'tab-1' && !second) {
+          if (
+            !sessions.get(uploadId).consumed ||
+            (mode === 'late return' && uploadId === 'tab-1' && !second)
+          ) {
             return Response.json({ uploadStatus: 'initiated' })
           }
           return Response.json({
@@ -1812,6 +1819,14 @@ describe('upload supporting documents routes', () => {
       fetch.mock.calls.filter(([input]) =>
         String(input).includes('/document-sets')
       )
+    function mockSetResponses(...statuses) {
+      const respond = fetch.getMockImplementation()
+      fetch.mockImplementation((input, init) =>
+        String(input) === documentSetsUrl('upload-1')
+          ? new Response(null, { status: statuses.shift() ?? 500 })
+          : respond(input, init)
+      )
+    }
     const readyBatch = (uploadId = 'upload-1', extra = {}) => ({
       uploadId,
       status: 'ready',
@@ -2049,7 +2064,7 @@ describe('upload supporting documents routes', () => {
         const blocked = await saveAndContinue(jar, journeyId, first.crumb)
         expect(blocked.statusCode).toBe(400)
 
-        fetch.mockResolvedValueOnce(new Response(null, { status: 200 }))
+        mockSetResponses(200)
         const retried = await openPage(jar)
 
         const [firstAttempt, retry] = documentSetCalls()
@@ -2061,9 +2076,8 @@ describe('upload supporting documents routes', () => {
 
     test('shows an error and blocks continuing when the retry also fails', async () => {
       const { jar, journeyId } = await seed([readyBatch()])
-      fetch.mockResolvedValueOnce(new Response(null, { status: 503 }))
+      mockSetResponses(503, 503, 503)
       await openPage(jar)
-      fetch.mockResolvedValueOnce(new Response(null, { status: 503 }))
 
       const page = await openPage(jar)
 
@@ -2072,7 +2086,6 @@ describe('upload supporting documents routes', () => {
         'We could not save your supporting documents. Try again later.'
       )
       expect(page.$('[data-upload-status-id]')).toHaveLength(0)
-      fetch.mockResolvedValueOnce(new Response(null, { status: 503 }))
       const blocked = await saveAndContinue(jar, journeyId, page.crumb)
       expect(blocked.statusCode).toBe(503)
       expectUploadPageWithError(
@@ -2083,12 +2096,11 @@ describe('upload supporting documents routes', () => {
 
     test('retries an exhausted set only when the importer continues', async () => {
       const { jar, journeyId } = await seed([readyBatch()])
+      mockSetResponses(503, 503, 201)
       for (let attempt = 0; attempt < 2; attempt++) {
-        fetch.mockResolvedValueOnce(new Response(null, { status: 503 }))
         await openPage(jar)
       }
 
-      fetch.mockResolvedValueOnce(new Response(null, { status: 201 }))
       const page = await openPage(jar)
       expect(documentSetCalls()).toHaveLength(2)
 
@@ -2210,7 +2222,7 @@ describe('upload supporting documents routes', () => {
         first.$('tbody [data-timestamp]').first().attr('data-timestamp')
       ).toBe('2026-07-02T09:10:00.000Z')
 
-      fetch.mockResolvedValueOnce(new Response(null, { status: 200 }))
+      mockSetResponses(200)
       const retried = await openPage(jar)
 
       const [firstAttempt, retry] = documentSetCalls()
@@ -2227,32 +2239,117 @@ describe('upload supporting documents routes', () => {
       expect(dates(retried)).toEqual(['02/07/2026 10:10', '02/07/2026 10:10'])
     })
 
+    const noScriptStatus = (uploadStatus) =>
+      Response.json({
+        uploadStatus,
+        form: {
+          uploadStartedAt: '',
+          file: {
+            ...catchCertificate,
+            fileStatus: uploadStatus === 'ready' ? 'complete' : 'pending'
+          }
+        }
+      })
+
+    test.each(['pending', 'ready'])(
+      'recovers a %s batch on reload after a missed redirect',
+      async (status) => {
+        const jar = {}
+        const journeyId = await saveTransportAndCommodity(jar)
+        await openPage(jar)
+        mockSetResponses(201)
+        const respond = fetch.getMockImplementation()
+        const check = vi
+          .fn(() => noScriptStatus('ready'))
+          .mockReturnValueOnce(noScriptStatus(status))
+        fetch.mockImplementation((input, init) => {
+          if (String(input).endsWith(statusPath)) {
+            return check()
+          }
+          return respond(input, init)
+        })
+        vi.useFakeTimers({ toFake: ['Date'] })
+        try {
+          const observed = new Date(Date.now() + 60_000)
+          vi.setSystemTime(observed)
+          let page = await openPage(jar)
+          expect(page.statuses()).toEqual([
+            status === 'pending' ? 'Uploading' : 'Uploaded'
+          ])
+          expect(check).toHaveBeenCalledTimes(1)
+          if (status === 'pending') {
+            expect(page.$('[data-upload-status-id="upload-1"]')).toHaveLength(1)
+            expect(documentSetCalls()).toHaveLength(0)
+            vi.setSystemTime(new Date(observed.getTime() + 60_000))
+            page = await openPage(jar, `${url}?draftId=${journeyId}&check=1`)
+            expect(page.statuses()).toEqual(['Uploaded'])
+          }
+          await openPage(jar)
+          expect(check).toHaveBeenCalledTimes(status === 'pending' ? 2 : 1)
+          expect(documentSetCalls()).toHaveLength(1)
+          expect(
+            JSON.parse(documentSetCalls()[0][1].body).files[0].uploadStartedAt
+          ).toBe(observed.toISOString())
+          expect(
+            await server.app.supportingDocumentUploads.get(journeyId)
+          ).toContainEqual(
+            expect.objectContaining({ uploadId: 'upload-1', saved: true })
+          )
+        } finally {
+          vi.useRealTimers()
+        }
+      }
+    )
+
+    test('keeps a missed redirect hidden and retryable while initiated or unavailable', async () => {
+      const jar = {}
+      const journeyId = await saveTransportAndCommodity(jar)
+      await openPage(jar)
+      const respond = fetch.getMockImplementation()
+      const check = vi
+        .fn()
+        .mockReturnValueOnce(Response.json({ uploadStatus: 'initiated' }))
+        .mockReturnValueOnce(new Response(null, { status: 503 }))
+        .mockReturnValueOnce(noScriptStatus('pending'))
+      fetch.mockImplementation((input, init) =>
+        String(input).endsWith(statusPath) ? check() : respond(input, init)
+      )
+      await openPage(jar, url, { 'x-upload-results-only': '1' })
+      await openPage(jar, url, { 'x-upload-picker': 'upload-1' })
+      expect(check).not.toHaveBeenCalled()
+      for (const calls of [1, 2]) {
+        const page = await openPage(jar)
+        expect(page.statuses()).toEqual([])
+        expect(page.response.statusCode).toBe(200)
+        expect(check).toHaveBeenCalledTimes(calls)
+        expect(
+          (await server.app.supportingDocumentUploads.get(journeyId))[0]
+        ).toMatchObject({
+          uploadId: 'upload-1',
+          status: 'initiated'
+        })
+      }
+      expect((await openPage(jar)).statuses()).toEqual(['Uploading'])
+    })
+
     test('uses the first uploader return for an empty no-JavaScript time through polling and retry', async () => {
       const jar = {}
       const journeyId = await saveTransportAndCommodity(jar)
       await openPage(jar)
-      const status = (uploadStatus, fileStatus) =>
-        Response.json({
-          uploadStatus,
-          form: {
-            uploadStartedAt: '',
-            file: { ...catchCertificate, fileStatus }
-          }
-        })
       vi.useFakeTimers({ toFake: ['Date'] })
       try {
         vi.setSystemTime(new Date('2026-07-02T09:10:30.000Z'))
-        fetch.mockResolvedValueOnce(status('pending', 'pending'))
+        fetch.mockResolvedValueOnce(noScriptStatus('pending'))
         const first = await openPage(jar, `${url}?uploadId=upload-1`)
         expect(first.$('tbody [data-timestamp]').text().trim()).toBe(
           '02/07/2026 10:10'
         )
         vi.setSystemTime(new Date('2026-07-02T09:11:00.000Z'))
         fetch
-          .mockResolvedValueOnce(status('ready', 'complete'))
+          .mockResolvedValueOnce(noScriptStatus('ready'))
           .mockResolvedValueOnce(new Response(null, { status: 503 }))
         await openPage(jar, `${url}?draftId=${journeyId}&check=1`)
-        fetch.mockResolvedValueOnce(new Response(null, { status: 200 }))
+        mockSetResponses(200)
         const confirmed = await openPage(jar)
         const [firstWrite, retry] = documentSetCalls()
         expect(JSON.parse(firstWrite[1].body).files[0].uploadStartedAt).toBe(
@@ -3502,6 +3599,50 @@ describe('upload supporting documents routes', () => {
         })
         return { promise, resolve: release }
       }
+
+      test('keeps the first no-JavaScript timestamp across overlapping returns', async () => {
+        const jar = {}
+        await saveTransportAndCommodity(jar)
+        await openPage(jar)
+        const firstRequested = deferred()
+        const secondRequested = deferred()
+        const pending = deferred()
+        const ready = deferred()
+        fetch
+          .mockImplementationOnce(() => {
+            firstRequested.resolve()
+            return pending.promise
+          })
+          .mockImplementationOnce(() => {
+            secondRequested.resolve()
+            return ready.promise
+          })
+        vi.useFakeTimers({ toFake: ['Date'] })
+        try {
+          const t1 = '2026-07-02T09:10:30.000Z'
+          vi.setSystemTime(new Date(t1))
+          const path = `${url}?uploadId=upload-1`
+          const earlier = openPage(jar, path)
+          await firstRequested.promise
+          vi.setSystemTime(new Date('2026-07-02T09:11:00.000Z'))
+          const later = openPage(jar, path)
+          await secondRequested.promise
+          pending.resolve(noScriptStatus('pending'))
+          expect((await earlier).statuses()).toEqual(['Uploading'])
+          fetch.mockResolvedValueOnce(new Response(null, { status: 201 }))
+          ready.resolve(noScriptStatus('ready'))
+          const page = await later
+          expect(page.statuses()).toEqual(['Uploaded'])
+          expect
+            .soft(page.$('tbody [data-timestamp]').text().trim())
+            .toBe('02/07/2026 10:10')
+          expect(
+            JSON.parse(documentSetCalls()[0][1].body).files[0].uploadStartedAt
+          ).toBe(t1)
+        } finally {
+          vi.useRealTimers()
+        }
+      })
 
       // Holds the next request's cache write until released, so another request can finish first.
       function holdNextWrite() {
