@@ -72,11 +72,23 @@ function allRemoved(record) {
   return (record.files ?? []).length > 0 && visibleFiles(record).length === 0
 }
 
+function removalPending(record, fileId) {
+  return record.pendingRemovalFileIds?.includes(fileId)
+}
+
+function attachedFiles(record) {
+  return record.saved
+    ? visibleFiles(record).filter(
+        ({ status, fileId }) =>
+          status === FileStatus.accepted && !removalPending(record, fileId)
+      )
+    : []
+}
+
 function uploadedCount(records) {
   const count = records
-    .filter(({ status, saved }) => status === 'ready' && saved)
-    .flatMap(visibleFiles)
-    .filter(({ status }) => status === FileStatus.accepted).length
+    .filter(({ status }) => status === 'ready')
+    .flatMap(attachedFiles).length
   return `${count} ${count === 1 ? 'document' : 'documents'} uploaded`
 }
 
@@ -377,6 +389,9 @@ async function attachUploads(
 }
 
 function displayFileStatus(record, file) {
+  if (removalPending(record, file.fileId)) {
+    return 'removing'
+  }
   if (file.status !== FileStatus.accepted) {
     return file.status
   }
@@ -425,7 +440,9 @@ function renderUploadPage(
     restoreFailed = false
   } = {}
 ) {
-  const hasPending = records.some(inProgress)
+  const hasPending = records.some(
+    (record) => inProgress(record) || record.pendingRemovalFileIds?.length
+  )
   const stuck = records.some(blocksSave)
   const openUpload = records.find(({ status }) => status === 'initiated')
   const error = fileSelectorError ?? tableError ?? summaryError
@@ -457,7 +474,7 @@ function renderUploadPage(
           status: displayFileStatus(record, file),
           uploadDate: uploadDate(file.uploadStartedAt)
         })),
-        inProgress: inProgress(record),
+        inProgress: inProgress(record) || record.pendingRemovalFileIds?.length,
         fileStatuses: fileStatuses(record).join(',')
       })),
     removalChecks: records
@@ -539,7 +556,7 @@ async function refreshUpload(request, record, returned) {
   )
 }
 
-// Bounded store retries can still be exhausted; nothing was written, so the user can try again.
+// A contended update did not commit; earlier changes (such as a pending removal) remain retryable.
 function retryableOnContention(controller, { json = false } = {}) {
   return {
     async handler(request, h) {
@@ -578,7 +595,8 @@ export const uploadDocumentsController = retryableOnContention({
     if (loaded.restoreFailure) {
       return restoreFailurePage(h, request, loaded.restoreFailure)
     }
-    let records = loaded.records
+    const resumed = await resumeSavedRemovals(request, loaded.records)
+    let records = resumed.records
     const { draftId, returnId, uploadId, check } = request.query
     const sameDraft = draftId === request.app.notificationDraft.id
     const returned = records.find(
@@ -626,7 +644,9 @@ export const uploadDocumentsController = retryableOnContention({
       }
       records = await addInitiatedUpload(request, batch)
     }
-    return renderUploadPage(h, request, records)
+    return resumed.removalFailed
+      ? removalFailurePage(h, request, records)
+      : renderUploadPage(h, request, records)
   }
 })
 
@@ -683,7 +703,18 @@ export const uploadStatusController = retryableOnContention(
       if (prerequisite) {
         return prerequisite
       }
-      const record = (await uploads(request)).find(
+      const current = await uploads(request)
+      const resumed = await resumeSavedRemovals(
+        request,
+        current,
+        request.params.uploadId
+      )
+      if (resumed.removalFailed) {
+        return h
+          .response({ message: removalFailureMessage })
+          .code(statusCodes.serviceUnavailable)
+      }
+      const record = resumed.records.find(
         ({ uploadId }) => uploadId === request.params.uploadId
       )
       if (!record) {
@@ -721,11 +752,87 @@ function withRemovedFileIds(record, fileIds) {
   }
 }
 
-function hasAttachedFiles(record) {
-  return (
-    record.saved &&
-    visibleFiles(record).some((file) => file.status === FileStatus.accepted)
+function removalFailurePage(h, request, records) {
+  return renderUploadPage(h, request, records, {
+    error: removalFailureMessage
+  }).code(statusCodes.serviceUnavailable)
+}
+
+async function finishSavedRemoval(request, uploadId, fileId) {
+  try {
+    await removeSavedDocument(
+      request,
+      uploadId,
+      fileId,
+      request.auth.credentials.organisationId
+    )
+  } catch (error) {
+    request.logger.error(
+      { err: error },
+      'Failed to remove saved supporting document'
+    )
+    return { records: await uploads(request), removalFailed: true }
+  }
+  const records = await updateUploads(request, (latest) =>
+    latest.flatMap((record) => {
+      if (record.uploadId !== uploadId || !removalPending(record, fileId)) {
+        return [record]
+      }
+      const { pendingRemovalFileIds, ...batch } = record
+      const files = batch.files.filter((file) => file.fileId !== fileId)
+      const remaining = pendingRemovalFileIds.filter((id) => id !== fileId)
+      return files.length
+        ? [
+            {
+              ...batch,
+              files,
+              ...(remaining.length && { pendingRemovalFileIds: remaining })
+            }
+          ]
+        : []
+    })
   )
+  return { records }
+}
+
+async function removeSavedFile(request, uploadId, fileId) {
+  const records = await updateUploads(request, (latest) =>
+    latest.map((record) =>
+      record.uploadId === uploadId &&
+      record.saved &&
+      record.files.some((file) => file.fileId === fileId) &&
+      !removalPending(record, fileId)
+        ? {
+            ...record,
+            pendingRemovalFileIds: [
+              ...(record.pendingRemovalFileIds ?? []),
+              fileId
+            ]
+          }
+        : record
+    )
+  )
+  return records.some(
+    (record) => record.uploadId === uploadId && removalPending(record, fileId)
+  )
+    ? finishSavedRemoval(request, uploadId, fileId)
+    : { records }
+}
+
+async function resumeSavedRemovals(request, records, uploadId) {
+  let latest = records
+  let removalFailed = false
+  for (const record of records) {
+    if (uploadId && record.uploadId !== uploadId) {
+      continue
+    }
+    for (const fileId of record.pendingRemovalFileIds ?? []) {
+      const result = await finishSavedRemoval(request, record.uploadId, fileId)
+      latest = result.records
+      removalFailed ||= result.removalFailed === true
+    }
+  }
+  return { records: latest, removalFailed }
 }
 
 // Discard must not forget a batch whose files may be attached in the BE.
@@ -774,39 +881,16 @@ async function discardUpload(request, h, loadedRecords, uploadId) {
       }
     }
   }
-  const detached = []
-  const withoutDetached = (record) =>
-    record.uploadId === uploadId && record.saved
-      ? {
-          ...record,
-          files: record.files.filter((file) => !detached.includes(file.fileId))
-        }
-      : record
   if (batch?.saved) {
-    const attached = visibleFiles(batch).filter(
-      (file) => file.status === FileStatus.accepted
-    )
-    for (const { fileId } of attached) {
-      try {
-        await removeSavedDocument(
-          request,
-          uploadId,
-          fileId,
-          request.auth.credentials.organisationId
-        )
-        detached.push(fileId)
-      } catch (error) {
-        request.logger.error(
-          { err: error },
-          'Failed to remove saved supporting document'
-        )
-        const latest = await updateUploads(request, (current) =>
-          current.map(withoutDetached)
-        )
+    const fileIds = [
+      ...(batch.pendingRemovalFileIds ?? []),
+      ...attachedFiles(batch).map(({ fileId }) => fileId)
+    ]
+    for (const fileId of fileIds) {
+      const result = await removeSavedFile(request, uploadId, fileId)
+      if (result.removalFailed) {
         return {
-          response: renderUploadPage(h, request, latest, {
-            error: removalFailureMessage
-          }).code(statusCodes.serviceUnavailable)
+          response: removalFailurePage(h, request, result.records)
         }
       }
     }
@@ -818,15 +902,15 @@ async function discardUpload(request, h, loadedRecords, uploadId) {
       if (record.uploadId !== uploadId) {
         return [record]
       }
-      const remaining = withoutDetached(record)
       if (
-        hasAttachedFiles(remaining) ||
-        needsAttachment(remaining) ||
-        (remaining.status === 'pending' &&
-          remaining.files?.some((file) => file.fileId))
+        attachedFiles(record).length ||
+        record.pendingRemovalFileIds?.length ||
+        needsAttachment(record) ||
+        (record.status === 'pending' &&
+          record.files?.some((file) => file.fileId))
       ) {
         moved = true
-        return [remaining]
+        return [record]
       }
       return []
     })
@@ -862,33 +946,12 @@ async function removeFile(request, h, loadedRecords, uploadId, fileId) {
   )
   if (saved) {
     if (saved.files.some((file) => file.fileId === fileId)) {
-      try {
-        await removeSavedDocument(
-          request,
-          uploadId,
-          fileId,
-          request.auth.credentials.organisationId
-        )
-      } catch (error) {
-        request.logger.error(
-          { err: error },
-          'Failed to remove saved supporting document'
-        )
+      const result = await removeSavedFile(request, uploadId, fileId)
+      if (result.removalFailed) {
         return {
-          response: renderUploadPage(h, request, records, {
-            error: removalFailureMessage
-          }).code(statusCodes.serviceUnavailable)
+          response: removalFailurePage(h, request, result.records)
         }
       }
-      await updateUploads(request, (latest) =>
-        latest.flatMap((record) => {
-          if (record.uploadId !== uploadId) {
-            return [record]
-          }
-          const files = record.files.filter((file) => file.fileId !== fileId)
-          return files.length ? [{ ...record, files }] : []
-        })
-      )
     }
     return { response: h.redirect(pagePath).code(statusCodes.seeOther) }
   }
@@ -958,10 +1021,7 @@ export const saveUploadsController = retryableOnContention({
       allRemoved
     )
     const hasAttached = records.some(
-      (record) =>
-        record.status === 'ready' &&
-        record.saved &&
-        visibleFiles(record).some((file) => file.status === FileStatus.accepted)
+      (record) => record.status === 'ready' && attachedFiles(record).length
     )
 
     if (records.some(blocksSave)) {
