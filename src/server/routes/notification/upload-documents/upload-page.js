@@ -3,7 +3,6 @@ import { FileStatus } from '#/server/common/constants/file-status.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { acceptedMimeTypes } from '#/server/services/supporting-documents/uploader.js'
 import {
-  allRemoved,
   attachedFiles,
   awaitingRemovalWrite,
   blocksSave,
@@ -86,8 +85,8 @@ export function restoreFailurePage(h, request, { statusCode, ...options }) {
 }
 
 function displayFileStatus(record, file) {
-  if (removalPending(record, file.fileId)) {
-    return 'removing'
+  if (file.status === FileStatus.rejected) {
+    return 'failed'
   }
   if (file.status !== FileStatus.accepted) {
     return file.status
@@ -126,8 +125,14 @@ export function renderUploadPage(h, request, records, options = {}) {
     fileSelectorError,
     tableError,
     openUpload,
-    restoreFailed = false
+    restoreFailed = false,
+    showPendingRemovals = false
   } = options
+  // A removed file disappears at once; it only reappears when its removal has failed.
+  const listedFiles = (record) =>
+    visibleFiles(record).filter(
+      (file) => showPendingRemovals || !removalPending(record, file.fileId)
+    )
   const hasPending = records.some(
     (record) => inProgress(record) || record.pendingRemovalFileIds?.length
   )
@@ -138,11 +143,15 @@ export function renderUploadPage(h, request, records, options = {}) {
     restoreFailed,
     uploads: records
       .filter(({ status }) => status !== 'initiated')
-      .filter((record) => !allRemoved(record) && !emptyUpload(record))
+      .filter(
+        (record) =>
+          !emptyUpload(record) &&
+          !(record.files?.length && !listedFiles(record).length)
+      )
       .sort(bySelectionTime)
       .map((record) => ({
         ...record,
-        files: visibleFiles(record).map((file) => ({
+        files: listedFiles(record).map((file) => ({
           ...file,
           status: displayFileStatus(record, file),
           uploadDate: uploadDate(file.uploadStartedAt)
@@ -171,6 +180,7 @@ export function renderUploadPage(h, request, records, options = {}) {
 export function removalFailurePage(h, request, records, openUpload) {
   return renderUploadPage(h, request, records, {
     error: removalFailureMessage,
-    openUpload
+    openUpload,
+    showPendingRemovals: true
   }).code(statusCodes.serviceUnavailable)
 }
