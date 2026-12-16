@@ -28,6 +28,7 @@ function setup({ canSubmit = true, initialize = true } = {}) {
   const progress = new FakeElement()
   const rows = new FakeElement()
   const table = { hidden: true, tBodies: [rows], querySelectorAll: () => [] }
+  const uploadedDocuments = { hidden: true }
   const formGroup = { classList: { add: vi.fn() } }
   const upload = {
     querySelector: () => input,
@@ -78,6 +79,7 @@ function setup({ canSubmit = true, initialize = true } = {}) {
     '[data-upload-started-at]': startedAtField,
     '[data-upload-progress]': progress,
     '[data-upload-table]': table,
+    '[data-uploaded-documents]': uploadedDocuments,
     '[data-upload-preview]': template
   }
   stubDocument((selector) => elements[selector])
@@ -102,6 +104,7 @@ function setup({ canSubmit = true, initialize = true } = {}) {
     submitButton,
     progress,
     table,
+    uploadedDocuments,
     submit(target) {
       const event = { preventDefault: vi.fn(), target }
       target.listeners?.get('submit')?.(event)
@@ -162,6 +165,7 @@ test('starts uploading as soon as files are selected and lists each as uploading
     ['invoice.png', '02/07/2026 10:10']
   ])
   expect(page.table.hidden).toBe(false)
+  expect(page.uploadedDocuments.hidden).toBe(false)
   expect(page.progress.textContent).toBe('2 files are uploading.')
   expect(page.input.disabled).toBe(true)
 })
@@ -184,11 +188,14 @@ test('preserves transferring previews and blocks refreshed removal forms during 
   const refreshes = []
   function results(currentTable, knownUploads) {
     const body = currentTable.tBodies[0]
+    const uploadedDocuments = { hidden: true }
     return {
       dataset: { knownUploads: JSON.stringify(knownUploads) },
+      uploadedDocuments,
       querySelector: (selector) =>
         ({
           [tableSelector]: currentTable,
+          '[data-uploaded-documents]': uploadedDocuments,
           '#uploaded-documents-count': { textContent: '1 document uploaded' }
         })[selector],
       querySelectorAll: () => [],
@@ -265,6 +272,7 @@ test('preserves transferring previews and blocks refreshed removal forms during 
   )
   expect(earlier.filenames()).toEqual(filenames)
   expect(earlier.querySelector(tableSelector).hidden).toBe(false)
+  expect(earlier.uploadedDocuments.hidden).toBe(false)
   for (const action of elements['#upload-results'].removalForms) {
     expect(submit(action).preventDefault).toHaveBeenCalledOnce()
   }

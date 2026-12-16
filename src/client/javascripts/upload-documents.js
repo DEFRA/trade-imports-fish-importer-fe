@@ -84,6 +84,11 @@ function showUploadingError(message) {
   summary.focus()
 }
 
+function showTable(root, table) {
+  table.hidden = false
+  root.querySelector('[data-uploaded-documents]').hidden = false
+}
+
 function initUploadOnSelection(transfer) {
   const upload = document.querySelector('[data-module="govuk-file-upload"]')
   const input = upload?.querySelector('input[type="file"]')
@@ -130,7 +135,7 @@ function initUploadOnSelection(transfer) {
       return row
     })
     table.tBodies[0].append(...transfer.rows)
-    table.hidden = false
+    showTable(document, table)
     progress.textContent =
       files.length === 1
         ? '1 file is uploading.'
@@ -369,7 +374,7 @@ function preservePreviews(next, transfer) {
   }
   const table = next.querySelector(uploadTableSelector)
   table.tBodies[0].append(...transfer.rows)
-  table.hidden = false
+  showTable(next, table)
 }
 
 function announceChanges(changes, errors, next) {
