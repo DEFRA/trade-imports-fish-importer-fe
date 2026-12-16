@@ -1,6 +1,5 @@
 import { getUploadFormCspOptions } from '#/server/plugins/content-security-policy.js'
 import {
-  initiateUploadController,
   removeUploadController,
   saveUploadsController,
   uploadDocumentsController,
@@ -37,12 +36,6 @@ export const uploadDocuments = {
             plugins: { blankie: getUploadFormCspOptions() }
           },
           ...saveUploadsController
-        },
-        {
-          method: 'POST',
-          path: `${pagePath}/initiate`,
-          options: { ext: { onPostAuth: actionGuard } },
-          ...initiateUploadController
         },
         {
           method: 'POST',

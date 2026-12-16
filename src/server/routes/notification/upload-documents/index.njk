@@ -67,27 +67,29 @@
       </ul>
       <p class="govuk-body">The Port Health Authority may ask for additional information if further evidence is needed.</p>
 
+      {% set fileUpload = {
+        id: "supporting-document",
+        name: "file",
+        javascript: true,
+        multiple: true,
+        disabled: not uploadUrl,
+        label: {
+          text: "Upload your documents",
+          classes: "govuk-label--m"
+        },
+        hint: {
+          text: uploadHint
+        },
+        errorMessage: { text: fileSelectorError } if fileSelectorError else false,
+        attributes: {
+          accept: ".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+        }
+      } %}
       <div id="upload-selector">
       {% if uploadUrl %}
         <form method="post" action="{{ uploadUrl }}" enctype="multipart/form-data" data-upload-batch-id="{{ openUploadId }}">
           <p class="govuk-hint" id="upload-on-selection-hint" hidden>Your files will start uploading as soon as you choose them</p>
-          {{ govukFileUpload({
-            id: "supporting-document",
-            name: "file",
-            javascript: true,
-            multiple: true,
-            label: {
-              text: "Upload your documents",
-              classes: "govuk-label--m"
-            },
-            hint: {
-              text: uploadHint
-            },
-            errorMessage: { text: fileSelectorError } if fileSelectorError else false,
-            attributes: {
-              accept: ".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-            }
-          }) }}
+          {{ govukFileUpload(fileUpload) }}
           <input type="hidden" name="uploadStartedAt" value="" data-upload-started-at>
           {{ govukButton({ text: "Upload documents", attributes: { "data-upload-submit": "" } }) }}
         </form>
@@ -106,21 +108,8 @@
           </tr>
         </template>
       {% else %}
-        <p class="govuk-hint">{{ uploadHint }}</p>
-        <form method="post" action="/notification/upload-documents/initiate">
-          <input type="hidden" name="crumb" value="{{ crumb }}">
-          <input type="hidden" name="journeyId" value="{{ journeyId }}">
-          {% if fileSelectorError %}
-            <p class="govuk-error-message" id="choose-files-error"><span class="govuk-visually-hidden">Error:</span> {{ fileSelectorError }}</p>
-          {% endif %}
-          {{ govukButton({
-            text: "Choose more files" if uploads.length else "Choose files",
-            attributes: {
-              id: "choose-files",
-              "aria-describedby": { value: "choose-files-error" if fileSelectorError else false, optional: true }
-            }
-          }) }}
-        </form>
+        {# Uploads are unavailable: the selector keeps its place but cannot be used (FISB-56). #}
+        {{ govukFileUpload(fileUpload) }}
       {% endif %}
       </div>
       <p class="govuk-visually-hidden" role="status" data-upload-progress></p>

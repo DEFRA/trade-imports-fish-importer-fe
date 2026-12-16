@@ -1,12 +1,10 @@
 import { UploadRefreshHeader } from '#/common/upload-refresh-headers.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { UploadStatus } from '#/server/common/constants/upload-status.js'
-import { registerUploadSession } from '#/server/services/supporting-documents/client.js'
 import { UploadStoreContentionError } from '#/server/services/supporting-documents/upload-store.js'
-import { initiateUpload } from '#/server/services/supporting-documents/uploader.js'
+import { openPicker, renderWithPicker, saveFailurePage } from './picker.js'
 import { removeUpload, resumeSavedRemovals } from './removal.js'
 import {
-  addInitiatedUpload,
   attachUploads,
   canCheck,
   refreshPageUploads,
@@ -16,14 +14,11 @@ import {
 } from './upload-lifecycle.js'
 import {
   noFilesSelectedMessage,
-  pagePath,
-  redirectToPage,
   removalFailureMessage,
-  removalFailurePage,
+  removalFailure,
   renderUploadPage,
   restoreFailurePage,
   saveFailureMessage,
-  saveFailurePage,
   uploadingMessage
 } from './upload-page.js'
 import {
@@ -44,32 +39,10 @@ import {
 const maxRemovalPasses = 3
 const jsonContentType = 'application/json'
 
-const initiationFailure = {
-  error: 'We could not start the upload. Try again.'
-}
-
 const noUploadsMessage =
   'Upload at least one document successfully before continuing'
 
 const failedFilesMessage = 'Remove each failed file before continuing'
-
-async function newUpload(request) {
-  const { notification, notificationDraft } = request.app
-  const initiation = await initiateUpload(
-    notificationDraft.id,
-    notification.reference,
-    pagePath
-  )
-  await registerUploadSession(request, notification.id, {
-    organisationId: request.auth.credentials.organisationId,
-    uploadId: initiation.uploadId
-  })
-  return {
-    ...initiation,
-    status: UploadStatus.initiated,
-    startedAt: new Date().toISOString()
-  }
-}
 
 // A contended update did not commit; earlier changes (such as a pending removal) remain retryable.
 function retryableOnContention(controller, { json = false } = {}) {
@@ -120,21 +93,20 @@ export const uploadDocumentsController = retryableOnContention({
       !openUpload &&
       request.headers[UploadRefreshHeader.resultsOnly] !== '1'
     ) {
-      try {
-        openUpload = await newUpload(request)
-      } catch (error) {
-        request.logger.error(
-          { err: error },
-          'Failed to initiate supporting document upload'
-        )
-        return renderUploadPage(h, request, records, initiationFailure).code(
-          statusCodes.serviceUnavailable
-        )
+      const picker = await openPicker(request, records)
+      if (picker.unavailable) {
+        return renderUploadPage(h, request, records, {
+          uploadsUnavailable: true
+        }).code(statusCodes.serviceUnavailable)
       }
-      records = await addInitiatedUpload(request, openUpload)
+      records = picker.records
+      openUpload = picker.openUpload
     }
     if (resumed.removalFailed) {
-      return removalFailurePage(h, request, records, openUpload)
+      return renderUploadPage(h, request, records, {
+        ...removalFailure,
+        openUpload
+      }).code(statusCodes.serviceUnavailable)
     }
     if (refreshed.discarded) {
       return renderUploadPage(h, request, records, {
@@ -145,13 +117,6 @@ export const uploadDocumentsController = retryableOnContention({
     return renderUploadPage(h, request, records, { openUpload })
   }
 })
-
-// Without JavaScript, Choose files posts here; the page then allocates its own picker.
-export const initiateUploadController = {
-  handler(_request, h) {
-    return redirectToPage(h)
-  }
-}
 
 function statusResult(record) {
   const attaching =
@@ -253,19 +218,25 @@ export const saveUploadsController = retryableOnContention({
       return saveFailurePage(h, request, records)
     }
     if (records.some(inProgress)) {
-      return renderUploadPage(h, request, records, {
-        fileSelectorError: uploadingMessage
-      }).code(statusCodes.badRequest)
+      return (
+        await renderWithPicker(h, request, records, {
+          fileSelectorError: uploadingMessage
+        })
+      ).code(statusCodes.badRequest)
     }
     if (records.some(listsFailedFile)) {
-      return renderUploadPage(h, request, records, {
-        fileSelectorError: failedFilesMessage
-      }).code(statusCodes.badRequest)
+      return (
+        await renderWithPicker(h, request, records, {
+          fileSelectorError: failedFilesMessage
+        })
+      ).code(statusCodes.badRequest)
     }
     if (!hasAttached) {
-      return renderUploadPage(h, request, records, {
-        fileSelectorError: noUploadsMessage
-      }).code(statusCodes.badRequest)
+      return (
+        await renderWithPicker(h, request, records, {
+          fileSelectorError: noUploadsMessage
+        })
+      ).code(statusCodes.badRequest)
     }
 
     return h

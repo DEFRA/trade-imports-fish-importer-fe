@@ -248,11 +248,13 @@ function replaceSelector(page, transfer, initFileUpload, focused, nextForm) {
   current.replaceWith(next)
   if (nextForm) {
     initUploadOnSelection(transfer)
+  }
+  // A selector without a form is the disabled one shown while uploads are unavailable.
+  if (next.querySelector(fileInputSelector)) {
     initFileUpload(next)
   }
   if (restoreFocus) {
     focusFirst(
-      next.querySelector('#choose-files'),
       next.querySelector('.govuk-file-upload-button'),
       next.querySelector(fileInputSelector),
       document.querySelector('#documents-to-upload')

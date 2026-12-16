@@ -18,6 +18,9 @@ import {
 
 export const pagePath = '/notification/upload-documents'
 
+export const initiationFailureMessage =
+  'We could not start the upload. Try again.'
+
 export const saveFailureMessage =
   'We could not save your supporting documents. Try again later.'
 
@@ -80,18 +83,20 @@ function displayFileStatus(record, file) {
   return record.status === UploadStatus.ready ? 'uploaded' : file.status
 }
 
-// Validation errors link to whichever file control is on the page: the picker or the Choose files fallback.
-function validationErrors({ fileSelectorError, openUpload }) {
+// Validation errors link to the file selector, which is always on the page.
+function validationErrors({ fileSelectorError }) {
   if (!fileSelectorError) {
     return []
   }
-  const href = openUpload?.uploadUrl ? '#supporting-document' : '#choose-files'
-  return [{ text: fileSelectorError, href }]
+  return [{ text: fileSelectorError, href: '#supporting-document' }]
 }
 
 // Service failures are not something the importer entered, so they go in a notification banner.
-function serviceErrors(records, { error }) {
+function serviceErrors(records, { error, uploadsUnavailable }) {
   const errors = error ? [error] : []
+  if (uploadsUnavailable) {
+    errors.push(initiationFailureMessage)
+  }
   if (records.some(blocksSave) && error !== saveFailureMessage) {
     errors.push(saveFailureMessage)
   }
@@ -154,20 +159,14 @@ export function renderUploadPage(h, request, records, options = {}) {
   })
 }
 
-export function saveFailurePage(h, request, records) {
-  return renderUploadPage(h, request, records, {
-    error: saveFailureMessage
-  }).code(statusCodes.serviceUnavailable)
-}
+export const saveFailure = { error: saveFailureMessage }
 
 export function redirectToPage(h) {
   return h.redirect(pagePath).code(statusCodes.seeOther)
 }
 
-export function removalFailurePage(h, request, records, openUpload) {
-  return renderUploadPage(h, request, records, {
-    error: removalFailureMessage,
-    openUpload,
-    showPendingRemovals: true
-  }).code(statusCodes.serviceUnavailable)
+// A removed row reappears when its removal has failed.
+export const removalFailure = {
+  error: removalFailureMessage,
+  showPendingRemovals: true
 }

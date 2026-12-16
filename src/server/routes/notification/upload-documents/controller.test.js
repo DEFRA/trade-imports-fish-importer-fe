@@ -48,14 +48,40 @@ function expectUploadPageWithError(response, message, controls = true) {
   expect(response.headers['content-type']).toContain('text/html')
   expect($('title').text()).toContain('Error: Supporting documents')
   expect($('h1').text().trim()).toBe('Supporting documents')
-  expect($('.govuk-error-summary__title').text().trim()).toBe(
+  const summary = $('#upload-errors .govuk-error-summary')
+  expect(summary.find('.govuk-error-summary__title').text().trim()).toBe(
     'There is a problem'
   )
-  expect($('.govuk-error-summary__list a').text().trim()).toBe(message)
+  expect(summary.find('.govuk-error-summary__list a').text().trim()).toBe(
+    message
+  )
   expect($('table[data-upload-table]')).toHaveLength(controls ? 1 : 0)
   expect($('form[action="/notification/upload-documents"]')).toHaveLength(
     controls ? 1 : 0
   )
+}
+
+// Methods of backend calls other than opening the error page's new picker (initiate and registration).
+function callsBesidesPicker() {
+  return fetch.mock.calls
+    .filter(([input]) => !/\/(initiate|document-uploads)$/.test(String(input)))
+    .map(([, options]) => options?.method ?? 'GET')
+}
+
+// The file selector is always shown (FISB-78 designs), so validation errors link to it.
+function expectFileSelectorError(response, message) {
+  const $ = load(response.payload)
+  expect($('#upload-errors .govuk-error-summary__list a').attr('href')).toBe(
+    '#supporting-document'
+  )
+  expect($('#supporting-document-error').text().trim()).toBe(
+    `Error: ${message}`
+  )
+  expect($('form[enctype="multipart/form-data"]').attr('action')).toMatch(
+    new RegExp(`^${uploaderBaseUrl}/upload-and-scan/`)
+  )
+  expect($('#supporting-document').attr('disabled')).toBeUndefined()
+  expect($('#choose-files')).toHaveLength(0)
 }
 
 // Service failures are not validation errors, so they use a notification banner, not the error summary.
@@ -64,7 +90,7 @@ function expectUploadPageWithServiceError(response, message, controls = true) {
   expect(response.headers['content-type']).toContain('text/html')
   expect($('title').text().trim()).toMatch(/^Supporting documents/)
   expect($('h1').text().trim()).toBe('Supporting documents')
-  expect($('.govuk-error-summary')).toHaveLength(0)
+  expect($('#upload-errors .govuk-error-summary')).toHaveLength(0)
   const banner = $('#upload-errors .govuk-notification-banner')
   expect(banner.attr('role')).toBe('alert')
   expect(banner.attr('tabindex')).toBe('-1')
@@ -428,20 +454,23 @@ describe('upload supporting documents routes', () => {
         response,
         'We could not start the upload. Try again.'
       )
-      expect($('#choose-files').text()).toContain('Choose files')
       expect(
         $('.govuk-notification-banner').parent().nextAll('h1, .govuk-caption-l')
       ).toHaveLength(2)
-      expect($.text()).toContain(
+      // The selector stays in place, as in the designs, but cannot upload.
+      const selector = $('#supporting-document')
+      expect(selector.attr('type')).toBe('file')
+      expect(selector.attr('disabled')).toBeDefined()
+      expect($('label[for="supporting-document"]').text().trim()).toBe(
+        'Upload your documents'
+      )
+      expect($('#supporting-document-hint').text()).toContain(
         'Maximum file size: 10001KB per file. Select no more than 5 files at a time.'
       )
-      expect($('form[enctype="multipart/form-data"]')).toHaveLength(0)
-      expect(
-        $('form[action="/notification/upload-documents/initiate"]')
-      ).toHaveLength(1)
-      expect($('#choose-files').text()).toContain('Choose files')
-      expect($('#choose-files').attr('aria-describedby')).toBeUndefined()
-      expect($('#choose-files-error')).toHaveLength(0)
+      expect(selector.closest('form')).toHaveLength(0)
+      expect($('[data-upload-submit]')).toHaveLength(0)
+      expect($('#choose-files')).toHaveLength(0)
+      expect($('form[action$="/initiate"]')).toHaveLength(0)
     } finally {
       config.set('cdpUploaderMaxFileSize', originalMaxFileSize)
       config.set('uploadMaxFilesPerSelection', originalMaxFiles)
@@ -619,190 +648,176 @@ describe('upload supporting documents routes', () => {
     ).toHaveLength(1)
   })
 
-  test.each(['sequential', 'concurrent', 'Choose files', 'late return'])(
-    'keeps separately registered sessions for %s tab loads',
-    async (mode) => {
-      const jar = {}
-      const journeyId = await saveTransportAndCommodity(jar)
-      const get = (path = url, headers = {}) =>
-        server.inject({
-          method: 'GET',
-          url: path,
-          auth,
-          headers: { cookie: cookieHeader(jar), ...headers }
+  test.each([
+    'sequential',
+    'concurrent',
+    'reload after unavailable',
+    'late return'
+  ])('keeps separately registered sessions for %s tab loads', async (mode) => {
+    const jar = {}
+    const journeyId = await saveTransportAndCommodity(jar)
+    const get = (path = url, headers = {}) =>
+      server.inject({
+        method: 'GET',
+        url: path,
+        auth,
+        headers: { cookie: cookieHeader(jar), ...headers }
+      })
+    const action = (page) => load(page.payload)('form[enctype]').attr('action')
+    const respond = fetch.getMockImplementation()
+    const sessions = new Map()
+    const registrations = new Set()
+    const attached = []
+    let failInitiation = mode === 'reload after unavailable'
+    let finishTransfer
+    let startTransfer
+    const transferStarted = new Promise((resolve) => {
+      startTransfer = resolve
+    })
+    const transferHeld = new Promise((resolve) => {
+      finishTransfer = resolve
+    })
+    let release
+    const bothInitiated = new Promise((resolve) => {
+      release = resolve
+    })
+    fetch.mockImplementation(async (input, init) => {
+      const { pathname } = new URL(input)
+      if (pathname.endsWith('/initiate')) {
+        if (failInitiation) {
+          failInitiation = false
+          return new Response(null, { status: 503 })
+        }
+        const uploadId = `tab-${sessions.size + 1}`
+        sessions.set(uploadId, {
+          redirect: JSON.parse(init.body).redirect,
+          consumed: false
         })
-      const action = (page) =>
-        load(page.payload)('form[enctype]').attr('action')
-      const respond = fetch.getMockImplementation()
-      const sessions = new Map()
-      const registrations = new Set()
-      const attached = []
-      let failInitiation = mode === 'Choose files'
-      let finishTransfer
-      let startTransfer
-      const transferStarted = new Promise((resolve) => {
-        startTransfer = resolve
-      })
-      const transferHeld = new Promise((resolve) => {
-        finishTransfer = resolve
-      })
-      let release
-      const bothInitiated = new Promise((resolve) => {
-        release = resolve
-      })
-      fetch.mockImplementation(async (input, init) => {
-        const { pathname } = new URL(input)
-        if (pathname.endsWith('/initiate')) {
-          if (failInitiation) {
-            failInitiation = false
-            return new Response(null, { status: 503 })
-          }
-          const uploadId = `tab-${sessions.size + 1}`
-          sessions.set(uploadId, {
-            redirect: JSON.parse(init.body).redirect,
-            consumed: false
-          })
-          if (sessions.size === 2) {
-            release()
-          }
-          if (mode === 'concurrent') {
-            await bothInitiated
-          }
-          return Response.json({
-            uploadId,
-            uploadUrl: `${uploaderBaseUrl}/upload-and-scan/${uploadId}`,
-            statusUrl: `${uploaderBaseUrl}/status/${uploadId}`
-          })
+        if (sessions.size === 2) {
+          release()
         }
-        if (pathname === `/notifications/${journeyId}/document-uploads`) {
-          registrations.add(JSON.parse(init.body).uploadId)
+        if (mode === 'concurrent') {
+          await bothInitiated
         }
-        const [operation, uploadId] = pathname.slice(1).split('/')
-        if (operation === 'upload-and-scan') {
-          const session = sessions.get(uploadId)
-          if (session.consumed) {
-            return new Response(null, { status: 422 })
-          }
-          session.consumed = true
-          if (mode === 'late return' && uploadId === 'tab-1') {
-            startTransfer()
-            await transferHeld
-          }
-          return new Response(null, {
-            status: 303,
-            headers: { location: session.redirect }
-          })
-        }
-        if (operation === 'status') {
-          if (
-            !sessions.get(uploadId).consumed ||
-            (mode === 'late return' && uploadId === 'tab-1' && !second)
-          ) {
-            return Response.json({ uploadStatus: 'initiated' })
-          }
-          return Response.json({
-            uploadStatus: 'ready',
-            form: { file: { ...catchCertificate, fileStatus: 'complete' } }
-          })
-        }
-        if (pathname.endsWith('/document-sets')) {
-          if (
-            !registrations.has(uploadId) ||
-            !sessions.get(uploadId)?.consumed
-          ) {
-            return new Response(null, { status: 404 })
-          }
-          attached.push(uploadId)
-          return new Response(null, { status: 201 })
-        }
-        return respond(input, init)
-      })
-
-      let first
-      let second
-      let submission
-      if (mode === 'concurrent') {
-        ;[first, second] = await Promise.all([get(), get()])
-      } else if (mode === 'late return') {
-        first = await get()
-        receiveCookies(jar, first)
-        const store = server.app.supportingDocumentUploads
-        const [batch] = await store.get(journeyId)
-        let now = Date.parse(batch.startedAt) + 10 * 60 * 1000 - 1
-        const clock = vi.spyOn(Date, 'now').mockImplementation(() => now)
-        try {
-          submission = fetch(action(first), { method: 'POST' })
-          await transferStarted
-          now += 2
-          second = await get()
-          expect(second.statusCode).toBe(200)
-        } finally {
-          finishTransfer()
-          clock.mockRestore()
-        }
-      } else {
-        const fallback = mode === 'Choose files' ? await get() : null
-        if (fallback) {
-          receiveCookies(jar, fallback)
-        }
-        first = await get()
-        receiveCookies(jar, first)
-        if (fallback) {
-          expect(load(fallback.payload)('#choose-files')).toHaveLength(1)
-          const choose = await server.inject({
-            method: 'POST',
-            url: `${url}/initiate`,
-            auth,
-            headers: { cookie: cookieHeader(jar) },
-            payload: {
-              journeyId,
-              crumb: load(fallback.payload)('input[name="crumb"]').first().val()
-            }
-          })
-          expect(choose.statusCode).toBe(303)
-          second = await get(choose.headers.location)
-        } else {
-          second = await get()
-        }
+        return Response.json({
+          uploadId,
+          uploadUrl: `${uploaderBaseUrl}/upload-and-scan/${uploadId}`,
+          statusUrl: `${uploaderBaseUrl}/status/${uploadId}`
+        })
       }
+      if (pathname === `/notifications/${journeyId}/document-uploads`) {
+        registrations.add(JSON.parse(init.body).uploadId)
+      }
+      const [operation, uploadId] = pathname.slice(1).split('/')
+      if (operation === 'upload-and-scan') {
+        const session = sessions.get(uploadId)
+        if (session.consumed) {
+          return new Response(null, { status: 422 })
+        }
+        session.consumed = true
+        if (mode === 'late return' && uploadId === 'tab-1') {
+          startTransfer()
+          await transferHeld
+        }
+        return new Response(null, {
+          status: 303,
+          headers: { location: session.redirect }
+        })
+      }
+      if (operation === 'status') {
+        if (
+          !sessions.get(uploadId).consumed ||
+          (mode === 'late return' && uploadId === 'tab-1' && !second)
+        ) {
+          return Response.json({ uploadStatus: 'initiated' })
+        }
+        return Response.json({
+          uploadStatus: 'ready',
+          form: { file: { ...catchCertificate, fileStatus: 'complete' } }
+        })
+      }
+      if (pathname.endsWith('/document-sets')) {
+        if (!registrations.has(uploadId) || !sessions.get(uploadId)?.consumed) {
+          return new Response(null, { status: 404 })
+        }
+        attached.push(uploadId)
+        return new Response(null, { status: 201 })
+      }
+      return respond(input, init)
+    })
 
-      const ids = [action(first), action(second)].map((value) =>
-        value.split('/').at(-1)
-      )
+    let first
+    let second
+    let submission
+    if (mode === 'concurrent') {
+      ;[first, second] = await Promise.all([get(), get()])
+    } else if (mode === 'late return') {
+      first = await get()
+      receiveCookies(jar, first)
       const store = server.app.supportingDocumentUploads
-      if (mode === 'concurrent') {
-        expect(new Set(ids).size).toBe(2)
-        expect(registrations).toEqual(new Set(ids))
-        expect(
-          (await store.get(journeyId)).map(({ uploadId }) => uploadId).sort()
-        ).toEqual(ids.toSorted())
-        expect(action(await get(url, { 'x-upload-picker': ids[0] }))).toBe(
-          action(first)
-        )
-        expect(
-          action(await get(url, { 'x-upload-results-only': '1' }))
-        ).toBeUndefined()
-        expect(registrations).toEqual(new Set(ids))
+      const [batch] = await store.get(journeyId)
+      let now = Date.parse(batch.startedAt) + 10 * 60 * 1000 - 1
+      const clock = vi.spyOn(Date, 'now').mockImplementation(() => now)
+      try {
+        submission = fetch(action(first), { method: 'POST' })
+        await transferStarted
+        now += 2
+        second = await get()
+        expect(second.statusCode).toBe(200)
+      } finally {
+        finishTransfer()
+        clock.mockRestore()
       }
-
-      for (const page of [first, second]) {
-        const submitted = await (page === first && submission
-          ? submission
-          : fetch(action(page), { method: 'POST' }))
-        expect(submitted.status).toBe(303)
-        const returned = await get(submitted.headers.get('location'))
-        expect(returned.statusCode).toBe(200)
+    } else {
+      const unavailable =
+        mode === 'reload after unavailable' ? await get() : null
+      if (unavailable) {
+        receiveCookies(jar, unavailable)
+        expect(
+          load(unavailable.payload)('#supporting-document').attr('disabled')
+        ).toBeDefined()
       }
-      expect(new Set(ids).size).toBe(2)
-      expect(attached).toEqual(ids)
-      expect(
-        (await store.get(journeyId))
-          .filter(({ saved }) => saved)
-          .map(({ uploadId }) => uploadId)
-          .sort()
-      ).toEqual(ids.toSorted())
+      first = await get()
+      receiveCookies(jar, first)
+      second = await get()
     }
-  )
+
+    const ids = [action(first), action(second)].map((value) =>
+      value.split('/').at(-1)
+    )
+    const store = server.app.supportingDocumentUploads
+    if (mode === 'concurrent') {
+      expect(new Set(ids).size).toBe(2)
+      expect(registrations).toEqual(new Set(ids))
+      expect(
+        (await store.get(journeyId)).map(({ uploadId }) => uploadId).sort()
+      ).toEqual(ids.toSorted())
+      expect(action(await get(url, { 'x-upload-picker': ids[0] }))).toBe(
+        action(first)
+      )
+      expect(
+        action(await get(url, { 'x-upload-results-only': '1' }))
+      ).toBeUndefined()
+      expect(registrations).toEqual(new Set(ids))
+    }
+
+    for (const page of [first, second]) {
+      const submitted = await (page === first && submission
+        ? submission
+        : fetch(action(page), { method: 'POST' }))
+      expect(submitted.status).toBe(303)
+      const returned = await get(submitted.headers.get('location'))
+      expect(returned.statusCode).toBe(200)
+    }
+    expect(new Set(ids).size).toBe(2)
+    expect(attached).toEqual(ids)
+    expect(
+      (await store.get(journeyId))
+        .filter(({ saved }) => saved)
+        .map(({ uploadId }) => uploadId)
+        .sort()
+    ).toEqual(ids.toSorted())
+  })
 
   test.each([
     [404, false],
@@ -1228,37 +1243,6 @@ describe('upload supporting documents routes', () => {
     expect(returned.payload).not.toContain(statusUrl)
   })
 
-  test('redirects browser initiation to the page when an upload is already open', async () => {
-    const jar = {}
-    const journeyId = await saveTransportAndCommodity(jar)
-    const page = await server.inject({
-      method: 'GET',
-      url,
-      auth,
-      headers: { cookie: cookieHeader(jar) }
-    })
-    receiveCookies(jar, page)
-    const $ = load(page.payload)
-    fetch.mockClear()
-    const response = await server.inject({
-      method: 'POST',
-      url: `${url}/initiate`,
-      auth,
-      headers: { cookie: cookieHeader(jar) },
-      payload: {
-        crumb: $('form input[name="crumb"]').val(),
-        journeyId
-      }
-    })
-
-    expect(response.statusCode).toBe(303)
-    expect(response.headers.location).toBe(url)
-    expect(fetch).not.toHaveBeenCalled()
-    expect(
-      await server.app.supportingDocumentUploads.get(journeyId)
-    ).toHaveLength(1)
-  })
-
   test.each(['CDP initiation', 'backend registration'])(
     'does not expose or cache a new upload when %s fails',
     async (failure) => {
@@ -1299,54 +1283,6 @@ describe('upload supporting documents routes', () => {
       )
     }
   )
-
-  test('shows an error summary if the page still cannot start an upload after Choose files', async () => {
-    const jar = {}
-    const journeyId = await saveTransportAndCommodity(jar)
-    await server.app.supportingDocumentUploads.set(journeyId, [
-      {
-        uploadId: 'ready-upload',
-        status: 'ready',
-        saved: true,
-        files: [{ ...catchCertificate, status: 'accepted' }]
-      }
-    ])
-    fetch.mockRejectedValueOnce(new Error('Automatic initiation failed'))
-    const page = await server.inject({
-      method: 'GET',
-      url,
-      auth,
-      headers: { cookie: cookieHeader(jar) }
-    })
-    receiveCookies(jar, page)
-    fetch.mockRejectedValueOnce(new Error('Uploader unavailable'))
-
-    const response = await server.inject({
-      method: 'POST',
-      url: `${url}/initiate`,
-      auth,
-      headers: { cookie: cookieHeader(jar) },
-      payload: {
-        crumb: load(page.payload)('form input[name="crumb"]').val(),
-        journeyId
-      }
-    })
-    expect(response.statusCode).toBe(303)
-    const retried = await server.inject({
-      method: 'GET',
-      url: response.headers.location,
-      auth,
-      headers: { cookie: cookieHeader(jar) }
-    })
-    const $ = load(retried.payload)
-
-    expect(retried.statusCode).toBe(503)
-    expectUploadPageWithServiceError(
-      retried,
-      'We could not start the upload. Try again.'
-    )
-    expect($('#choose-files').text()).toContain('Choose more files')
-  })
 
   test('returns lost when the status route has no matching upload', async () => {
     const jar = {}
@@ -1472,21 +1408,18 @@ describe('upload supporting documents routes', () => {
       'Upload at least one document successfully before continuing'
     expect(response.statusCode).toBe(400)
     expectUploadPageWithError(response, message)
-    const errorPage = load(response.payload)
-    expect(errorPage('.govuk-error-summary__list a').attr('href')).toBe(
-      '#choose-files'
-    )
-    expect(errorPage('#choose-files-error').text().trim()).toBe(
-      `Error: ${message}`
-    )
+    expectFileSelectorError(response, message)
   })
 
-  test('shows an associated inline error when saving without an available file picker', async () => {
+  test('shows the inline error on the disabled file selector when saving while uploads are unavailable', async () => {
     const jar = {}
     const journeyId = await saveTransportAndCommodity(jar)
-    fetch
-      .mockResolvedValueOnce(Response.json({ documents: [] }))
-      .mockRejectedValueOnce(new Error('Uploader unavailable'))
+    const defaultFetch = fetch.getMockImplementation()
+    fetch.mockImplementation((input, init) =>
+      String(input).endsWith('/initiate')
+        ? Promise.reject(new Error('Uploader unavailable'))
+        : defaultFetch(input, init)
+    )
     const page = await server.inject({
       method: 'GET',
       url,
@@ -1510,11 +1443,16 @@ describe('upload supporting documents routes', () => {
     expect(response.statusCode).toBe(400)
     expectUploadPageWithError(response, message)
     const $ = load(response.payload)
-    expect($('.govuk-error-summary__list a').attr('href')).toBe('#choose-files')
-    expect($('#choose-files').attr('aria-describedby')).toBe(
-      'choose-files-error'
+    expect($('#upload-errors .govuk-error-summary__list a').attr('href')).toBe(
+      '#supporting-document'
     )
-    expect($('#choose-files-error').text().trim()).toBe(`Error: ${message}`)
+    expect($('#supporting-document-error').text().trim()).toBe(
+      `Error: ${message}`
+    )
+    expect($('#supporting-document').attr('disabled')).toBeDefined()
+    expect($('.govuk-notification-banner__heading').text().trim()).toBe(
+      'We could not start the upload. Try again.'
+    )
   })
 
   test('redirects uploads and save before commodity details are saved', async () => {
@@ -1542,17 +1480,6 @@ describe('upload supporting documents routes', () => {
       headers: { cookie: cookieHeader(jar) }
     })
     receiveCookies(jar, uploadPage)
-    const initiate = await server.inject({
-      method: 'POST',
-      url: `${url}/initiate`,
-      auth,
-      headers: { cookie: cookieHeader(jar) },
-      payload: {
-        crumb: $transport('form input[name="crumb"]').val(),
-        journeyId
-      }
-    })
-    receiveCookies(jar, initiate)
     const status = await server.inject({
       method: 'GET',
       url: `${url}/status/missing-upload`,
@@ -1584,8 +1511,6 @@ describe('upload supporting documents routes', () => {
 
     expect(uploadPage.statusCode).toBe(303)
     expect(uploadPage.headers.location).toBe('/notification/commodity-details')
-    expect(initiate.statusCode).toBe(303)
-    expect(initiate.headers.location).toBe('/notification/commodity-details')
     expect(status.statusCode).toBe(303)
     expect(status.headers.location).toBe('/notification/commodity-details')
     expect(remove.statusCode).toBe(303)
@@ -1627,17 +1552,10 @@ describe('upload supporting documents routes', () => {
     const message = 'Wait for all files to finish uploading before continuing'
     expect(response.statusCode).toBe(400)
     expectUploadPageWithError(response, message)
-    const errorPage = load(response.payload)
-    expect(errorPage('.govuk-error-summary__list a').attr('href')).toBe(
-      '#choose-files'
+    expectFileSelectorError(response, message)
+    expect(load(response.payload)('#supporting-documents-error')).toHaveLength(
+      0
     )
-    expect(errorPage('#choose-files-error').text().trim()).toBe(
-      `Error: ${message}`
-    )
-    expect(errorPage('#choose-files').attr('aria-describedby')).toBe(
-      'choose-files-error'
-    )
-    expect(errorPage('#supporting-documents-error')).toHaveLength(0)
   })
 
   test('removes only the requested file from an uploaded batch', async () => {
@@ -1815,7 +1733,7 @@ describe('upload supporting documents routes', () => {
     ])
   })
 
-  test.each(['', '/initiate', '/remove/upload-1/file-1', '/remove/upload-1'])(
+  test.each(['', '/remove/upload-1/file-1', '/remove/upload-1'])(
     'redirects a stale upload form (%s) to Supporting documents without acting',
     async (action) => {
       const jar = {}
@@ -1981,19 +1899,12 @@ describe('upload supporting documents routes', () => {
       const message = 'Remove each failed file before continuing'
       expect(blocked.statusCode).toBe(400)
       expectUploadPageWithError(blocked, message)
+      expectFileSelectorError(blocked, message)
       const errorPage = load(blocked.payload)
-      expect(errorPage('.govuk-error-summary__list a').attr('href')).toBe(
-        '#choose-files'
-      )
-      expect(errorPage('#choose-files-error').text().trim()).toBe(
-        `Error: ${message}`
-      )
       expect(errorPage('[data-file-status="Failed"]').text().trim()).toBe(
         rejected.filename
       )
-      expect(
-        fetch.mock.calls.map(([, options]) => options?.method ?? 'GET')
-      ).toEqual(['GET'])
+      expect(callsBesidesPicker()).toEqual(['GET'])
       fetch.mockClear()
 
       fetch.mockResolvedValueOnce(new Response(null, { status: 204 }))
@@ -2147,9 +2058,7 @@ describe('upload supporting documents routes', () => {
 
       const response = await saveAndContinue(jar, journeyId, page.crumb)
 
-      expect(
-        fetch.mock.calls.map(([, options]) => options?.method ?? 'GET')
-      ).toEqual(['GET'])
+      expect(callsBesidesPicker()).toEqual(['GET'])
       if (message) {
         expect(response.statusCode).toBe(400)
         expectUploadPageWithError(response, message)
@@ -3672,10 +3581,20 @@ describe('upload supporting documents routes', () => {
     })
 
     describe('discarding a whole upload', () => {
+      // Document writes only; an error page's new picker registration is not one.
       const backendCalls = () =>
         fetch.mock.calls
-          .filter(([input]) => String(input).includes('/document-'))
+          .filter(
+            ([input]) =>
+              String(input).includes('/document-') &&
+              !String(input).endsWith('/document-uploads')
+          )
           .map(([input, init]) => `${init.method} ${new URL(input).pathname}`)
+      // Cached batches, without the new picker an error page opens.
+      const batches = async (journeyId) =>
+        (await server.app.supportingDocumentUploads.get(journeyId)).filter(
+          ({ status }) => status !== 'initiated'
+        )
       const deleteUrl = (fileId) =>
         `DELETE /document-uploads/upload-1/document-sets/files/${fileId}`
 
@@ -3842,9 +3761,7 @@ describe('upload supporting documents routes', () => {
           'We could not save your supporting documents. Try again later.'
         )
         expect(backendCalls()).toEqual([])
-        expect(
-          await server.app.supportingDocumentUploads.get(journeyId)
-        ).toEqual([batch])
+        expect(await batches(journeyId)).toEqual([batch])
       })
 
       test('keeps the batch and shows an error when the set write cannot be confirmed', async () => {
@@ -3869,9 +3786,9 @@ describe('upload supporting documents routes', () => {
         expect(backendCalls()).toEqual([
           'POST /document-uploads/upload-1/document-sets'
         ])
-        expect(
-          await server.app.supportingDocumentUploads.get(journeyId)
-        ).toEqual([{ ...batch, attachFailures: 2 }])
+        expect(await batches(journeyId)).toEqual([
+          { ...batch, attachFailures: 2 }
+        ])
       })
 
       test('keeps files that could not be detached and shows an error', async () => {
@@ -3894,9 +3811,7 @@ describe('upload supporting documents routes', () => {
           response,
           'We could not remove the document. Try again later.'
         )
-        expect(
-          await server.app.supportingDocumentUploads.get(journeyId)
-        ).toEqual([
+        expect(await batches(journeyId)).toEqual([
           readyBatch('upload-1', {
             saved: true,
             files: [attachedFiles[1]],
@@ -4635,7 +4550,7 @@ describe('upload supporting documents routes', () => {
       }
     )
 
-    test('offers Choose files instead of reusing an existing picker after Remove fails', async () => {
+    test('shows a file selector for a new upload, not the existing picker, after Remove fails', async () => {
       const defaultFetch = fetch.getMockImplementation()
       fetch.mockImplementation(async (input, init) =>
         init.method === 'DELETE'
@@ -4649,10 +4564,11 @@ describe('upload supporting documents routes', () => {
 
       expect(response.statusCode).toBe(503)
       const $ = load(response.payload)
-      expect($('form[enctype]')).toHaveLength(0)
-      expect($('#choose-files').closest('form').attr('action')).toBe(
-        `${url}/initiate`
+      // The GET page's picker was upload-1; a session takes one submission.
+      expect($('form[enctype="multipart/form-data"]').attr('action')).toBe(
+        `${uploaderBaseUrl}/upload-and-scan/upload-2`
       )
+      expect($('#choose-files')).toHaveLength(0)
     })
 
     test('keeps both files without deleting if confirmation fails again during removal', async () => {
@@ -4666,7 +4582,7 @@ describe('upload supporting documents routes', () => {
         response,
         'We could not save your supporting documents. Try again later.'
       )
-      expect(fetch.mock.calls.map(([, init]) => init.method)).toEqual(['POST'])
+      expect(callsBesidesPicker()).toEqual(['POST'])
       expect(records[0].files).toEqual(savedBatch.files)
     })
   })
