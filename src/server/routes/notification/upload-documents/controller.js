@@ -272,12 +272,21 @@ export const saveUploadsController = retryableOnContention({
     if (loaded.restoreFailure) {
       return restoreFailurePage(h, request, loaded.restoreFailure)
     }
+    const refreshed = await refreshRemovedBatches(request, loaded.records)
+    const pickerIds = new Set(
+      refreshed
+        .filter(({ status }) => status === 'initiated')
+        .map(({ uploadId }) => uploadId)
+    )
     // Send due removal writes and let an explicit Continue retry a temporarily exhausted set.
     const records = await attachUploads(
       request,
-      await refreshRemovedBatches(request, loaded.records),
+      await refreshPickers(request, refreshed, true),
       (record) =>
-        !record.attachConflict && (allRemoved(record) || attachStuck(record)),
+        !record.attachConflict &&
+        (pickerIds.has(record.uploadId) ||
+          allRemoved(record) ||
+          attachStuck(record)),
       { allowExhausted: true }
     )
     const hasAttached = records.some(
