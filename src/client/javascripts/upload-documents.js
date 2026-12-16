@@ -235,9 +235,14 @@ function refreshSelector(page) {
 }
 
 async function refreshResults(journeyId, sort, transfer, initFileUpload) {
+  const pickerId =
+    document.querySelector(fileInputSelector)?.form?.dataset?.uploadBatchId
   const response = await fetch(uploadPath, {
     redirect: 'error',
-    cache: 'no-store'
+    cache: 'no-store',
+    ...(transfer.active
+      ? { headers: { 'x-upload-results-only': '1' } }
+      : pickerId && { headers: { 'x-upload-picker': pickerId } })
   })
   const { status } = response
   if (
