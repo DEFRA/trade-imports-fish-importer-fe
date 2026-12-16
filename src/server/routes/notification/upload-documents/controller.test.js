@@ -1645,13 +1645,15 @@ describe('upload supporting documents routes', () => {
     expectUploadPageWithError(response, message)
     const errorPage = load(response.payload)
     expect(errorPage('.govuk-error-summary__list a').attr('href')).toBe(
-      '#supporting-documents-error'
+      '#choose-files'
     )
-    const inlineError = errorPage(
-      '#supporting-documents + #supporting-documents-error'
+    expect(errorPage('#choose-files-error').text().trim()).toBe(
+      `Error: ${message}`
     )
-    expect(inlineError.text().trim()).toBe(`Error: ${message}`)
-    expect(inlineError.attr('tabindex')).toBe('-1')
+    expect(errorPage('#choose-files').attr('aria-describedby')).toBe(
+      'choose-files-error'
+    )
+    expect(errorPage('#supporting-documents-error')).toHaveLength(0)
   })
 
   test('removes only the requested file from an uploaded batch', async () => {
@@ -1995,9 +1997,9 @@ describe('upload supporting documents routes', () => {
       expectUploadPageWithError(blocked, message)
       const errorPage = load(blocked.payload)
       expect(errorPage('.govuk-error-summary__list a').attr('href')).toBe(
-        '#supporting-documents-error'
+        '#choose-files'
       )
-      expect(errorPage('#supporting-documents-error').text().trim()).toBe(
+      expect(errorPage('#choose-files-error').text().trim()).toBe(
         `Error: ${message}`
       )
       expect(errorPage('[data-file-status="Failed"]').text().trim()).toBe(

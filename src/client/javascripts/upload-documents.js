@@ -34,10 +34,12 @@ function createElement(tag, className, text) {
   return node
 }
 
-// Mirrors the server-rendered summary and inline error for the same message.
+const fileSelectorErrorId = 'supporting-document-error'
+
+// Mirrors the server-rendered summary and the file upload component's inline error.
 function showUploadingError(message) {
   const link = createElement('a', '', message)
-  link.href = '#supporting-documents-error'
+  link.href = '#supporting-document'
   const item = createElement('li', '')
   item.append(link)
   const list = createElement('ul', 'govuk-list govuk-error-summary__list')
@@ -54,15 +56,26 @@ function showUploadingError(message) {
   summary.append(alert)
 
   const inline = createElement('p', 'govuk-error-message')
-  inline.id = 'supporting-documents-error'
-  inline.tabIndex = -1
+  inline.id = fileSelectorErrorId
   inline.append(
     createElement('span', 'govuk-visually-hidden', 'Error:'),
     ` ${message}`
   )
 
-  document.querySelector('#supporting-documents-error')?.remove()
-  document.querySelector('#supporting-documents').after(inline)
+  const upload = document.querySelector('[data-module="govuk-file-upload"]')
+  const input = upload.querySelector('input[type="file"]')
+  document.querySelector(`#${fileSelectorErrorId}`)?.remove()
+  upload.before(inline)
+  upload.closest('.govuk-form-group').classList.add('govuk-form-group--error')
+  const describedBy = (input.getAttribute('aria-describedby') ?? '')
+    .split(' ')
+    .filter(Boolean)
+  if (!describedBy.includes(fileSelectorErrorId)) {
+    input.setAttribute(
+      'aria-describedby',
+      [...describedBy, fileSelectorErrorId].join(' ')
+    )
+  }
   document.querySelector(errorsSelector).replaceChildren(summary)
   if (!document.title.startsWith('Error: ')) {
     document.title = `Error: ${document.title}`

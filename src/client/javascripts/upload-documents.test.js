@@ -28,7 +28,16 @@ function setup({ canSubmit = true, initialize = true } = {}) {
   const progress = new FakeElement()
   const rows = new FakeElement()
   const table = { hidden: true, tBodies: [rows], querySelectorAll: () => [] }
-  const upload = { querySelector: () => input }
+  const formGroup = { classList: { add: vi.fn() } }
+  const upload = {
+    querySelector: () => input,
+    closest: (selector) =>
+      selector === '.govuk-form-group' ? formGroup : null,
+    before: vi.fn((element) => {
+      element.remove = vi.fn()
+      elements['#supporting-document-error'] = element
+    })
+  }
   const template = {
     content: {
       firstElementChild: {
@@ -61,7 +70,7 @@ function setup({ canSubmit = true, initialize = true } = {}) {
     '[data-module="govuk-file-upload"]': upload,
     '[data-upload-wait-message]': continueForm,
     '#upload-controls': controls,
-    '#supporting-documents-error': previousInline,
+    '#supporting-document-error': previousInline,
     '#upload-errors': errors,
     '#supporting-documents': heading,
     '[data-upload-submit]': submitButton,
@@ -80,6 +89,8 @@ function setup({ canSubmit = true, initialize = true } = {}) {
 
   return {
     form,
+    formGroup,
+    upload,
     continueForm,
     errors,
     elements,
@@ -406,23 +417,29 @@ test('keeps the user on the page with the wait error while selected files are st
   expect(summary.className).toBe('govuk-error-summary')
   expect(alert.attributes.get('role')).toBe('alert')
   expect(title.textContent).toBe('There is a problem')
-  expect([link.textContent, link.href]).toEqual([
-    wait,
-    '#supporting-documents-error'
-  ])
+  expect([link.textContent, link.href]).toEqual([wait, '#supporting-document'])
   expect(summary.focus).toHaveBeenCalledOnce()
   expect(page.previousInline.remove).toHaveBeenCalledOnce()
-  const [inline] = page.heading.after.mock.calls[0]
-  expect(inline.id).toBe('supporting-documents-error')
+  const [inline] = page.upload.before.mock.calls[0]
+  expect(inline.id).toBe('supporting-document-error')
   expect(inline.className).toBe('govuk-error-message')
   expect(inline.children[0].textContent).toBe('Error:')
   expect(inline.children[1]).toBe(` ${wait}`)
+  expect(page.formGroup.classList.add).toHaveBeenCalledWith(
+    'govuk-form-group--error'
+  )
+  expect(page.input.getAttribute('aria-describedby')).toBe(
+    'supporting-document-hint upload-on-selection-hint supporting-document-error'
+  )
   expect(document.title).toBe('Error: Supporting documents')
 
   page.submit(page.continueForm)
 
   expect(inline.remove).toHaveBeenCalledOnce()
-  expect(page.heading.after).toHaveBeenCalledTimes(2)
+  expect(page.upload.before).toHaveBeenCalledTimes(2)
+  expect(page.input.getAttribute('aria-describedby')).toBe(
+    'supporting-document-hint upload-on-selection-hint supporting-document-error'
+  )
   expect(document.title).toBe('Error: Supporting documents')
 })
 
@@ -462,7 +479,7 @@ test.each([
 
   const [summary] = page.errors.children
   expect(summary.focus).toHaveBeenCalledOnce()
-  const [inline] = page.heading.after.mock.calls[0]
+  const [inline] = page.upload.before.mock.calls[0]
   expect(inline.children[1]).toBe(
     ' Wait for all files to finish uploading before removing a file'
   )
