@@ -126,6 +126,7 @@
         {% set files = upload.files if upload.files.length else [{ filename: "File details unavailable", status: upload.status }] %}
         {% for file in files %}
           {% set status = "failed" if upload.status == "lost" else file.status %}
+          {% set failureReason = (upload.failureReason or file.errorMessage) if status == "failed" else false %}
           {% set actionCell %}
             <form method="post" action="/notification/upload-documents/remove/{{ upload.uploadId | urlencode }}{% if file.fileId %}/{{ file.fileId | urlencode }}{% endif %}" data-upload-removal>
               <input type="hidden" name="crumb" value="{{ crumb }}">
@@ -136,8 +137,8 @@
           {% endset %}
           {% set statusCell %}
             {{ govukTag(statusTags[status]) }}
-            {% if status == "failed" and file.errorMessage %}
-              <p class="govuk-body-s govuk-!-margin-top-1 govuk-!-margin-bottom-0">{{ file.errorMessage }}</p>
+            {% if failureReason %}
+              <p class="govuk-body-s govuk-!-margin-top-1 govuk-!-margin-bottom-0">{{ failureReason }}</p>
             {% elif upload.statusFailure and upload.status == "pending" and loop.first %}
               <p class="govuk-body-s govuk-!-margin-top-1 govuk-!-margin-bottom-0">We could not check the upload status. Try again shortly.</p>
             {% endif %}
@@ -149,7 +150,7 @@
               attributes: {
                 "data-file-key": upload.uploadId + "/" + (file.fileId or loop.index0),
                 "data-file-status": statusTags[status].text,
-                "data-file-failure-reason": { value: file.errorMessage if status == "failed" else false, optional: true }
+                "data-file-failure-reason": { value: failureReason, optional: true }
               }
             },
             { html: statusCell },
