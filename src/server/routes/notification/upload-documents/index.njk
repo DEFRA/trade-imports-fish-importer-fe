@@ -24,7 +24,7 @@
 {% block content %}
   <div class="govuk-grid-row">
     <div class="govuk-grid-column-two-thirds">
-      <div id="upload-errors">
+      <div id="upload-errors"{% if restoreFailed %} data-upload-restore-failed="{{ journeyId }}"{% endif %}>
       {% if errorList.length %}
         {{ govukErrorSummary({
           titleText: "There is a problem",
@@ -37,7 +37,9 @@
       <h1 class="govuk-heading-l">Supporting documents</h1>
 
       {% if not restoreFailed %}
-        {{ documentControls() }}
+        <div id="upload-controls">
+          {{ documentControls() }}
+        </div>
       {% endif %}
     </div>
   </div>
@@ -55,7 +57,8 @@
       <p class="govuk-body">The Port Health Authority may ask for additional information if further evidence is needed.</p>
 
       {% if uploadUrl %}
-        <form method="post" action="{{ uploadUrl }}" enctype="multipart/form-data">
+        <form method="post" action="{{ uploadUrl }}" enctype="multipart/form-data" data-upload-batch-id="{{ openUploadId }}">
+          <p class="govuk-hint" id="upload-on-selection-hint" hidden>Your files will start uploading as soon as you choose them</p>
           {{ govukFileUpload({
             id: "supporting-document",
             name: "file",
@@ -94,7 +97,7 @@
         </form>
       {% endif %}
       <p class="govuk-visually-hidden" role="status" data-upload-progress></p>
-      <div id="upload-results">
+      <div id="upload-results" data-known-uploads="{{ knownUploadIds | dump }}">
       <p class="govuk-body" id="uploaded-documents-count">{{ uploadedCount }}</p>
 
       <h2 class="govuk-heading-m" id="supporting-documents" tabindex="-1">Uploaded documents</h2>

@@ -13,6 +13,25 @@ const segment = 'supporting-document-uploads'
 const legacyKey = (draftId) => `${segment}:${draftId}`
 const stateKey = (draftId) => `supporting-document-upload-state:${draftId}`
 
+async function expectStaleRestoreToBeIgnored(store) {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now())
+  try {
+    const draftId = 'same-millisecond'
+    await store.set(draftId, [])
+    const { token } = await store.snapshot(draftId)
+    await store.set(draftId, [{ uploadId: 'removed' }])
+    await store.set(draftId, [])
+
+    await expect(
+      store.update(draftId, (records, currentToken) =>
+        currentToken === token ? [{ uploadId: 'stale' }] : records
+      )
+    ).resolves.toEqual([])
+  } finally {
+    clock.mockRestore()
+  }
+}
+
 // Emulates the commands the store and catbox-redis use, so the Redis path runs without a server.
 function fakeRedis() {
   const values = new Map()
@@ -78,6 +97,10 @@ describe('upload store', () => {
 
       await store.update('draft-1', () => [{ uploadId: 'upload-1' }])
       expect((await store.snapshot('draft-1')).token).not.toBe(token)
+    })
+
+    test('ignores a stale restore after same-millisecond writes', async () => {
+      await expectStaleRestoreToBeIgnored(createStore())
     })
 
     test('keeps every change from overlapping updates', async () => {
@@ -306,6 +329,11 @@ describe('upload store', () => {
         keys.map((name) => clients[0].del(name.slice(keyPrefix.length)))
       )
       await Promise.all(clients.map((client) => client.quit()))
+    })
+
+    test('ignores a stale restore after same-millisecond writes', async () => {
+      const client = connect()
+      await expectStaleRestoreToBeIgnored(createUploadStore(ttl, () => client))
     })
 
     test('instances on separate connections keep both overlapping changes', async () => {

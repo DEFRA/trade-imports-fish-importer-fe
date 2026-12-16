@@ -308,6 +308,10 @@ describe('upload supporting documents routes', () => {
       `${uploaderBaseUrl}/upload-and-scan/upload-1`
     )
     expect(uploadForm.attr('method')).toBe('post')
+    expect(uploadForm.attr('data-upload-batch-id')).toBe('upload-1')
+    expect(JSON.parse($('#upload-results').attr('data-known-uploads'))).toEqual(
+      []
+    )
     expect(fileInput).toHaveLength(1)
     expect(fileInput.attr('name')).toBe('file')
     expect(fileInput.attr('multiple')).toBeDefined()
@@ -329,6 +333,11 @@ describe('upload supporting documents routes', () => {
     expect(startedAtField.val()).toBe('')
     const noScriptUpload = uploadForm.find('button[data-upload-submit]')
     expect(noScriptUpload.text().trim()).toBe('Upload documents')
+    const autoUploadHint = uploadForm.find('#upload-on-selection-hint')
+    expect(autoUploadHint.attr('hidden')).toBeDefined()
+    expect(autoUploadHint.text().trim()).toBe(
+      'Your files will start uploading as soon as you choose them'
+    )
     expect($('[data-upload-progress]').attr('role')).toBe('status')
     const $preview = load(
       `<table>${$('template[data-upload-preview]').html()}</table>`
@@ -1805,6 +1814,9 @@ describe('upload supporting documents routes', () => {
         expect(first.count()).toBe('0 documents uploaded')
         expect(first.error()).toBe('')
         expect(first.$('[data-upload-status-id="upload-1"]')).toHaveLength(1)
+        expect(
+          JSON.parse(first.$('#upload-results').attr('data-known-uploads'))
+        ).toContain('upload-1')
         const blocked = await saveAndContinue(jar, journeyId, first.crumb)
         expect(blocked.statusCode).toBe(400)
 
@@ -2737,9 +2749,18 @@ describe('upload supporting documents routes', () => {
       'shows an error without details when restoring fails with %s and retries on refresh',
       async (_label, pageStatus, fail) => {
         const jar = {}
-        await saveTransportAndCommodity(jar)
+        const journeyId = await saveTransportAndCommodity(jar)
+        await openPage(jar)
+        await server.app.supportingDocumentUploads.set(journeyId, [])
         const defaultFetch = failRestore(fail)
 
+        const status = await server.inject({
+          method: 'GET',
+          url: `${url}/status/upload-1?journeyId=${journeyId}`,
+          auth,
+          headers: { cookie: cookieHeader(jar) }
+        })
+        expect(status.statusCode).toBe(404)
         const page = await openPage(jar)
 
         expect(page.response.statusCode).toBe(pageStatus)
@@ -2748,6 +2769,11 @@ describe('upload supporting documents routes', () => {
           /bad org|missing|org-b|boom|socket hang up|status \d/
         )
         expect(page.$('main table, main form')).toHaveLength(0)
+        expect(
+          page
+            .$('[data-upload-restore-failed]')
+            .attr('data-upload-restore-failed')
+        ).toBe(journeyId)
         expect(page.$('.govuk-error-summary a').attr('href')).toBe(
           '#main-content'
         )
