@@ -64,7 +64,8 @@ function documentRows() {
 
 export function showConfirmation(request, h) {
   const { reference, notification, createdBy } = request.app.notification
-  const submittedByAgent = createdBy?.actingAs === 'AGENT'
+  const submittedByAgent =
+    (notification.responsibleParty ?? createdBy?.actingAs) === 'AGENT'
   const species = notification.commodities.flatMap(
     (commodity) => commodity.species
   )

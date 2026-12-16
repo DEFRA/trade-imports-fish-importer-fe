@@ -3,6 +3,7 @@ import { createServer } from '#/server/server.js'
 import * as documentSummary from '#/server/services/document-summary/index.js'
 import { submittedNotification } from '#/test-helpers/submitted-notification.js'
 
+const unknownId = 'f52fb5fe-cae6-47ee-a1b0-9cb69895349c'
 const auth = {
   strategy: 'session',
   credentials: {
@@ -29,14 +30,18 @@ describe('Submitted notification receipt', () => {
     record = structuredClone(submittedNotification)
     vi.stubGlobal('fetch', async (url, { headers }) => {
       if (
-        url.pathname !== `/notifications/${record.id}` ||
+        ![
+          `/notifications/${record.id}`,
+          `/notifications/${unknownId}`
+        ].includes(url.pathname) ||
         url.searchParams.get('status') !== 'SUBMITTED'
       ) {
         throw new Error(
           'Expected an organisation-scoped submitted notification read'
         )
       }
-      return headers['X-Organisation-Id'] === record.organisationId &&
+      return url.pathname === `/notifications/${record.id}` &&
+        headers['X-Organisation-Id'] === record.organisationId &&
         record.status === 'SUBMITTED'
         ? Response.json(record)
         : new Response(null, { status: 404 })
@@ -47,12 +52,33 @@ describe('Submitted notification receipt', () => {
     vi.restoreAllMocks()
   })
 
-  function visit(viewer = auth) {
+  function visit(viewer = auth, id = record.id) {
     return server.inject({
-      url: `/notification/confirmation/${record.id}`,
+      url: `/notification/confirmation/${id}`,
       auth: viewer
     })
   }
+
+  test.each([
+    ['invalid ID', { id: 'not-a-uuid' }, 404],
+    ['unknown notification', { id: unknownId }, 404],
+    ['draft', { status: 'DRAFT' }, 404],
+    ['another organisation', { organisationId: 'other-organisation' }, 404],
+    ['disallowed role', { role: 'inspector' }, 403]
+  ])('does not show a receipt for %s', async (_, options, statusCode) => {
+    const { id, status, ...credentials } = options
+    if (status) {
+      record.status = status
+    }
+    const response = await visit(
+      { ...auth, credentials: { ...auth.credentials, ...credentials } },
+      id
+    )
+    expect(response.statusCode).toBe(statusCode)
+    expect(response.payload).not.toContain(record.reference)
+    expect(response.payload).not.toContain(record.notification.importer.email)
+    expect(response.payload).not.toContain('Notification details')
+  })
 
   test('a receipt shows the submitted consignment, contact and references in order', async () => {
     const response = await visit()
@@ -184,6 +210,37 @@ describe('Submitted notification receipt', () => {
       'Use your browser’s print option'
     )
   })
+
+  test.each([
+    ['AGENT', undefined, 'Agent', 'Harbourgate', 'agency@example.com'],
+    [
+      'IMPORTER',
+      'AGENT',
+      'Importer',
+      'North Quay Seafood Ltd',
+      'north-quay-seafood@example.com'
+    ],
+    [undefined, 'AGENT', 'Agent', 'Harbourgate', 'agency@example.com']
+  ])(
+    'shows the saved contact for responsible party %s and creator role %s',
+    async (party, role, label, name, email) => {
+      record.notification.responsibleParty = party
+      record.notification.agent = {
+        name: 'Harbourgate',
+        email: 'agency@example.com'
+      }
+      if (role) {
+        record.createdBy = { userId: 'creator', actingAs: role }
+      }
+
+      const response = await visit()
+      expect(response.statusCode).toBe(200)
+      const $ = cheerio.load(response.payload)
+      expect($('main dt').eq(1).text().trim()).toBe(label)
+      expect($('main dd').eq(1).text().trim()).toBe(name)
+      expect($('main a[href^="mailto:"]').text()).toBe(email)
+    }
+  )
 
   test('an older submission without a saved contact still has a receipt without an email link', async () => {
     delete record.notification.importer
