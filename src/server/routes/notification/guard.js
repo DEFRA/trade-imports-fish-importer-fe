@@ -26,10 +26,12 @@ function withoutDraft(request, h, validateWithoutDraft) {
 export function notificationJourneyGuard({
   requiresTransport = false,
   requiresConsignment = false,
+  requiresCommodities = false,
   validateWithoutDraft = false,
   staleFormRedirect
 } = {}) {
-  const requiresSavedDraft = requiresTransport || requiresConsignment
+  const requiresSavedDraft =
+    requiresTransport || requiresConsignment || requiresCommodities
   return {
     async method(request, h) {
       const draft = await currentDraft(request)
@@ -57,6 +59,13 @@ export function notificationJourneyGuard({
           )
           return h
             .redirect('/notification/consignment-details')
+            .code(statusCodes.seeOther)
+            .takeover()
+        }
+        if (requiresCommodities && !notification.commodities?.length) {
+          request.logger.info('Redirecting request without saved commodities')
+          return h
+            .redirect('/notification/commodity-details')
             .code(statusCodes.seeOther)
             .takeover()
         }

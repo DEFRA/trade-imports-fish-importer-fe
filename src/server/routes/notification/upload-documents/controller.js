@@ -40,19 +40,6 @@ import {
 const maxRemovalPasses = 3
 const jsonContentType = 'application/json'
 
-function requireSavedCommodities(request, h) {
-  if (
-    !Array.isArray(request.app.notification.commodities) ||
-    request.app.notification.commodities.length === 0
-  ) {
-    return h
-      .redirect('/notification/commodity-details')
-      .code(statusCodes.seeOther)
-      .takeover()
-  }
-  return null
-}
-
 const initiationFailureMessage = 'We could not start the upload. Try again.'
 
 const initiationFailure = { error: initiationFailureMessage }
@@ -110,11 +97,6 @@ function retryableOnContention(controller, { json = false } = {}) {
 
 export const uploadDocumentsController = retryableOnContention({
   async handler(request, h) {
-    const prerequisite = requireSavedCommodities(request, h)
-    if (prerequisite) {
-      return prerequisite
-    }
-
     const loaded = await loadUploads(request)
     if (loaded.restoreFailure) {
       return restoreFailurePage(h, request, loaded.restoreFailure)
@@ -160,10 +142,6 @@ export const uploadDocumentsController = retryableOnContention({
 
 export const initiateUploadController = retryableOnContention({
   async handler(request, h) {
-    const prerequisite = requireSavedCommodities(request, h)
-    if (prerequisite) {
-      return prerequisite
-    }
     if (!request.headers.accept?.includes(jsonContentType)) {
       // The redirected page allocates its own picker; don't allocate one that no form will use.
       return h.redirect(pagePath).code(statusCodes.seeOther)
@@ -207,10 +185,6 @@ function statusResult(record) {
 export const uploadStatusController = retryableOnContention(
   {
     async handler(request, h) {
-      const prerequisite = requireSavedCommodities(request, h)
-      if (prerequisite) {
-        return prerequisite
-      }
       const current = await uploads(request)
       const resumed = await resumeSavedRemovals(
         request,
@@ -248,10 +222,6 @@ export const uploadStatusController = retryableOnContention(
 
 export const removeUploadController = retryableOnContention({
   async handler(request, h) {
-    const prerequisite = requireSavedCommodities(request, h)
-    if (prerequisite) {
-      return prerequisite
-    }
     const loaded = await loadUploads(request)
     if (loaded.restoreFailure) {
       return restoreFailurePage(h, request, loaded.restoreFailure)
@@ -272,10 +242,6 @@ export const removeUploadController = retryableOnContention({
 
 export const saveUploadsController = retryableOnContention({
   async handler(request, h) {
-    const prerequisite = requireSavedCommodities(request, h)
-    if (prerequisite) {
-      return prerequisite
-    }
     const loaded = await loadUploads(request)
     if (loaded.restoreFailure) {
       return restoreFailurePage(h, request, loaded.restoreFailure)
