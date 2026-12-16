@@ -54,6 +54,17 @@ function savedNotificationRedirect(
   return null
 }
 
+function withoutDraft(request, h, validateWithoutDraft) {
+  if (validateWithoutDraft) {
+    return h.continue
+  }
+  request.logger.info('Redirecting request without a started notification')
+  return h
+    .redirect('/notification/guidance')
+    .code(statusCodes.seeOther)
+    .takeover()
+}
+
 export function notificationJourneyGuard({
   requiresTransport = false,
   requiresConsignment = false,
@@ -67,16 +78,7 @@ export function notificationJourneyGuard({
       const draft = await currentDraft(request)
       request.app.notificationDraft = draft
       if (!draft) {
-        if (validateWithoutDraft) {
-          return h.continue
-        }
-        request.logger.info(
-          'Redirecting request without a started notification'
-        )
-        return h
-          .redirect('/notification/guidance')
-          .code(statusCodes.seeOther)
-          .takeover()
+        return withoutDraft(request, h, validateWithoutDraft)
       }
       const requiresSaved = requiresTransport || requiresConsignment
       if (requiresSaved || readSaved) {

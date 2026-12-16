@@ -6,12 +6,13 @@ import {
   uploadDocumentsController,
   uploadStatusController
 } from './controller.js'
+import { pagePath } from './upload-page.js'
 import { notificationJourneyGuard } from '../guard.js'
 
 const guard = notificationJourneyGuard({ requiresTransport: true })
 const actionGuard = notificationJourneyGuard({
   requiresTransport: true,
-  staleFormRedirect: '/notification/upload-documents'
+  staleFormRedirect: pagePath
 })
 
 export const uploadDocuments = {
@@ -21,7 +22,7 @@ export const uploadDocuments = {
       server.route([
         {
           method: 'GET',
-          path: '/notification/upload-documents',
+          path: pagePath,
           options: {
             ext: { onPostAuth: guard },
             plugins: { blankie: getUploadFormCspOptions() }
@@ -30,7 +31,7 @@ export const uploadDocuments = {
         },
         {
           method: 'POST',
-          path: '/notification/upload-documents',
+          path: pagePath,
           options: {
             ext: { onPostAuth: guard },
             plugins: { blankie: getUploadFormCspOptions() }
@@ -39,13 +40,13 @@ export const uploadDocuments = {
         },
         {
           method: 'POST',
-          path: '/notification/upload-documents/initiate',
+          path: `${pagePath}/initiate`,
           options: { ext: { onPostAuth: actionGuard } },
           ...initiateUploadController
         },
         {
           method: 'POST',
-          path: '/notification/upload-documents/remove/{uploadId}/{fileId?}',
+          path: `${pagePath}/remove/{uploadId}/{fileId?}`,
           options: {
             ext: { onPostAuth: actionGuard },
             plugins: { blankie: getUploadFormCspOptions() }
@@ -54,7 +55,7 @@ export const uploadDocuments = {
         },
         {
           method: 'GET',
-          path: '/notification/upload-documents/status/{uploadId}',
+          path: `${pagePath}/status/{uploadId}`,
           options: { ext: { onPostAuth: guard } },
           ...uploadStatusController
         }

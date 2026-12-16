@@ -75,24 +75,28 @@ export async function createServer() {
     router // Register all the controllers/routes defined in src/server/router.js
   ])
 
+  configureDraftStores(server, cacheType, cacheEngine)
+  server.ext('onPreResponse', catchAll)
+
+  return server
+}
+
+function configureDraftStores(server, cacheType, cacheEngine) {
+  const cacheTtl = config.get('session.cache.ttl')
   server.app.savedNotificationDrafts = server.cache({
     cache: config.get('session.cache.name'),
     segment: 'saved-notification-drafts',
-    expiresIn: config.get('session.cache.ttl')
+    expiresIn: cacheTtl
   })
   // Catbox attaches the Redis client when Hapi initializes its caches.
   const redisClient =
     cacheType === 'redis' ? () => cacheEngine.client : undefined
   server.app.supportingDocumentUploads = createUploadStore(
-    config.get('session.cache.ttl'),
+    cacheTtl,
     redisClient
   )
   server.app.notificationJourneyStore = createJourneyStore(
-    config.get('session.cache.ttl'),
+    cacheTtl,
     redisClient
   )
-
-  server.ext('onPreResponse', catchAll)
-
-  return server
 }

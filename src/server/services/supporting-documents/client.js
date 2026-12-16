@@ -1,18 +1,8 @@
 import { config } from '#/config/config.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 
-async function sendSupportingDocuments(
-  request,
-  {
-    method,
-    path,
-    payload,
-    operation,
-    allowNotFound = false,
-    expectedStatuses,
-    readBody = false
-  }
-) {
+async function sendSupportingDocuments(request, options) {
+  const { method, path, payload } = options
   const traceHeader = config.get('tracing.header')
   const traceId = request.headers[traceHeader.toLowerCase()]
   const response = await fetch(
@@ -29,23 +19,31 @@ async function sendSupportingDocuments(
       signal: AbortSignal.timeout(10000)
     }
   )
+  return readResponse(response, options)
+}
+
+async function readResponse(
+  response,
+  { method, operation, allowNotFound, expectedStatuses, readBody }
+) {
   const succeeded = expectedStatuses
     ? expectedStatuses.includes(response.status)
     : response.ok
   if (succeeded && readBody) {
     return response.json()
   }
-  await response.body?.cancel()
   if (
-    !succeeded &&
-    !(allowNotFound && response.status === statusCodes.notFound)
+    succeeded ||
+    (allowNotFound && response.status === statusCodes.notFound)
   ) {
-    const error = new Error(
-      `${operation} API ${method} failed with status ${response.status}`
-    )
-    error.status = response.status
-    throw error
+    return response.body?.cancel()
   }
+  await response.body?.cancel()
+  const error = new Error(
+    `${operation} API ${method} failed with status ${response.status}`
+  )
+  error.status = response.status
+  throw error
 }
 
 export function registerUploadSession(request, notificationId, payload) {

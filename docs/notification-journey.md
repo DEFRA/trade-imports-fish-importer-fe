@@ -272,6 +272,8 @@ In `src/server/routes/notification/commodity-details/`, `validation.test.js` che
 
 ## Supporting documents page
 
+Within the [upload routes](https://github.com/DEFRA/trade-imports-fish-importer-fe/tree/main/src/server/routes/notification/upload-documents), `controller.js` coordinates the HTTP handlers. `upload-state.js` reads, restores and updates draft records through the atomic store and defines which files are visible or attached. `upload-lifecycle.js` refreshes upload status, handles expiry and confirms document sets. `removal.js` handles Remove, Discard and resuming pending deletions. `upload-page.js` prepares the table, counts and validation errors for the template.
+
 The upload routes are registered in [`upload-documents/index.js`](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/upload-documents/index.js), each behind the notification journey guard (`requiresTransport: true`):
 
 | Method | Path                                                         | Behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |

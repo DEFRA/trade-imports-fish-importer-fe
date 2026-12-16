@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { config } from '#/config/config.js'
 import { FileStatus } from '#/server/common/constants/file-status.js'
+import { statusCodes } from '#/server/common/constants/status-codes.js'
 
 const acceptedExtensions = ['.pdf', '.jpg', '.jpeg', '.png']
 export const acceptedMimeTypes = ['application/pdf', 'image/jpeg', 'image/png']
@@ -85,7 +86,7 @@ export async function getUploadStatus(statusUrl) {
     redirect: 'error',
     signal: AbortSignal.timeout(requestTimeoutMs)
   })
-  if (response.status === 404) {
+  if (response.status === statusCodes.notFound) {
     return { uploadStatus: 'lost' }
   }
   if (!response.ok) {
@@ -103,11 +104,17 @@ function classifyFile(file) {
     contentLength,
     checksumSha256,
     detectedContentType,
-    s3Key,
-    s3Bucket,
     errorCode,
     errorMessage
   } = file
+  const invalidFormat =
+    fileStatus === FileStatus.complete &&
+    !acceptedMimeTypes.includes(detectedContentType) &&
+    !acceptedExtensions.some((extension) =>
+      filename?.toLowerCase().endsWith(extension)
+    )
+  // Never forward storage details when we reject a completed file locally.
+  const { s3Key, s3Bucket } = invalidFormat ? {} : file
   const uploadFile = {
     fileId,
     filename,
@@ -123,26 +130,19 @@ function classifyFile(file) {
   }
   const details = { fileId, filename, uploadFile }
   if (fileStatus === FileStatus.complete) {
-    if (
-      acceptedMimeTypes.includes(file.detectedContentType) ||
-      acceptedExtensions.some((extension) =>
-        filename?.toLowerCase().endsWith(extension)
-      )
-    ) {
+    if (!invalidFormat) {
       return { ...details, status: FileStatus.accepted }
     }
-    const errorMessage = 'The selected file must be a PDF, JPG or PNG'
+    const formatError = 'The selected file must be a PDF, JPG or PNG'
     return {
       ...details,
       uploadFile: {
         ...uploadFile,
         fileStatus: FileStatus.rejected,
-        s3Key: undefined,
-        s3Bucket: undefined,
-        errorMessage
+        errorMessage: formatError
       },
       status: FileStatus.rejected,
-      errorMessage
+      errorMessage: formatError
     }
   }
   if (fileStatus === FileStatus.rejected) {
