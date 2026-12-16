@@ -2979,6 +2979,67 @@ describe('upload supporting documents routes', () => {
       ).toEqual([catchCertificate.filename, invoice.filename])
     })
 
+    test('shows tab B first when selected before tab A, live and after restoration', async () => {
+      const file = (filename, uploadStartedAt) => ({
+        fileId: filename,
+        filename,
+        status: 'accepted',
+        uploadStartedAt
+      })
+      const sameTimeAsTabA = '2026-07-02T09:10:30Z'
+      const batches = [
+        ['empty', []],
+        ['undated', [file('undated.pdf')]],
+        [
+          'tab-a',
+          [
+            file('a-catch.pdf', sameTimeAsTabA),
+            file('a-appendix.pdf', '2026-07-02T09:10:00Z')
+          ]
+        ],
+        ['tie', [file('tie.pdf', sameTimeAsTabA)]],
+        ['tab-b', [file('b-catch.pdf', '2026-07-02T09:10:01Z')]],
+        ['invalid-date', [file('invalid-date.pdf', 'not a date')]]
+      ]
+      const { jar, journeyId } = await seed(
+        batches.map(([uploadId, files]) =>
+          readyBatch(uploadId, { saved: true, files })
+        )
+      )
+      const filenames = ({ $ }) =>
+        $('tbody th')
+          .toArray()
+          .map((cell) => $(cell).text().trim())
+
+      const live = await openPage(jar)
+      expect(filenames(live)).toEqual([
+        'b-catch.pdf',
+        'a-catch.pdf',
+        'a-appendix.pdf',
+        'tie.pdf',
+        'File details unavailable',
+        'undated.pdf',
+        'invalid-date.pdf'
+      ])
+
+      await server.app.supportingDocumentUploads.set(journeyId, [])
+      fetch.mockResolvedValueOnce(
+        Response.json({
+          documents: batches.flatMap(([uploadId, files]) =>
+            files.map((document) => ({ ...document, uploadId }))
+          )
+        })
+      )
+      expect(filenames(await openPage(jar))).toEqual([
+        'b-catch.pdf',
+        'a-catch.pdf',
+        'a-appendix.pdf',
+        'tie.pdf',
+        'undated.pdf',
+        'invalid-date.pdf'
+      ])
+    })
+
     const restoreFailure =
       'We could not load your supporting documents. Refresh the page to try again.'
 
@@ -3943,7 +4004,7 @@ describe('upload supporting documents routes', () => {
             .statusCode
         ).toBe(303)
         expect((await poll(jar, 'upload-2')).statusCode).toBe(200)
-        expect(await uploadedRows(jar, journeyId)).toEqual([
+        expect((await uploadedRows(jar, journeyId)).toSorted()).toEqual([
           invoice.filename,
           packingList.filename
         ])

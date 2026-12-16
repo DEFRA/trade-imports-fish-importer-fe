@@ -2,6 +2,11 @@ const uploadPath = '/notification/upload-documents'
 const uploadTableSelector = '[data-upload-table]'
 const pendingStatusSelector = '[data-upload-status-id]'
 const fileInputSelector = '[data-module="govuk-file-upload"] input[type="file"]'
+const errorsSelector = '#upload-errors'
+const summarySelector = '.govuk-error-summary'
+const pageHeadingSelector = '#supporting-documents-heading'
+const unavailableFocusSelector =
+  '[hidden], [inert], [aria-hidden="true"], [aria-disabled="true"], :disabled'
 const notFoundStatus = 404
 const internalServerErrorStatus = 500
 const serviceUnavailableStatus = 503
@@ -62,7 +67,7 @@ function showUploadingError(message) {
 
   document.querySelector('#supporting-documents-error')?.remove()
   document.querySelector('#supporting-documents').after(inline)
-  document.querySelector('#upload-errors').replaceChildren(summary)
+  document.querySelector(errorsSelector).replaceChildren(summary)
   if (!document.title.startsWith('Error: ')) {
     document.title = `Error: ${document.title}`
   }
@@ -213,7 +218,19 @@ function statusChanges(before, after) {
     .map(([, { name, status }]) => `${name}: ${status}.`)
 }
 
-function refreshSelector(page) {
+function focusFirst(...candidates) {
+  const target = candidates.find(
+    (element) =>
+      element &&
+      !element.disabled &&
+      !element.hidden &&
+      !element.closest?.(unavailableFocusSelector) &&
+      element.checkVisibility?.({ visibilityProperty: true }) !== false
+  )
+  target?.focus({ preventScroll: true })
+}
+
+function refreshSelector(page, transfer, initFileUpload, focused) {
   const form = document.querySelector(fileInputSelector)?.form
   const nextForm = page.querySelector(fileInputSelector)?.form
   if (form && nextForm) {
@@ -224,13 +241,101 @@ function refreshSelector(page) {
         form.dataset.uploadBatchId = nextForm.dataset.uploadBatchId
       }
     }
-  } else if (Boolean(form) !== Boolean(nextForm)) {
-    const current = document.querySelector('#upload-selector')
-    const next = page.querySelector('#upload-selector')
-    if (current && next) {
-      current.replaceWith(next)
-      return nextForm ? next : undefined
-    }
+    return
+  }
+  if (Boolean(form) === Boolean(nextForm)) {
+    return
+  }
+  const current = document.querySelector('#upload-selector')
+  const next = page.querySelector('#upload-selector')
+  if (!current || !next) {
+    return
+  }
+  const restoreFocus = focused && current.contains(focused)
+  current.replaceWith(next)
+  if (nextForm) {
+    initUploadOnSelection(transfer)
+    initFileUpload(next)
+  }
+  if (restoreFocus) {
+    focusFirst(
+      next.querySelector('#choose-files'),
+      next.querySelector('.govuk-file-upload-button'),
+      next.querySelector(fileInputSelector),
+      document.querySelector('#documents-to-upload')
+    )
+  }
+}
+
+function matchingErrorLink(summary, focused) {
+  const href = focused.getAttribute?.('href')
+  if (!summary || !href) {
+    return
+  }
+  const links = [...summary.querySelectorAll('a[href]')]
+  return (
+    links.find((link) => link.getAttribute('href') === href) ??
+    links.find((link) => link.textContent.trim() === focused.textContent.trim())
+  )
+}
+
+function refreshErrors(errors, title, focused) {
+  const current = document.querySelector(errorsSelector)
+  document.title = title
+  if (current.innerHTML === errors.innerHTML) {
+    return
+  }
+  const restoreFocus = focused && current.contains(focused)
+  current.replaceWith(errors)
+  if (restoreFocus) {
+    const summary = errors.querySelector(summarySelector)
+    focusFirst(
+      matchingErrorLink(summary, focused),
+      summary,
+      document.querySelector(pageHeadingSelector)
+    )
+  }
+}
+
+function showRestoreFailure(errors, title) {
+  const controls = document.querySelector('#upload-controls')
+  const current = document.querySelector(errorsSelector)
+  const focused = document.activeElement
+  const restoreFocus =
+    !focused ||
+    focused === document.body ||
+    current.contains(focused) ||
+    controls.contains(focused)
+  controls.remove()
+  current.replaceWith(errors)
+  document.title = title
+  if (restoreFocus) {
+    focusFirst(errors.querySelector(summarySelector))
+  }
+}
+
+function matchingResultsControl(next, focused, container, nextContainer) {
+  const table = next.querySelector(uploadTableSelector)
+  if (!table || table.hidden) {
+    return
+  }
+  if (focused === container) {
+    return nextContainer
+  }
+  const column = focused.closest('th[data-sortable]')?.cellIndex
+  if (column !== undefined) {
+    return next.querySelectorAll('.app-upload-sort')[column]
+  }
+  if (focused.form) {
+    const form = [...next.querySelectorAll('form')].find(
+      (item) => item.action === focused.form.action
+    )
+    return form?.querySelector('button')
+  }
+  if (focused.id) {
+    return [...next.querySelectorAll('[id]')].find(
+      (item) => item.id === focused.id
+    )
   }
 }
 
@@ -256,7 +361,7 @@ async function refreshResults(journeyId, sort, transfer, initFileUpload) {
     await response.text(),
     'text/html'
   )
-  const errors = page.querySelector('#upload-errors')
+  const errors = page.querySelector(errorsSelector)
   if (
     !response.ok &&
     journeyId &&
@@ -264,14 +369,7 @@ async function refreshResults(journeyId, sort, transfer, initFileUpload) {
       .uploadRestoreFailed === journeyId &&
     errors
   ) {
-    document.querySelector('#upload-controls').remove()
-    document.querySelector('#upload-errors').replaceWith(errors)
-    document.title = page.title
-    const summary = errors.querySelector('.govuk-error-summary')
-    if (summary) {
-      summary.tabIndex = -1
-      summary.focus()
-    }
+    showRestoreFailure(errors, page.title)
     return
   }
   if (status === internalServerErrorStatus) {
@@ -285,8 +383,6 @@ async function refreshResults(journeyId, sort, transfer, initFileUpload) {
   const current = document.querySelector('#upload-results')
   const focused = document.activeElement
   const restoreFocus = focused && current.contains(focused)
-  const focusedForm = focused?.form
-  const focusedColumn = focused?.closest('th[data-sortable]')?.cellIndex
   const container = current.querySelector?.('.app-upload-table-container')
   const scrollLeft = container?.scrollLeft
   const changes = statusChanges(
@@ -305,11 +401,7 @@ async function refreshResults(journeyId, sort, transfer, initFileUpload) {
   }
   current.replaceWith(next)
   if (!transfer.active) {
-    const recoveredPicker = refreshSelector(page)
-    if (recoveredPicker) {
-      initUploadOnSelection(transfer)
-      initFileUpload(recoveredPicker)
-    }
+    refreshSelector(page, transfer, initFileUpload, focused)
   }
   initSorting(sort)
   const nextContainer = next.querySelector?.('.app-upload-table-container')
@@ -317,36 +409,13 @@ async function refreshResults(journeyId, sort, transfer, initFileUpload) {
     nextContainer.scrollLeft = scrollLeft
   }
   if (restoreFocus) {
-    const table = next.querySelector(uploadTableSelector)
-    let target
-    if (table && !table.hidden) {
-      if (focused === container) {
-        target = nextContainer
-      } else if (focusedColumn !== undefined) {
-        target = next.querySelectorAll('.app-upload-sort')[focusedColumn]
-      } else if (focusedForm) {
-        const form = [...next.querySelectorAll('form')].find(
-          (item) => item.action === focusedForm.action
-        )
-        target = form?.querySelector('button')
-      } else if (focused.id) {
-        target = [...next.querySelectorAll('[id]')].find(
-          (item) => item.id === focused.id
-        )
-      }
-    }
-    if (
-      !target ||
-      target.disabled ||
-      target.closest?.('[hidden], [inert], [aria-hidden="true"]')
-    ) {
-      target = next.querySelector('#supporting-documents')
-    }
-    target?.focus({ preventScroll: true })
+    focusFirst(
+      matchingResultsControl(next, focused, container, nextContainer),
+      next.querySelector('#supporting-documents')
+    )
   }
   if (errors) {
-    document.querySelector('#upload-errors').replaceWith(errors)
-    document.title = page.title
+    refreshErrors(errors, page.title, focused)
   }
   document.querySelector('[data-upload-progress]').textContent = [
     ...changes,
@@ -425,13 +494,22 @@ export function initUploadDocuments(initFileUpload) {
   const sort = {}
   const transfer = {}
   // Leaving the page now would cancel the transfer before the server knows about it.
-  const continueForm = document.querySelector('[data-upload-wait-message]')
-  continueForm?.addEventListener('submit', (event) => {
-    if (transfer.active) {
-      event.preventDefault()
-      showUploadingError(continueForm.dataset.uploadWaitMessage)
-    }
-  })
+  document
+    .querySelector('#upload-controls')
+    ?.addEventListener('submit', (event) => {
+      if (!transfer.active) {
+        return
+      }
+      const { uploadWaitMessage, uploadRemoval } = event.target.dataset
+      const message =
+        uploadRemoval === undefined
+          ? uploadWaitMessage
+          : 'Wait for all files to finish uploading before removing a file or discarding an upload'
+      if (message) {
+        event.preventDefault()
+        showUploadingError(message)
+      }
+    })
   initUploadOnSelection(transfer)
   initSorting(sort)
   initStatusPolling(sort, transfer, initFileUpload)

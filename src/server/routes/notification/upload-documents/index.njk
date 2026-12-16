@@ -29,13 +29,14 @@
       {% if errorList.length %}
         {{ govukErrorSummary({
           titleText: "There is a problem",
+          attributes: { tabindex: "-1" },
           errorList: errorList
         }) }}
       {% endif %}
       </div>
 
       <span class="govuk-caption-l">Import notification</span>
-      <h1 class="govuk-heading-l">Supporting documents</h1>
+      <h1 class="govuk-heading-l" id="supporting-documents-heading" tabindex="-1">Supporting documents</h1>
 
       {% if not restoreFailed %}
         <div id="upload-controls">
@@ -47,7 +48,7 @@
 {% endblock %}
 
 {% macro documentControls() %}
-      <h2 class="govuk-heading-m">Documents to upload</h2>
+      <h2 class="govuk-heading-m" id="documents-to-upload" tabindex="-1">Documents to upload</h2>
       <p class="govuk-body">You should upload any documents that support this import, including:</p>
       <ul class="govuk-list govuk-list--bullet">
         <li>Catch Certificates</li>
@@ -122,7 +123,7 @@
           {% set status = upload.status if upload.status in ["lost", "expired"] else file.status %}
           {% set actionCell %}
             {% if (upload.status == "ready" and upload.files.length) or (upload.status == "pending" and file.fileId) %}
-              <form method="post" action="/notification/upload-documents/remove/{{ upload.uploadId | urlencode }}{% if file.fileId %}/{{ file.fileId | urlencode }}{% endif %}">
+              <form method="post" action="/notification/upload-documents/remove/{{ upload.uploadId | urlencode }}{% if file.fileId %}/{{ file.fileId | urlencode }}{% endif %}" data-upload-removal>
                 <input type="hidden" name="crumb" value="{{ crumb }}">
                 <input type="hidden" name="journeyId" value="{{ journeyId }}">
                 <button type="submit" class="app-upload-remove">Remove<span class="govuk-visually-hidden"> {{ file.filename }}</span></button>
@@ -185,7 +186,7 @@
           <span hidden data-upload-status-id="{{ upload.uploadId }}" data-file-statuses="{{ upload.fileStatuses }}"></span>
         {% endif %}
         {% if upload.status != "ready" or not upload.files.length %}
-          <form method="post" action="/notification/upload-documents/remove/{{ upload.uploadId | urlencode }}">
+          <form method="post" action="/notification/upload-documents/remove/{{ upload.uploadId | urlencode }}" data-upload-removal>
             {% if upload.statusFailure and upload.status == "pending" %}
               <p class="govuk-body">We could not check the upload status. Try again shortly.</p>
             {% endif %}
