@@ -1014,11 +1014,13 @@ export const saveUploadsController = retryableOnContention({
     if (loaded.restoreFailure) {
       return restoreFailurePage(h, request, loaded.restoreFailure)
     }
-    // Removing the last uploading file lets the importer continue, so send any due removal write first.
+    // Send due removal writes and let an explicit Continue retry a temporarily exhausted set.
     const records = await attachUploads(
       request,
       await refreshRemovedBatches(request, loaded.records),
-      allRemoved
+      (record) =>
+        !record.attachConflict && (allRemoved(record) || attachStuck(record)),
+      { allowExhausted: true }
     )
     const hasAttached = records.some(
       (record) => record.status === 'ready' && attachedFiles(record).length

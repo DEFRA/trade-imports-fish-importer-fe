@@ -97,20 +97,9 @@ function initUploadOnSelection(transfer) {
       .join(' ')
   )
   submitButton.hidden = true
-  let submitting = false
-
-  // Leaving the page now would cancel the transfer before the server knows about it.
-  const continueForm = document.querySelector('[data-upload-wait-message]')
-  continueForm?.addEventListener('submit', (event) => {
-    if (submitting) {
-      event.preventDefault()
-      showUploadingError(continueForm.dataset.uploadWaitMessage)
-    }
-  })
-
   input.addEventListener('change', () => {
     const files = Array.from(input.files)
-    if (files.length === 0) {
+    if (transfer.active || files.length === 0) {
       return
     }
     const table = document.querySelector(uploadTableSelector)
@@ -132,10 +121,10 @@ function initUploadOnSelection(transfer) {
       files.length === 1
         ? '1 file is uploading.'
         : `${files.length} files are uploading.`
+    transfer.active = true
     form.requestSubmit()
     // The form data is captured on submit; block a second selection replacing it mid-navigation.
     input.disabled = true
-    submitting = true
   })
 }
 
@@ -224,7 +213,28 @@ function statusChanges(before, after) {
     .map(([, { name, status }]) => `${name}: ${status}.`)
 }
 
-async function refreshResults(journeyId, sort, transfer) {
+function refreshSelector(page) {
+  const form = document.querySelector(fileInputSelector)?.form
+  const nextForm = page.querySelector(fileInputSelector)?.form
+  if (form && nextForm) {
+    const action = nextForm.getAttribute('action')
+    if (action) {
+      form.setAttribute('action', action)
+      if (nextForm.dataset?.uploadBatchId) {
+        form.dataset.uploadBatchId = nextForm.dataset.uploadBatchId
+      }
+    }
+  } else if (Boolean(form) !== Boolean(nextForm)) {
+    const current = document.querySelector('#upload-selector')
+    const next = page.querySelector('#upload-selector')
+    if (current && next) {
+      current.replaceWith(next)
+      return nextForm ? next : undefined
+    }
+  }
+}
+
+async function refreshResults(journeyId, sort, transfer, initFileUpload) {
   const response = await fetch(uploadPath, {
     redirect: 'error',
     cache: 'no-store'
@@ -267,16 +277,6 @@ async function refreshResults(journeyId, sort, transfer) {
     return
   }
 
-  const form = document.querySelector(fileInputSelector)?.form
-  const nextForm = page.querySelector(fileInputSelector)?.form
-  const action = nextForm?.getAttribute('action')
-  if (form && action && !transfer.uploadId) {
-    form.setAttribute('action', action)
-    if (nextForm.dataset?.uploadBatchId) {
-      form.dataset.uploadBatchId = nextForm.dataset.uploadBatchId
-    }
-  }
-
   const current = document.querySelector('#upload-results')
   const focused = document.activeElement
   const restoreFocus = focused && current.contains(focused)
@@ -299,6 +299,13 @@ async function refreshResults(journeyId, sort, transfer) {
     }
   }
   current.replaceWith(next)
+  if (!transfer.active) {
+    const recoveredPicker = refreshSelector(page)
+    if (recoveredPicker) {
+      initUploadOnSelection(transfer)
+      initFileUpload(recoveredPicker)
+    }
+  }
   initSorting(sort)
   const nextContainer = next.querySelector?.('.app-upload-table-container')
   if (nextContainer && scrollLeft !== undefined) {
@@ -349,7 +356,7 @@ const slowCheckDelayMs = 10000
 // Uploads expire on the server after 10 minutes; a final refresh after that shows the expiry.
 const pollingLimitMs = pollingLimitMinutes * 60 * 1000
 
-function initStatusPolling(sort, transfer) {
+function initStatusPolling(sort, transfer, initFileUpload) {
   let pending = document.querySelectorAll(pendingStatusSelector)
   if (pending.length === 0) {
     return
@@ -377,7 +384,7 @@ function initStatusPolling(sort, transfer) {
           !['pending', 'attaching'].includes(result.status) ||
           result.fileStatuses.join(',') !== item.dataset.fileStatuses
         ) {
-          await refreshResults(journeyId, sort, transfer)
+          await refreshResults(journeyId, sort, transfer, initFileUpload)
           pending = document.querySelectorAll(pendingStatusSelector)
           break
         }
@@ -396,7 +403,7 @@ function initStatusPolling(sort, transfer) {
       return
     }
     try {
-      await refreshResults(journeyId, sort, transfer)
+      await refreshResults(journeyId, sort, transfer, initFileUpload)
       pending = document.querySelectorAll(pendingStatusSelector)
     } catch (error) {
       console.warn('Could not refresh supporting document status', error)
@@ -409,10 +416,18 @@ function initStatusPolling(sort, transfer) {
   window.setTimeout(checkStatuses, fastCheckDelayMs)
 }
 
-export function initUploadDocuments() {
+export function initUploadDocuments(initFileUpload) {
   const sort = {}
   const transfer = {}
+  // Leaving the page now would cancel the transfer before the server knows about it.
+  const continueForm = document.querySelector('[data-upload-wait-message]')
+  continueForm?.addEventListener('submit', (event) => {
+    if (transfer.active) {
+      event.preventDefault()
+      showUploadingError(continueForm.dataset.uploadWaitMessage)
+    }
+  })
   initUploadOnSelection(transfer)
   initSorting(sort)
-  initStatusPolling(sort, transfer)
+  initStatusPolling(sort, transfer, initFileUpload)
 }

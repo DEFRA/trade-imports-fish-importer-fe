@@ -1546,32 +1546,45 @@ describe('upload supporting documents routes', () => {
     ])
   })
 
-  test('does not save uploads from a stale journey form', async () => {
-    const jar = {}
-    const oldJourneyId = await saveTransportAndCommodity(jar)
-    const page = await server.inject({
-      method: 'GET',
-      url,
-      auth,
-      headers: { cookie: cookieHeader(jar) }
-    })
-    receiveCookies(jar, page)
-    const crumb = load(page.payload)('form input[name="crumb"]').val()
-    await saveTransportAndCommodity(jar)
-    fetch.mockClear()
+  test.each(['', '/initiate', '/remove/upload-1/file-1', '/remove/upload-1'])(
+    'redirects a stale upload form (%s) to Supporting documents without acting',
+    async (action) => {
+      const jar = {}
+      const oldJourneyId = await saveTransportAndCommodity(jar)
+      const page = await server.inject({
+        method: 'GET',
+        url,
+        auth,
+        headers: { cookie: cookieHeader(jar) }
+      })
+      receiveCookies(jar, page)
+      const crumb = load(page.payload)('form input[name="crumb"]').val()
+      const journeyId = await saveTransportAndCommodity(jar)
+      const store = server.app.supportingDocumentUploads
+      const records = [
+        {
+          uploadId: 'upload-1',
+          status: 'pending',
+          files: [{ fileId: 'file-1', filename: 'catch.pdf' }]
+        }
+      ]
+      await store.set(journeyId, records)
+      fetch.mockClear()
 
-    const response = await server.inject({
-      method: 'POST',
-      url,
-      auth,
-      headers: { cookie: cookieHeader(jar) },
-      payload: { crumb, journeyId: oldJourneyId }
-    })
+      const response = await server.inject({
+        method: 'POST',
+        url: `${url}${action}`,
+        auth,
+        headers: { cookie: cookieHeader(jar) },
+        payload: { crumb, journeyId: oldJourneyId }
+      })
 
-    expect(response.statusCode).toBe(303)
-    expect(response.headers.location).toBe(url)
-    expect(fetch).not.toHaveBeenCalled()
-  })
+      expect(response.statusCode).toBe(303)
+      expect(response.headers.location).toBe(url)
+      expect(fetch).not.toHaveBeenCalled()
+      expect(await store.get(journeyId)).toEqual(records)
+    }
+  )
 
   describe('attaching on CDP ready', () => {
     const documentSetsUrl = (uploadId) =>
@@ -1843,6 +1856,7 @@ describe('upload supporting documents routes', () => {
         'We could not save your supporting documents. Try again later.'
       )
       expect(page.$('[data-upload-status-id]')).toHaveLength(0)
+      fetch.mockResolvedValueOnce(new Response(null, { status: 503 }))
       const blocked = await saveAndContinue(jar, journeyId, page.crumb)
       expect(blocked.statusCode).toBe(503)
       expectUploadPageWithError(
@@ -1851,13 +1865,37 @@ describe('upload supporting documents routes', () => {
       )
     })
 
-    test('shows an error after a conflict without retrying it', async () => {
-      const { jar } = await seed([readyBatch()])
+    test('retries an exhausted set only when the importer continues', async () => {
+      const { jar, journeyId } = await seed([readyBatch()])
+      for (let attempt = 0; attempt < 2; attempt++) {
+        fetch.mockResolvedValueOnce(new Response(null, { status: 503 }))
+        await openPage(jar)
+      }
+
+      fetch.mockResolvedValueOnce(new Response(null, { status: 201 }))
+      const page = await openPage(jar)
+      expect(documentSetCalls()).toHaveLength(2)
+
+      const result = await saveAndContinue(jar, journeyId, page.crumb)
+
+      expect(result.statusCode).toBe(303)
+      expect(result.headers.location).toBe(
+        '/notification/review-extracted-information'
+      )
+      const calls = documentSetCalls()
+      expect(calls).toHaveLength(3)
+      expect(calls[2][1].body).toBe(calls[0][1].body)
+    })
+
+    test('blocks Continue after a conflict without retrying it', async () => {
+      const { jar, journeyId } = await seed([readyBatch()])
       fetch.mockResolvedValueOnce(new Response(null, { status: 409 }))
 
       const first = await openPage(jar)
       const second = await openPage(jar)
 
+      const blocked = await saveAndContinue(jar, journeyId, second.crumb)
+      expect(blocked.statusCode).toBe(503)
       expect(documentSetCalls()).toHaveLength(1)
       expect(first.error()).toBe(
         'We could not save your supporting documents. Try again later.'

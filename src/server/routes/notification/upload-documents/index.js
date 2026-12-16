@@ -9,6 +9,10 @@ import {
 import { notificationJourneyGuard } from '../guard.js'
 
 const guard = notificationJourneyGuard({ requiresTransport: true })
+const actionGuard = notificationJourneyGuard({
+  requiresTransport: true,
+  staleFormRedirect: '/notification/upload-documents'
+})
 
 export const uploadDocuments = {
   plugin: {
@@ -36,14 +40,14 @@ export const uploadDocuments = {
         {
           method: 'POST',
           path: '/notification/upload-documents/initiate',
-          options: { ext: { onPostAuth: guard } },
+          options: { ext: { onPostAuth: actionGuard } },
           ...initiateUploadController
         },
         {
           method: 'POST',
           path: '/notification/upload-documents/remove/{uploadId}/{fileId?}',
           options: {
-            ext: { onPostAuth: guard },
+            ext: { onPostAuth: actionGuard },
             plugins: { blankie: getUploadFormCspOptions() }
           },
           ...removeUploadController

@@ -19,7 +19,7 @@ createAll(Button)
 createAll(Checkboxes)
 createAll(ErrorSummary)
 // The enhanced file picker copies the input's description when it is created.
-initUploadDocuments()
+initUploadDocuments((scope) => createAll(FileUpload, undefined, { scope }))
 createAll(FileUpload)
 createAll(Radios)
 createAll(SkipLink)
