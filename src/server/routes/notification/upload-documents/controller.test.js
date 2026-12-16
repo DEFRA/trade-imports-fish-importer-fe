@@ -1159,6 +1159,10 @@ describe('upload supporting documents routes', () => {
       expect.anything()
     )
     const $checking = load(checking.payload)
+    const refreshUrl = $checking('[data-upload-progress]').attr(
+      'data-upload-refresh-url'
+    )
+    expect(refreshUrl).toMatch(/^\S+\?visitId=[^&]+$/)
     expect($checking('table').attr('hidden')).toBeUndefined()
     const rows = $checking('table tbody tr').toArray()
     expect(rows.map((row) => $checking(row).find('th').text().trim())).toEqual([
@@ -1205,9 +1209,6 @@ describe('upload supporting documents routes', () => {
       status: 'pending',
       fileStatuses: ['accepted', 'pending']
     })
-    const refreshUrl = $checking('[data-upload-progress]').attr(
-      'data-upload-refresh-url'
-    )
     const partialPage = await server.inject({
       method: 'GET',
       url: refreshUrl,
