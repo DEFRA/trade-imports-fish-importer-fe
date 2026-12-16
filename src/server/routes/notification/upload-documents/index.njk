@@ -11,9 +11,7 @@
 {% set statusTags = {
   uploaded: { text: "Uploaded", classes: "govuk-tag--green" },
   pending: { text: "Uploading", classes: "govuk-tag--purple" },
-  removing: { text: "Removing", classes: "govuk-tag--grey" },
-  rejected: { text: "Rejected", classes: "govuk-tag--red" },
-  lost: { text: "Lost", classes: "govuk-tag--red" }
+  failed: { text: "Failed", classes: "govuk-tag--red" }
 } %}
 
 {% block beforeContent %}
@@ -119,7 +117,7 @@
         {% set uploadNumber = loop.index %}
         {% set files = upload.files if upload.files.length else [{ filename: "File details unavailable", status: upload.status }] %}
         {% for file in files %}
-          {% set status = upload.status if upload.status == "lost" else file.status %}
+          {% set status = "failed" if upload.status == "lost" else file.status %}
           {% set actionCell %}
             <form method="post" action="/notification/upload-documents/remove/{{ upload.uploadId | urlencode }}{% if file.fileId %}/{{ file.fileId | urlencode }}{% endif %}" data-upload-removal>
               <input type="hidden" name="crumb" value="{{ crumb }}">
@@ -129,9 +127,7 @@
           {% endset %}
           {% set statusCell %}
             {{ govukTag(statusTags[status]) }}
-            {% if file.errorMessage %}
-              <p class="govuk-body-s govuk-!-margin-top-1 govuk-!-margin-bottom-0">{{ file.errorMessage }}</p>
-            {% elif upload.statusFailure and upload.status == "pending" and loop.first %}
+            {% if upload.statusFailure and upload.status == "pending" and loop.first %}
               <p class="govuk-body-s govuk-!-margin-top-1 govuk-!-margin-bottom-0">We could not check the upload status. Try again shortly.</p>
             {% endif %}
           {% endset %}

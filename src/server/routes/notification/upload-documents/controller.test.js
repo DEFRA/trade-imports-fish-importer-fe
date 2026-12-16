@@ -1043,7 +1043,8 @@ describe('upload supporting documents routes', () => {
     const completedRows = $completed('table tbody tr')
     expect(completedRows).toHaveLength(2)
     expect(completedRows.first().text()).toContain('Uploaded')
-    expect(completedRows.last().text()).toContain('The file is empty')
+    expect(completedRows.last().find('.govuk-tag').text().trim()).toBe('Failed')
+    expect(completedRows.last().text()).not.toContain('The file is empty')
     expect(
       completedRows
         .toArray()
@@ -1054,7 +1055,7 @@ describe('upload supporting documents routes', () => {
       completedRows.toArray().map((row) => $completed(row).find('th').data())
     ).toEqual([
       { fileKey: 'upload-1/file-1', fileStatus: 'Uploaded' },
-      { fileKey: 'upload-1/file-2', fileStatus: 'Rejected' }
+      { fileKey: 'upload-1/file-2', fileStatus: 'Failed' }
     ])
     const action = completedRows.first().find('td').last().find('form')
     expect(action.attr('action')).toBe(`${url}/remove/upload-1/file-1`)
@@ -1981,10 +1982,7 @@ describe('upload supporting documents routes', () => {
       // A missing field (rather than a submitted empty field) has no known time.
       expect(setRequest.body).not.toContain('uploadStartedAt')
       expect(setRequest.body).not.toContain('removed')
-      expect(page.statuses()).toEqual([
-        'Uploaded',
-        expect.stringContaining('Rejected')
-      ])
+      expect(page.statuses()).toEqual(['Uploaded', 'Failed'])
       expect(page.$('table tbody .govuk-tag').first().attr('class')).toContain(
         'govuk-tag--green'
       )
@@ -2002,7 +2000,7 @@ describe('upload supporting documents routes', () => {
       expect(errorPage('#supporting-documents-error').text().trim()).toBe(
         `Error: ${message}`
       )
-      expect(errorPage('[data-file-status="Rejected"]').text().trim()).toBe(
+      expect(errorPage('[data-file-status="Failed"]').text().trim()).toBe(
         rejected.filename
       )
       expect(
@@ -2061,7 +2059,7 @@ describe('upload supporting documents routes', () => {
       const page = await openPage(jar, `${url}?uploadId=upload-1`)
       expect(page.count()).toBe('0 documents uploaded')
       const action = page
-        .$('[data-file-status="Rejected"]')
+        .$('[data-file-status="Failed"]')
         .closest('tr')
         .find('form')
         .attr('action')
@@ -2155,9 +2153,8 @@ describe('upload supporting documents routes', () => {
         fetch.mockResolvedValueOnce(new Response(null, { status: 503 }))
       }
       const page = await openPage(jar)
-      expect(page.statuses()).toContain(
-        pendingRemoval ? 'Removing' : 'Rejected'
-      )
+      // A failed DELETE shows the file again so it can be removed once more.
+      expect(page.statuses()).toContain('Failed')
       fetch.mockClear()
 
       const response = await saveAndContinue(jar, journeyId, page.crumb)
@@ -2959,6 +2956,38 @@ describe('upload supporting documents routes', () => {
         uploadStartedAt: '2026-07-02T09:10:00.000Z'
       })),
       ...extra
+    })
+
+    test('shows only Uploading, Uploaded and Failed, without rejection reasons', async () => {
+      const { jar } = await seed([
+        readyBatch('upload-1', {
+          saved: true,
+          files: [
+            { ...catchCertificate, status: 'accepted', fileStatus: 'complete' },
+            {
+              ...invoice,
+              status: 'rejected',
+              fileStatus: 'rejected',
+              errorMessage: 'The selected file is empty'
+            }
+          ]
+        }),
+        { uploadId: 'upload-2', status: 'lost', files: [] },
+        pendingBatch([{ fileId: 'file-3', filename: 'scan.pdf' }], {
+          uploadId: 'upload-3'
+        })
+      ])
+
+      const { $, statuses } = await openPage(jar)
+
+      expect(statuses()).toEqual(['Uploading', 'Uploaded', 'Failed', 'Failed'])
+      expect(
+        $('tbody th')
+          .toArray()
+          .map((cell) => $(cell).attr('data-file-status'))
+      ).toEqual(['Uploading', 'Uploaded', 'Failed', 'Failed'])
+      expect($('tbody .govuk-tag--red')).toHaveLength(2)
+      expect($.text()).not.toContain('The selected file is empty')
     })
 
     test('gives every row its own Remove, named after its file or upload, instead of Discard buttons', async () => {
@@ -4205,9 +4234,7 @@ describe('upload supporting documents routes', () => {
             continued,
             'Upload at least one document successfully before continuing'
           )
-          expect(
-            load(removal.payload)('[data-file-status="Removing"]')
-          ).toHaveLength(1)
+          expect(load(removal.payload)('table tbody tr')).toHaveLength(0)
 
           store.update = originalUpdate
           fetch.mockClear()
@@ -4638,7 +4665,11 @@ describe('upload supporting documents routes', () => {
         expect($('.govuk-error-summary').text()).toContain(
           'We could not remove the document'
         )
-        expect($('[data-file-status="Removing"]')).toHaveLength(1)
+        const row = $('[data-file-key="upload-1/file-1"]').closest('tr')
+        expect(row.find('.govuk-tag').text().trim()).toBe('Uploaded')
+        expect(row.find('form[data-upload-removal]').attr('action')).toBe(
+          `${url}/remove/upload-1/file-1`
+        )
         expect(records).toEqual([
           { ...savedBatch, pendingRemovalFileIds: ['file-1'] }
         ])
