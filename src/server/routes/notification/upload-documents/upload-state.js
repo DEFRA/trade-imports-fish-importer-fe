@@ -140,6 +140,19 @@ export function inProgress(record) {
   )
 }
 
+// A lost upload and a rejected file still listed (not pending removal) both show as Failed.
+export function listsFailedFile(record) {
+  return (
+    record.status === 'lost' ||
+    (record.status === 'ready' &&
+      visibleFiles(record).some(
+        (file) =>
+          file.status === FileStatus.rejected &&
+          !removalPending(record, file.fileId)
+      ))
+  )
+}
+
 export function blocksSave(record) {
   return attachStuck(record) && !allRemoved(record)
 }

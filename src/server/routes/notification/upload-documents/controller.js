@@ -1,4 +1,3 @@
-import { FileStatus } from '#/server/common/constants/file-status.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { registerUploadSession } from '#/server/services/supporting-documents/client.js'
 import { UploadStoreContentionError } from '#/server/services/supporting-documents/upload-store.js'
@@ -32,10 +31,9 @@ import {
   discardEmptyUploads,
   fileStatuses,
   inProgress,
+  listsFailedFile,
   loadUploads,
-  removalPending,
-  uploads,
-  visibleFiles
+  uploads
 } from './upload-state.js'
 
 // A Remove follows its batch at most from pending to ready to saved.
@@ -65,7 +63,7 @@ const initiationFailure = {
 const noUploadsMessage =
   'Upload at least one document successfully before continuing'
 
-const rejectedFilesMessage = 'Remove the rejected files before continuing'
+const failedFilesMessage = 'Remove each failed file before continuing'
 
 async function newUpload(request) {
   const { notification, notificationDraft } = request.app
@@ -316,19 +314,9 @@ export const saveUploadsController = retryableOnContention({
         tableError: uploadingMessage
       }).code(statusCodes.badRequest)
     }
-    if (
-      records.some(
-        (record) =>
-          record.status === 'ready' &&
-          visibleFiles(record).some(
-            (file) =>
-              file.status === FileStatus.rejected &&
-              !removalPending(record, file.fileId)
-          )
-      )
-    ) {
+    if (records.some(listsFailedFile)) {
       return renderUploadPage(h, request, records, {
-        tableError: rejectedFilesMessage
+        tableError: failedFilesMessage
       }).code(statusCodes.badRequest)
     }
     if (!hasAttached) {

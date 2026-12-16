@@ -1990,7 +1990,7 @@ describe('upload supporting documents routes', () => {
 
       fetch.mockClear()
       const blocked = await saveAndContinue(jar, journeyId, page.crumb)
-      const message = 'Remove the rejected files before continuing'
+      const message = 'Remove each failed file before continuing'
       expect(blocked.statusCode).toBe(400)
       expectUploadPageWithError(blocked, message)
       const errorPage = load(blocked.payload)
@@ -2134,7 +2134,7 @@ describe('upload supporting documents routes', () => {
         'blocks Continue for a rejection not pending removal',
         false,
         true,
-        'Remove the rejected files before continuing'
+        'Remove each failed file before continuing'
       ]
     ])('%s', async (_label, pendingRemoval, hasAttached, message) => {
       const batch = readyBatch()
@@ -2171,6 +2171,23 @@ describe('upload supporting documents routes', () => {
           '/notification/review-extracted-information'
         )
       }
+    })
+
+    test('blocks Continue while a lost upload is listed as Failed', async () => {
+      const { jar, journeyId } = await seed([
+        readyBatch('upload-1', { saved: true }),
+        { uploadId: 'upload-2', status: 'lost', files: [] }
+      ])
+      const page = await openPage(jar)
+      expect(page.statuses()).toEqual(['Uploaded', 'Failed'])
+
+      const response = await saveAndContinue(jar, journeyId, page.crumb)
+
+      expect(response.statusCode).toBe(400)
+      expectUploadPageWithError(
+        response,
+        'Remove each failed file before continuing'
+      )
     })
 
     test('saves legacy file records using their uploader statuses', async () => {
