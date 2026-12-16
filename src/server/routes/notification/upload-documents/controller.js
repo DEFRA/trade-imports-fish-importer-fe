@@ -14,6 +14,7 @@ import {
   refreshUpload
 } from './upload-lifecycle.js'
 import {
+  noFilesSelectedMessage,
   pagePath,
   removalFailureMessage,
   removalFailurePage,
@@ -28,6 +29,7 @@ import {
   attachedFiles,
   awaitingRemovalWrite,
   blocksSave,
+  discardEmptyUploads,
   fileStatuses,
   inProgress,
   loadUploads,
@@ -36,7 +38,7 @@ import {
   visibleFiles
 } from './upload-state.js'
 
-// A Remove or Discard follows its batch at most from pending to ready to saved.
+// A Remove follows its batch at most from pending to ready to saved.
 const maxRemovalPasses = 3
 const jsonContentType = 'application/json'
 
@@ -123,7 +125,11 @@ export const uploadDocumentsController = retryableOnContention({
       return restoreFailurePage(h, request, loaded.restoreFailure)
     }
     const resumed = await resumeSavedRemovals(request, loaded.records)
-    let records = await refreshPageUploads(request, resumed.records)
+    const refreshed = await discardEmptyUploads(
+      request,
+      await refreshPageUploads(request, resumed.records)
+    )
+    let records = refreshed.records
 
     // A results refresh can keep the picker already held by this page, not another tab's.
     const pickerId = request.headers['x-upload-picker']
@@ -144,9 +150,16 @@ export const uploadDocumentsController = retryableOnContention({
       }
       records = await addInitiatedUpload(request, openUpload)
     }
-    return resumed.removalFailed
-      ? removalFailurePage(h, request, records, openUpload)
-      : renderUploadPage(h, request, records, { openUpload })
+    if (resumed.removalFailed) {
+      return removalFailurePage(h, request, records, openUpload)
+    }
+    if (refreshed.discarded) {
+      return renderUploadPage(h, request, records, {
+        openUpload,
+        fileSelectorError: noFilesSelectedMessage
+      }).code(statusCodes.badRequest)
+    }
+    return renderUploadPage(h, request, records, { openUpload })
   }
 })
 

@@ -427,7 +427,7 @@ export function initUploadDocuments(initFileUpload) {
       const message =
         uploadRemoval === undefined
           ? uploadWaitMessage
-          : 'Wait for all files to finish uploading before removing a file or discarding an upload'
+          : 'Wait for all files to finish uploading before removing a file'
       if (message) {
         event.preventDefault()
         showUploadingError(message)

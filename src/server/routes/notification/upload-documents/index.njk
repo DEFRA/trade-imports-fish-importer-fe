@@ -13,7 +13,6 @@
   pending: { text: "Uploading", classes: "govuk-tag--purple" },
   removing: { text: "Removing", classes: "govuk-tag--grey" },
   rejected: { text: "Rejected", classes: "govuk-tag--red" },
-  ready: { text: "Not uploaded", classes: "govuk-tag--grey" },
   lost: { text: "Lost", classes: "govuk-tag--red" }
 } %}
 
@@ -117,24 +116,23 @@
       {% endif %}
       {% set rows = [] %}
       {% for upload in uploads %}
+        {% set uploadNumber = loop.index %}
         {% set files = upload.files if upload.files.length else [{ filename: "File details unavailable", status: upload.status }] %}
         {% for file in files %}
           {% set status = upload.status if upload.status == "lost" else file.status %}
           {% set actionCell %}
-            {% if (upload.status == "ready" and upload.files.length) or (upload.status == "pending" and file.fileId) %}
-              <form method="post" action="/notification/upload-documents/remove/{{ upload.uploadId | urlencode }}{% if file.fileId %}/{{ file.fileId | urlencode }}{% endif %}" data-upload-removal>
-                <input type="hidden" name="crumb" value="{{ crumb }}">
-                <input type="hidden" name="journeyId" value="{{ journeyId }}">
-                <button type="submit" class="app-upload-remove">Remove<span class="govuk-visually-hidden"> {{ file.filename }}</span></button>
-              </form>
-            {% endif %}
+            <form method="post" action="/notification/upload-documents/remove/{{ upload.uploadId | urlencode }}{% if file.fileId %}/{{ file.fileId | urlencode }}{% endif %}" data-upload-removal>
+              <input type="hidden" name="crumb" value="{{ crumb }}">
+              <input type="hidden" name="journeyId" value="{{ journeyId }}">
+              <button type="submit" class="app-upload-remove">Remove<span class="govuk-visually-hidden"> {{ file.filename if file.fileId else "upload " + uploadNumber + " (file details unavailable)" }}</span></button>
+            </form>
           {% endset %}
           {% set statusCell %}
             {{ govukTag(statusTags[status]) }}
             {% if file.errorMessage %}
               <p class="govuk-body-s govuk-!-margin-top-1 govuk-!-margin-bottom-0">{{ file.errorMessage }}</p>
-            {% elif upload.status == "ready" and not upload.files.length %}
-              <p class="govuk-body-s govuk-!-margin-top-1 govuk-!-margin-bottom-0">No files were uploaded. Choose files and try again.</p>
+            {% elif upload.statusFailure and upload.status == "pending" and loop.first %}
+              <p class="govuk-body-s govuk-!-margin-top-1 govuk-!-margin-bottom-0">We could not check the upload status. Try again shortly.</p>
             {% endif %}
           {% endset %}
           {% set row = rows.push([
@@ -182,16 +180,6 @@
       {% for upload in uploads %}
         {% if upload.inProgress %}
           <span hidden data-upload-status-id="{{ upload.uploadId }}" data-file-statuses="{{ upload.fileStatuses }}"></span>
-        {% endif %}
-        {% if upload.status != "ready" or not upload.files.length %}
-          <form method="post" action="/notification/upload-documents/remove/{{ upload.uploadId | urlencode }}" data-upload-removal>
-            {% if upload.statusFailure and upload.status == "pending" %}
-              <p class="govuk-body">We could not check the upload status. Try again shortly.</p>
-            {% endif %}
-            <input type="hidden" name="crumb" value="{{ crumb }}">
-            <input type="hidden" name="journeyId" value="{{ journeyId }}">
-            {{ govukButton({ text: "Discard upload", classes: "govuk-button--secondary" }) }}
-          </form>
         {% endif %}
       {% endfor %}
 
