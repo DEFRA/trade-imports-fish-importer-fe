@@ -1989,6 +1989,61 @@ describe('upload supporting documents routes', () => {
       expect(response.statusCode).toBe(303)
     })
 
+    test.each([
+      [
+        'allows Continue with a pending rejected-file removal',
+        true,
+        true,
+        null
+      ],
+      [
+        'requires an attached file despite a pending rejected-file removal',
+        true,
+        false,
+        'Upload at least one document successfully before continuing'
+      ],
+      [
+        'blocks Continue for a rejection not pending removal',
+        false,
+        true,
+        'Remove the rejected files before continuing'
+      ]
+    ])('%s', async (_label, pendingRemoval, hasAttached, message) => {
+      const batch = readyBatch()
+      const { jar, journeyId } = await seed([
+        {
+          ...batch,
+          saved: true,
+          files: [
+            ...(hasAttached ? batch.files : []),
+            { ...invoice, status: 'rejected' }
+          ],
+          ...(pendingRemoval && { pendingRemovalFileIds: [invoice.fileId] })
+        }
+      ])
+      if (pendingRemoval) {
+        fetch.mockResolvedValueOnce(new Response(null, { status: 503 }))
+      }
+      const page = await openPage(jar)
+      expect(page.statuses()).toContain(
+        pendingRemoval ? 'Removing' : 'Rejected'
+      )
+      fetch.mockClear()
+
+      const response = await saveAndContinue(jar, journeyId, page.crumb)
+
+      expect(fetch).not.toHaveBeenCalled()
+      if (message) {
+        expect(response.statusCode).toBe(400)
+        expectUploadPageWithError(response, message)
+      } else {
+        expect(response.statusCode).toBe(303)
+        expect(response.headers.location).toBe(
+          '/notification/review-extracted-information'
+        )
+      }
+    })
+
     test('attaches legacy file records using their uploader statuses', async () => {
       const startedAt = new Date().toISOString()
       const { jar } = await seed([
