@@ -1,4 +1,4 @@
-@use 'govuk-frontend';
+@use "govuk-frontend";
 
 @include govuk-frontend.govuk-media-query($from: tablet) {
   .app-commodity-species-column {
@@ -24,12 +24,12 @@
     text-overflow: ellipsis;
   }
 
-  &[aria-selected='true'],
+  &[aria-selected="true"],
   &:hover {
     background: #e8f1f8;
   }
 
-  &[aria-selected='true'] {
+  &[aria-selected="true"] {
     outline: 3px solid #0b0c0c;
     outline-offset: -3px;
   }
@@ -67,7 +67,7 @@
 .app-commodity-species::after {
   border-bottom: 2px solid currentcolor;
   border-right: 2px solid currentcolor;
-  content: '';
+  content: "";
   flex: none;
   height: 7px;
   transform: rotate(45deg);
