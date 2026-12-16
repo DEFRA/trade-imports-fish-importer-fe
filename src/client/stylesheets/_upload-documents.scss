@@ -1,4 +1,4 @@
-@use 'govuk-frontend';
+@use "govuk-frontend";
 
 [data-upload-submit][hidden] {
   display: none;
@@ -26,7 +26,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: govuk-frontend.govuk-functional-colour('link');
+  color: govuk-frontend.govuk-functional-colour("link");
   font: inherit;
   text-align: left;
   text-decoration: underline;
@@ -42,10 +42,10 @@
     border-right: 0.3em solid transparent;
     border-bottom: 0.5em solid currentcolor;
     border-left: 0.3em solid transparent;
-    content: '';
+    content: "";
   }
 
-  [aria-sort='descending'] &::after {
+  [aria-sort="descending"] &::after {
     transform: rotate(180deg);
   }
 }
