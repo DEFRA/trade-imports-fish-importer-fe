@@ -1,3 +1,4 @@
+import { formatUkDateTime } from '#/common/uk-date-time.js'
 import { initStatusPolling, loadResults } from './upload-documents/polling.js'
 
 const uploadTableSelector = '[data-upload-table]'
@@ -8,23 +9,6 @@ const bannerSelector = '.govuk-notification-banner'
 const pageHeadingSelector = '#supporting-documents-heading'
 const unavailableFocusSelector =
   '[hidden], [inert], [aria-hidden="true"], [aria-disabled="true"], :disabled'
-
-const uploadDateParts = new Intl.DateTimeFormat('en-GB', {
-  day: '2-digit',
-  month: '2-digit',
-  year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-  timeZone: 'Europe/London'
-})
-
-function formatUploadDate(date) {
-  const part = Object.fromEntries(
-    uploadDateParts.formatToParts(date).map(({ type, value }) => [type, value])
-  )
-  return `${part.day}/${part.month}/${part.year} ${part.hour}:${part.minute}`
-}
 
 function createElement(tag, className, text) {
   const node = document.createElement(tag)
@@ -112,7 +96,7 @@ function initUploadOnSelection(transfer) {
     }
     const table = document.querySelector(uploadTableSelector)
     const selectedAt = new Date()
-    const startedAt = formatUploadDate(selectedAt)
+    const startedAt = formatUkDateTime(selectedAt)
     startedAtField.value = selectedAt.toISOString()
     transfer.uploadId = form.dataset.uploadBatchId
     transfer.rows = files.map((file) => {
