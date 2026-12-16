@@ -18,6 +18,7 @@ import { cookieConsent } from '#/server/plugins/cookie-consent.js'
 import { csrf } from '#/server/plugins/csrf.js'
 import { authentication } from '#/server/plugins/authentication.js'
 import { createJourneyStore } from './services/notifications/journey-store.js'
+import { createUploadStore } from './services/supporting-documents/upload-store.js'
 
 export async function createServer() {
   const cacheType = config.get('session.cache.engine')
@@ -79,15 +80,16 @@ export async function createServer() {
     segment: 'saved-notification-drafts',
     expiresIn: config.get('session.cache.ttl')
   })
-  server.app.supportingDocumentUploads = server.cache({
-    cache: config.get('session.cache.name'),
-    segment: 'supporting-document-uploads',
-    expiresIn: config.get('session.cache.ttl')
-  })
+  // Catbox attaches the Redis client when Hapi initializes its caches.
+  const redisClient =
+    cacheType === 'redis' ? () => cacheEngine.client : undefined
+  server.app.supportingDocumentUploads = createUploadStore(
+    config.get('session.cache.ttl'),
+    redisClient
+  )
   server.app.notificationJourneyStore = createJourneyStore(
     config.get('session.cache.ttl'),
-    // Catbox attaches the Redis client when Hapi initializes its caches.
-    cacheType === 'redis' ? () => cacheEngine.client : undefined
+    redisClient
   )
 
   server.ext('onPreResponse', catchAll)

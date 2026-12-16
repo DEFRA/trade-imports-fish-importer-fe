@@ -2,6 +2,7 @@ import { load } from 'cheerio'
 import { config } from '#/config/config.js'
 import { createServer } from '#/server/server.js'
 import { notificationsClient } from '#/server/services/notifications/client.js'
+import { UploadStoreContentionError } from '#/server/services/supporting-documents/upload-store.js'
 import {
   cookieHeader,
   receiveCookies
@@ -3130,6 +3131,441 @@ describe('upload supporting documents routes', () => {
         ).toEqual([
           { fileId: 'file-1', removed: true },
           { fileId: 'file-2', removed: true }
+        ])
+      })
+    })
+
+    describe('overlapping requests for one draft', () => {
+      const packingList = { fileId: 'file-3', filename: 'packing-list.pdf' }
+      let originalUpdate
+
+      beforeEach(() => {
+        originalUpdate = server.app.supportingDocumentUploads.update
+      })
+
+      afterEach(() => {
+        server.app.supportingDocumentUploads.update = originalUpdate
+      })
+
+      function deferred() {
+        let release
+        const promise = new Promise((resolve) => {
+          release = resolve
+        })
+        return { promise, resolve: release }
+      }
+
+      // Holds the next request's cache write until released, so another request can finish first.
+      function holdNextWrite() {
+        const store = server.app.supportingDocumentUploads
+        const reached = deferred()
+        const released = deferred()
+        store.update = async (...args) => {
+          store.update = originalUpdate
+          reached.resolve()
+          await released.promise
+          return originalUpdate(...args)
+        }
+        return { reached: reached.promise, release: released.resolve }
+      }
+
+      // Models the BE contract: one write-once set per upload, identical replays and idempotent deletes.
+      function fakeBackend(committed = {}) {
+        const sets = new Map(
+          Object.entries(committed).map(([uploadId, files]) => [
+            uploadId,
+            {
+              payload: null,
+              files: files.map(({ fileId }) => ({ fileId, attached: true }))
+            }
+          ])
+        )
+        const ready = new Map()
+        const held = new Map()
+        let failSetWrites = 0
+        const respond = fetch.getMockImplementation()
+        fetch.mockImplementation(async (input, init = {}) => {
+          const target = String(input)
+          const poll = target.match(/\/uploads\/([^/]+)\/poll/)
+          if (poll) {
+            return Response.json({
+              uploadStatus: 'ready',
+              form: {
+                uploadStartedAt: '2026-07-02T09:10:00.000Z',
+                file: ready
+                  .get(poll[1])
+                  .map((file) => ({ ...file, fileStatus: 'complete' }))
+              }
+            })
+          }
+          const { pathname } = new URL(input)
+          const setWrite = pathname.match(
+            /^\/document-uploads\/([^/]+)\/document-sets$/
+          )
+          if (setWrite) {
+            const uploadId = setWrite[1]
+            const payload = JSON.stringify(JSON.parse(init.body).files)
+            const existing = sets.get(uploadId)
+            let status = 201
+            if (!existing) {
+              sets.set(uploadId, {
+                payload,
+                files: JSON.parse(payload).map(
+                  ({ fileId, fileStatus, removed }) => ({
+                    fileId,
+                    attached: fileStatus === 'complete' && !removed
+                  })
+                )
+              })
+            } else {
+              status = existing.payload === payload ? 200 : 409
+            }
+            const hold = held.get(uploadId)
+            if (hold) {
+              held.delete(uploadId)
+              hold.arrived.resolve()
+              await hold.released.promise
+            }
+            if (failSetWrites > 0) {
+              failSetWrites -= 1
+              return new Response(null, { status: 503 })
+            }
+            return new Response(null, { status })
+          }
+          const removal = pathname.match(
+            /^\/document-uploads\/([^/]+)\/document-sets\/files\/([^/]+)$/
+          )
+          if (removal) {
+            const file = sets
+              .get(removal[1])
+              ?.files.find(({ fileId }) => fileId === removal[2])
+            if (!file) {
+              return new Response(null, { status: 404 })
+            }
+            file.attached = false
+            return new Response(null, { status: 204 })
+          }
+          return respond(input, init)
+        })
+        return {
+          uploaderReady(uploadId, files) {
+            ready.set(uploadId, files)
+          },
+          // The set commits, but its response is held until released.
+          holdSetWrite(uploadId) {
+            const hold = { arrived: deferred(), released: deferred() }
+            held.set(uploadId, hold)
+            return {
+              arrived: hold.arrived.promise,
+              release: hold.released.resolve
+            }
+          },
+          failNextSetWrites(count) {
+            failSetWrites = count
+          },
+          attached: () =>
+            [...sets.entries()].flatMap(([uploadId, set]) =>
+              set.files
+                .filter(({ attached }) => attached)
+                .map(({ fileId }) => `${uploadId}/${fileId}`)
+            )
+        }
+      }
+
+      const pendingUpload = (uploadId, files) =>
+        pendingBatch(files, {
+          uploadId,
+          statusUrl: `/uploads/${uploadId}/poll`
+        })
+      const savedUpload = (uploadId, files) =>
+        readyBatch(uploadId, {
+          saved: true,
+          files: files.map((file) => ({ ...file, status: 'accepted' }))
+        })
+
+      function poll(jar, uploadId) {
+        return server.inject({
+          method: 'GET',
+          url: `${url}/status/${uploadId}`,
+          auth,
+          headers: { cookie: cookieHeader(jar) }
+        })
+      }
+
+      async function uploadedRows(jar, journeyId) {
+        const page = await openPage(jar, `${url}?check=1&draftId=${journeyId}`)
+        return page
+          .$('table tbody tr')
+          .toArray()
+          .filter(
+            (row) => page.$(row).find('td').first().text().trim() === 'Uploaded'
+          )
+          .map((row) => page.$(row).find('th').text().trim())
+      }
+
+      test('keeps a pending file removed when polling attaches its batch during Remove', async () => {
+        const backend = fakeBackend()
+        backend.uploaderReady('upload-1', [catchCertificate, invoice])
+        const { jar, journeyId } = await seed([
+          pendingUpload('upload-1', [catchCertificate, invoice])
+        ])
+        const page = await openPage(jar)
+
+        const write = holdNextWrite()
+        const removing = remove(jar, journeyId, page.crumb, 'upload-1/file-1')
+        await write.reached
+        expect((await poll(jar, 'upload-1')).statusCode).toBe(200)
+        write.release()
+
+        expect((await removing).statusCode).toBe(303)
+        expect(await uploadedRows(jar, journeyId)).toEqual([invoice.filename])
+        expect(backend.attached()).toEqual(['upload-1/file-2'])
+      })
+
+      test('detaches a file removed while its attachment request is in flight', async () => {
+        const backend = fakeBackend()
+        backend.uploaderReady('upload-1', [catchCertificate, invoice])
+        const setWrite = backend.holdSetWrite('upload-1')
+        const { jar, journeyId } = await seed([
+          pendingUpload('upload-1', [catchCertificate, invoice])
+        ])
+        const page = await openPage(jar)
+
+        const write = holdNextWrite()
+        const removing = remove(jar, journeyId, page.crumb, 'upload-1/file-1')
+        await write.reached
+        const polling = poll(jar, 'upload-1')
+        await setWrite.arrived
+        write.release()
+        expect((await removing).statusCode).toBe(303)
+        setWrite.release()
+        expect((await polling).statusCode).toBe(200)
+
+        expect(await uploadedRows(jar, journeyId)).toEqual([invoice.filename])
+        expect(backend.attached()).toEqual(['upload-1/file-2'])
+      })
+
+      test('keeps both removal markers when two pending files are removed together', async () => {
+        const backend = fakeBackend()
+        backend.uploaderReady('upload-1', [
+          catchCertificate,
+          invoice,
+          packingList
+        ])
+        const { jar, journeyId } = await seed([
+          pendingUpload('upload-1', [catchCertificate, invoice, packingList])
+        ])
+        const page = await openPage(jar)
+
+        const write = holdNextWrite()
+        const first = remove(jar, journeyId, page.crumb, 'upload-1/file-1')
+        await write.reached
+        expect(
+          (await remove(jar, journeyId, page.crumb, 'upload-1/file-2'))
+            .statusCode
+        ).toBe(303)
+        write.release()
+        expect((await first).statusCode).toBe(303)
+
+        const [batch] =
+          await server.app.supportingDocumentUploads.get(journeyId)
+        expect([...batch.removedFileIds].sort()).toEqual(['file-1', 'file-2'])
+        expect(await uploadedRows(jar, journeyId)).toEqual([
+          packingList.filename
+        ])
+        expect(backend.attached()).toEqual(['upload-1/file-3'])
+      })
+
+      test('does not restore a saved file removed by an overlapping Remove', async () => {
+        const files = [catchCertificate, invoice, packingList]
+        const backend = fakeBackend({ 'upload-1': files })
+        const { jar, journeyId } = await seed([savedUpload('upload-1', files)])
+        const page = await openPage(jar)
+
+        const write = holdNextWrite()
+        const first = remove(jar, journeyId, page.crumb, 'upload-1/file-1')
+        await write.reached
+        expect(
+          (await remove(jar, journeyId, page.crumb, 'upload-1/file-2'))
+            .statusCode
+        ).toBe(303)
+        write.release()
+        expect((await first).statusCode).toBe(303)
+
+        expect(await uploadedRows(jar, journeyId)).toEqual([
+          packingList.filename
+        ])
+        expect(backend.attached()).toEqual(['upload-1/file-3'])
+      })
+
+      test('blocks Save and continue after the last documents are removed together', async () => {
+        const files = [catchCertificate, invoice]
+        const backend = fakeBackend({ 'upload-1': files })
+        const { jar, journeyId } = await seed([savedUpload('upload-1', files)])
+        const page = await openPage(jar)
+
+        const write = holdNextWrite()
+        const first = remove(jar, journeyId, page.crumb, 'upload-1/file-1')
+        await write.reached
+        await remove(jar, journeyId, page.crumb, 'upload-1/file-2')
+        write.release()
+        expect((await first).statusCode).toBe(303)
+
+        const saved = await saveAndContinue(jar, journeyId, page.crumb)
+        expect(saved.statusCode).toBe(400)
+        expectUploadPageWithError(
+          saved,
+          'Upload at least one document successfully before continuing'
+        )
+        expect(backend.attached()).toEqual([])
+      })
+
+      test('keeps unrelated batches attached while another batch changes', async () => {
+        const backend = fakeBackend({
+          'upload-1': [catchCertificate, invoice]
+        })
+        backend.uploaderReady('upload-2', [packingList])
+        const { jar, journeyId } = await seed([
+          savedUpload('upload-1', [catchCertificate, invoice]),
+          pendingUpload('upload-2', [packingList])
+        ])
+        const page = await openPage(jar)
+
+        const write = holdNextWrite()
+        const removing = remove(jar, journeyId, page.crumb, 'upload-1/file-1')
+        await write.reached
+        expect((await poll(jar, 'upload-2')).statusCode).toBe(200)
+        write.release()
+        expect((await removing).statusCode).toBe(303)
+
+        const records =
+          await server.app.supportingDocumentUploads.get(journeyId)
+        expect(
+          records.map(({ uploadId, status, saved }) => ({
+            uploadId,
+            status,
+            saved
+          }))
+        ).toEqual([
+          { uploadId: 'upload-1', status: 'ready', saved: true },
+          { uploadId: 'upload-2', status: 'ready', saved: true },
+          { uploadId: 'upload-3', status: 'initiated', saved: undefined }
+        ])
+        expect(records[0].files.map(({ fileId }) => fileId)).toEqual(['file-2'])
+        expect(backend.attached()).toEqual([
+          'upload-1/file-2',
+          'upload-2/file-3'
+        ])
+      })
+
+      test('deletes every file when Discard overlaps the batch being attached', async () => {
+        const backend = fakeBackend()
+        backend.uploaderReady('upload-1', [catchCertificate, invoice])
+        const { jar, journeyId } = await seed([
+          pendingUpload('upload-1', [catchCertificate, invoice])
+        ])
+        const page = await openPage(jar)
+
+        const write = holdNextWrite()
+        const discarding = remove(jar, journeyId, page.crumb, 'upload-1')
+        await write.reached
+        expect((await poll(jar, 'upload-1')).statusCode).toBe(200)
+        write.release()
+
+        expect((await discarding).statusCode).toBe(303)
+        expect(
+          (await server.app.supportingDocumentUploads.get(journeyId)).map(
+            ({ uploadId }) => uploadId
+          )
+        ).toEqual(['upload-2'])
+        expect(backend.attached()).toEqual([])
+      })
+
+      test('keeps the file visible and retryable if confirmation fails after the batch became ready', async () => {
+        const backend = fakeBackend()
+        backend.uploaderReady('upload-1', [catchCertificate, invoice])
+        const { jar, journeyId } = await seed([
+          pendingUpload('upload-1', [catchCertificate, invoice])
+        ])
+        const page = await openPage(jar)
+
+        // The polling write commits but its response is lost, then the confirmation fails too.
+        backend.failNextSetWrites(2)
+        const write = holdNextWrite()
+        const removing = remove(jar, journeyId, page.crumb, 'upload-1/file-1')
+        await write.reached
+        await poll(jar, 'upload-1')
+        write.release()
+
+        const failed = await removing
+        expect(failed.statusCode).toBe(503)
+        expectUploadPageWithError(
+          failed,
+          'We could not save your supporting documents. Try again later.'
+        )
+        const [batch] =
+          await server.app.supportingDocumentUploads.get(journeyId)
+        expect(batch).toMatchObject({ status: 'ready' })
+        expect(batch.saved).toBeUndefined()
+        expect(batch.removedFileIds).toBeUndefined()
+
+        expect(
+          (await remove(jar, journeyId, page.crumb, 'upload-1/file-1'))
+            .statusCode
+        ).toBe(303)
+        expect(await uploadedRows(jar, journeyId)).toEqual([invoice.filename])
+        expect(backend.attached()).toEqual(['upload-1/file-2'])
+      })
+
+      test('returns a retryable error without changing uploads when the cache stays contended', async () => {
+        const files = [catchCertificate, invoice]
+        const backend = fakeBackend({ 'upload-1': files })
+        backend.uploaderReady('upload-2', [packingList])
+        const { jar, journeyId } = await seed([
+          savedUpload('upload-1', files),
+          pendingUpload('upload-2', [packingList])
+        ])
+        const page = await openPage(jar)
+        const before = await server.app.supportingDocumentUploads.get(journeyId)
+        server.app.supportingDocumentUploads.update = async () => {
+          throw new UploadStoreContentionError(journeyId)
+        }
+
+        const removed = await remove(
+          jar,
+          journeyId,
+          page.crumb,
+          'upload-1/file-1'
+        )
+        expect(removed.statusCode).toBe(503)
+        expectUploadPageWithError(
+          removed,
+          'We could not save your supporting documents. Try again later.'
+        )
+        const polled = await poll(jar, 'upload-2')
+        expect(polled.statusCode).toBe(503)
+        expect(JSON.parse(polled.payload)).toEqual({
+          message:
+            'We could not save your supporting documents. Try again later.'
+        })
+
+        server.app.supportingDocumentUploads.update = originalUpdate
+        expect(
+          await server.app.supportingDocumentUploads.get(journeyId)
+        ).toEqual(before)
+        // The backend delete is idempotent, so retrying the Remove completes it.
+        expect(
+          (await remove(jar, journeyId, page.crumb, 'upload-1/file-1'))
+            .statusCode
+        ).toBe(303)
+        expect((await poll(jar, 'upload-2')).statusCode).toBe(200)
+        expect(await uploadedRows(jar, journeyId)).toEqual([
+          invoice.filename,
+          packingList.filename
+        ])
+        expect(backend.attached()).toEqual([
+          'upload-1/file-2',
+          'upload-2/file-3'
         ])
       })
     })
