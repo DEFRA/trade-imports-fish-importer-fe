@@ -1,3 +1,5 @@
+import { UploadRefreshHeader } from '#/common/upload-refresh-headers.js'
+
 const uploadPath = '/notification/upload-documents'
 const pendingStatusSelector = '[data-upload-status-id]'
 const journeyField = 'input[name="journeyId"]'
@@ -33,8 +35,8 @@ export async function loadResults(journeyId, active, pickerId) {
     redirect: 'error',
     cache: 'no-store',
     ...(active
-      ? { headers: { 'x-upload-results-only': '1' } }
-      : pickerId && { headers: { 'x-upload-picker': pickerId } })
+      ? { headers: { [UploadRefreshHeader.resultsOnly]: '1' } }
+      : pickerId && { headers: { [UploadRefreshHeader.picker]: pickerId } })
   })
   if (
     !response.ok &&
@@ -50,10 +52,10 @@ export async function loadResults(journeyId, active, pickerId) {
   return readResults(page, response, journeyId)
 }
 
-async function statusChanged(item, journeyId) {
+async function statusChanged(item) {
   const uploadId = item.dataset.uploadStatusId
   const response = await fetch(
-    `${uploadPath}/status/${encodeURIComponent(uploadId)}?journeyId=${encodeURIComponent(journeyId ?? '')}`,
+    `${uploadPath}/status/${encodeURIComponent(uploadId)}`,
     { headers: { accept: 'application/json' } }
   )
   if (!response.ok && response.status !== notFoundStatus) {
@@ -85,7 +87,7 @@ export function initStatusPolling(refreshResults) {
     checks += 1
     for (const item of pending) {
       try {
-        if (await statusChanged(item, journeyId)) {
+        if (await statusChanged(item)) {
           await refresh()
           break
         }

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { config } from '#/config/config.js'
 import { FileStatus } from '#/server/common/constants/file-status.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
+import { UploadStatus } from '#/server/common/constants/upload-status.js'
 
 export const acceptedMimeTypes = ['application/pdf', 'image/jpeg', 'image/png']
 const requestTimeoutMs = 10000
@@ -86,7 +87,7 @@ export async function getUploadStatus(statusUrl) {
     signal: AbortSignal.timeout(requestTimeoutMs)
   })
   if (response.status === statusCodes.notFound) {
-    return { uploadStatus: 'lost' }
+    return { uploadStatus: UploadStatus.lost }
   }
   if (!response.ok) {
     throw new Error(`CDP Uploader status failed with status ${response.status}`)
@@ -148,10 +149,16 @@ function selectionTime(value) {
 }
 
 export function classifyUploadStatus({ uploadStatus, form }) {
-  if (uploadStatus === 'lost' || uploadStatus === 'initiated') {
+  if (
+    uploadStatus === UploadStatus.lost ||
+    uploadStatus === UploadStatus.initiated
+  ) {
     return { status: uploadStatus }
   }
-  if (uploadStatus !== 'pending' && uploadStatus !== 'ready') {
+  if (
+    uploadStatus !== UploadStatus.pending &&
+    uploadStatus !== UploadStatus.ready
+  ) {
     throw new Error('CDP Uploader returned an unknown upload status')
   }
   const uploadStartedAt = selectionTime(form?.uploadStartedAt)
@@ -163,7 +170,7 @@ export function classifyUploadStatus({ uploadStatus, form }) {
       uploadStartedAt
     }))
   const ready =
-    uploadStatus === 'ready' &&
+    uploadStatus === UploadStatus.ready &&
     files.every((file) => file.status !== FileStatus.pending)
-  return { status: ready ? 'ready' : 'pending', files }
+  return { status: ready ? UploadStatus.ready : UploadStatus.pending, files }
 }

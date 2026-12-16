@@ -3553,7 +3553,7 @@ describe('upload supporting documents routes', () => {
 
         const status = await server.inject({
           method: 'GET',
-          url: `${url}/status/upload-1?journeyId=${journeyId}`,
+          url: `${url}/status/upload-1`,
           auth,
           headers: { cookie: cookieHeader(jar) }
         })
