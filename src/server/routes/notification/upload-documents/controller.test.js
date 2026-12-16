@@ -3107,7 +3107,11 @@ describe('upload supporting documents routes', () => {
         expect(
           await server.app.supportingDocumentUploads.get(journeyId)
         ).toEqual([
-          readyBatch('upload-1', { saved: true, files: [attachedFiles[1]] })
+          readyBatch('upload-1', {
+            saved: true,
+            files: [attachedFiles[1]],
+            pendingRemovalFileIds: ['file-2']
+          })
         ])
       })
 
@@ -3265,7 +3269,7 @@ describe('upload supporting documents routes', () => {
             const file = sets
               .get(removal[1])
               ?.files.find(({ fileId }) => fileId === removal[2])
-            if (!file) {
+            if (!file?.attached) {
               return new Response(null, { status: 404 })
             }
             file.attached = false
@@ -3328,6 +3332,99 @@ describe('upload supporting documents routes', () => {
           )
           .map((row) => page.$(row).find('th').text().trim())
       }
+
+      test.each(['upload-1/file-1', 'upload-1'])(
+        'blocks Continue after deleting the only document via %s if cache cleanup is contended',
+        async (path) => {
+          const backend = fakeBackend({ 'upload-1': [catchCertificate] })
+          const { jar, journeyId } = await seed([
+            savedUpload('upload-1', [catchCertificate])
+          ])
+          const page = await openPage(jar)
+          const store = server.app.supportingDocumentUploads
+          store.update = async (...args) => {
+            if (!backend.attached().length) {
+              throw new UploadStoreContentionError(journeyId)
+            }
+            return originalUpdate(...args)
+          }
+
+          const removal = await remove(jar, journeyId, page.crumb, path)
+          expect(removal.statusCode).toBe(503)
+          expect(backend.attached()).toEqual([])
+
+          const continued = await saveAndContinue(jar, journeyId, page.crumb)
+          expect(continued.statusCode).toBe(400)
+          expectUploadPageWithError(
+            continued,
+            'Upload at least one document successfully before continuing'
+          )
+          expect(
+            load(removal.payload)('[data-file-status="Removing"]')
+          ).toHaveLength(1)
+
+          store.update = originalUpdate
+          fetch.mockClear()
+          const retried = await openPage(jar)
+          expect(retried.response.statusCode).toBe(200)
+          expect(retried.statuses()).toEqual([])
+          const deletes = fetch.mock.calls.filter(
+            ([, init]) => init.method === 'DELETE'
+          )
+          expect(deletes).toHaveLength(1)
+          const index = fetch.mock.calls.indexOf(deletes[0])
+          expect((await fetch.mock.results[index].value).status).toBe(404)
+          expect(
+            (await server.app.supportingDocumentUploads.get(journeyId)).some(
+              ({ uploadId }) => uploadId === 'upload-1'
+            )
+          ).toBe(false)
+        }
+      )
+
+      test.each(['status check', 'Remove'])(
+        'allows Continue with another attached file and resumes removal on %s',
+        async (retry) => {
+          const files = [catchCertificate, invoice]
+          const backend = fakeBackend({ 'upload-1': files })
+          const { jar, journeyId } = await seed([
+            savedUpload('upload-1', files)
+          ])
+          const page = await openPage(jar)
+          const store = server.app.supportingDocumentUploads
+          store.update = async (...args) => {
+            if (backend.attached().length === 1) {
+              throw new UploadStoreContentionError(journeyId)
+            }
+            return originalUpdate(...args)
+          }
+
+          const first = await remove(
+            jar,
+            journeyId,
+            page.crumb,
+            'upload-1/file-1'
+          )
+          expect(first.statusCode).toBe(503)
+          expect(load(first.payload)('#uploaded-documents-count').text()).toBe(
+            '1 document uploaded'
+          )
+          expect(
+            (await saveAndContinue(jar, journeyId, page.crumb)).statusCode
+          ).toBe(303)
+
+          store.update = originalUpdate
+          const response =
+            retry === 'Remove'
+              ? await remove(jar, journeyId, page.crumb, 'upload-1/file-1')
+              : await poll(jar, 'upload-1')
+          expect(response.statusCode).toBe(retry === 'Remove' ? 303 : 200)
+          const [batch] = await store.get(journeyId)
+          expect(batch.files.map(({ fileId }) => fileId)).toEqual(['file-2'])
+          expect(batch.pendingRemovalFileIds).toBeUndefined()
+          expect(backend.attached()).toEqual(['upload-1/file-2'])
+        }
+      )
 
       test('keeps a pending file removed when polling attaches its batch during Remove', async () => {
         const backend = fakeBackend()
@@ -3568,6 +3665,10 @@ describe('upload supporting documents routes', () => {
           removed,
           'We could not save your supporting documents. Try again later.'
         )
+        expect(backend.attached()).toEqual([
+          'upload-1/file-1',
+          'upload-1/file-2'
+        ])
         const polled = await poll(jar, 'upload-2')
         expect(polled.statusCode).toBe(503)
         expect(JSON.parse(polled.payload)).toEqual({
@@ -3579,7 +3680,7 @@ describe('upload supporting documents routes', () => {
         expect(
           await server.app.supportingDocumentUploads.get(journeyId)
         ).toEqual(before)
-        // The backend delete is idempotent, so retrying the Remove completes it.
+        // The failed marker write never called DELETE, so retry the Remove.
         expect(
           (await remove(jar, journeyId, page.crumb, 'upload-1/file-1'))
             .statusCode
@@ -3677,7 +3778,7 @@ describe('upload supporting documents routes', () => {
       ],
       ['network error', () => Promise.reject(new Error('Network unavailable'))]
     ])(
-      'keeps the saved file and shows an error when removal returns a %s',
+      'keeps the file pending removal and shows an error when DELETE returns a %s',
       async (_label, fail) => {
         fetch.mockImplementation(fail)
 
@@ -3691,7 +3792,10 @@ describe('upload supporting documents routes', () => {
         expect($('.govuk-error-summary').text()).toContain(
           'We could not remove the document'
         )
-        expect(records).toEqual([savedBatch])
+        expect($('[data-file-status="Removing"]')).toHaveLength(1)
+        expect(records).toEqual([
+          { ...savedBatch, pendingRemovalFileIds: ['file-1'] }
+        ])
       }
     )
 
