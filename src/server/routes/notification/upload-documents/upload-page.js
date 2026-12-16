@@ -83,12 +83,13 @@ function displayFileStatus(record, file) {
   return record.status === UploadStatus.ready ? 'uploaded' : file.status
 }
 
-// Validation errors link to the file selector, which is always on the page.
-function validationErrors({ fileSelectorError }) {
+// Validation errors link to the file selector, or to its section heading while it is disabled and cannot take focus.
+function validationErrors({ fileSelectorError, openUpload }) {
   if (!fileSelectorError) {
     return []
   }
-  return [{ text: fileSelectorError, href: '#supporting-document' }]
+  const href = openUpload ? '#supporting-document' : '#documents-to-upload'
+  return [{ text: fileSelectorError, href }]
 }
 
 // Service failures are not something the importer entered, so they go in a notification banner.

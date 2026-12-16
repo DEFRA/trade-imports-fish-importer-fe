@@ -36,8 +36,10 @@
             <p class="govuk-notification-banner__heading">{{ message }}</p>
           {% endfor %}
         {% endset %}
+        {# Only one alert can take focus on load; the error summary takes it when shown. #}
         {{ govukNotificationBanner({
           role: "alert",
+          disableAutoFocus: errorList.length > 0,
           html: serviceErrorHtml,
           attributes: { tabindex: "-1" }
         }) }}
