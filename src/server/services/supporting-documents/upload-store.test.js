@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 
-import CatboxRedis from '@hapi/catbox-redis'
 import { Redis } from 'ioredis'
 
 import {
@@ -9,8 +8,6 @@ import {
 } from './upload-store.js'
 
 const ttl = 60000
-const segment = 'supporting-document-uploads'
-const legacyKey = (draftId) => `${segment}:${draftId}`
 const stateKey = (draftId) => `supporting-document-upload-state:${draftId}`
 
 async function expectStaleRestoreToBeIgnored(store) {
@@ -46,17 +43,6 @@ function fakeRedis() {
       values.set(name, value)
       return 1
     }
-  }
-}
-
-// An instance from before this store, which reads and writes whole Catbox records.
-async function olderInstance(client) {
-  const catbox = new CatboxRedis.Engine({ client })
-  await catbox.start()
-  return {
-    get: async (draftId) => (await catbox.get({ segment, id: draftId }))?.item,
-    set: (draftId, records) =>
-      catbox.set({ segment, id: draftId }, records, ttl)
   }
 }
 
@@ -136,110 +122,6 @@ describe('upload store', () => {
   })
 
   describe('redis client', () => {
-    test('moves a record from an older instance and stops older instances using it', async () => {
-      const client = fakeRedis()
-      const older = await olderInstance(client)
-      await older.set('draft-1', [{ uploadId: 'upload-1' }])
-      const store = createUploadStore(ttl, () => client)
-
-      await store.update('draft-1', (records) => [
-        ...records,
-        { uploadId: 'upload-2' }
-      ])
-
-      expect(await store.get('draft-1')).toEqual([
-        { uploadId: 'upload-1' },
-        { uploadId: 'upload-2' }
-      ])
-      await expect(older.get('draft-1')).rejects.toThrow(
-        'Incorrect envelope structure'
-      )
-    })
-
-    test('stops older instances using a draft from its first write', async () => {
-      const client = fakeRedis()
-      const older = await olderInstance(client)
-
-      await createUploadStore(ttl, () => client).set('draft-1', [
-        { uploadId: 'upload-1' }
-      ])
-
-      await expect(older.get('draft-1')).rejects.toThrow(
-        'Incorrect envelope structure'
-      )
-    })
-
-    test('keeps an older write that lands after the move when nothing newer was written', async () => {
-      const client = fakeRedis()
-      const older = await olderInstance(client)
-      await older.set('draft-1', [{ uploadId: 'upload-1' }])
-      const store = createUploadStore(ttl, () => client)
-      const staleRead = await older.get('draft-1')
-      expect(await store.get('draft-1')).toEqual(staleRead)
-
-      // The older request read before the move, then removed a pending file.
-      await older.set('draft-1', [
-        { uploadId: 'upload-1', removedFileIds: ['file-1'] }
-      ])
-
-      expect(await store.get('draft-1')).toEqual([
-        { uploadId: 'upload-1', removedFileIds: ['file-1'] }
-      ])
-      await expect(older.get('draft-1')).rejects.toThrow(
-        'Incorrect envelope structure'
-      )
-    })
-
-    test('drops both copies when an older write lands over a newer change', async () => {
-      const client = fakeRedis()
-      const older = await olderInstance(client)
-      const saved = [
-        { uploadId: 'upload-1', saved: true, files: [{ fileId: 'file-1' }] },
-        { uploadId: 'upload-2', saved: true, files: [{ fileId: 'file-2' }] }
-      ]
-      await older.set('draft-1', saved)
-      const store = createUploadStore(ttl, () => client)
-      const staleRead = await older.get('draft-1')
-      // A newer instance removes file-1 after deleting it in the BE.
-      await store.update('draft-1', (records) =>
-        records.filter(({ uploadId }) => uploadId !== 'upload-1')
-      )
-
-      // The older request read before the move and writes its whole snapshot back.
-      await older.set('draft-1', staleRead)
-
-      // Neither copy can be trusted, so the caller restores from the BE.
-      const { records, token } = await store.snapshot('draft-1')
-      expect(records).toBeNull()
-      await expect(older.get('draft-1')).rejects.toThrow(
-        'Incorrect envelope structure'
-      )
-
-      await older.set('draft-1', staleRead)
-      expect(await store.get('draft-1')).toBeNull()
-
-      await store.update('draft-1', (latest, latestToken) =>
-        latestToken === token ? [{ uploadId: 'restored' }] : latest
-      )
-      expect(await store.get('draft-1')).toEqual([{ uploadId: 'restored' }])
-    })
-
-    test('ignores an expired envelope', async () => {
-      const client = fakeRedis()
-      client.values.set(
-        legacyKey('draft-1'),
-        JSON.stringify({
-          item: [{ uploadId: 'upload-1' }],
-          stored: Date.now() - ttl,
-          ttl
-        })
-      )
-
-      expect(await createUploadStore(ttl, () => client).get('draft-1')).toBe(
-        null
-      )
-    })
-
     test('retries a contended write on the latest records', async () => {
       const client = fakeRedis()
       const store = createUploadStore(ttl, () => client)
@@ -365,10 +247,6 @@ describe('upload store', () => {
         { uploadId: 'upload-1' }
       ])
       expect(await second.pttl(stateKey('draft-1'))).toBeGreaterThan(0)
-      // Older instances stay locked out for at least as long as the records live.
-      expect(await second.pttl(legacyKey('draft-1'))).toBeGreaterThan(
-        await second.pttl(stateKey('draft-1'))
-      )
     })
 
     test('many concurrent instances each keep their change', async () => {
@@ -390,43 +268,6 @@ describe('upload store', () => {
       expect(
         (await stores[0].get('draft-2')).map(({ uploadId }) => uploadId).sort()
       ).toEqual(['upload-0', 'upload-1', 'upload-2', 'upload-3'])
-    })
-
-    test('moves catbox-redis records and locks out an older instance on another connection', async () => {
-      const older = await olderInstance(connect())
-      await older.set('draft-3', [{ uploadId: 'old' }])
-      const store = createUploadStore(ttl, () => connect())
-
-      await store.update('draft-3', (records) => [
-        ...records,
-        { uploadId: 'new' }
-      ])
-
-      expect(await store.get('draft-3')).toEqual([
-        { uploadId: 'old' },
-        { uploadId: 'new' }
-      ])
-      await expect(older.get('draft-3')).rejects.toThrow(
-        'Incorrect envelope structure'
-      )
-    })
-
-    test('drops both copies when an older instance overwrites a newer change', async () => {
-      const older = await olderInstance(connect())
-      await older.set('draft-4', [
-        { uploadId: 'upload-1' },
-        { uploadId: 'upload-2' }
-      ])
-      const store = createUploadStore(ttl, () => connect())
-      const staleRead = await older.get('draft-4')
-      await store.update('draft-4', (records) => records.slice(1))
-
-      await older.set('draft-4', staleRead)
-
-      expect(await store.get('draft-4')).toBeNull()
-      await expect(older.get('draft-4')).rejects.toThrow(
-        'Incorrect envelope structure'
-      )
     })
   })
 })

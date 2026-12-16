@@ -37,57 +37,21 @@ export function toUploaderFileStatus(status) {
     : FileStatus.rejected
 }
 
-function normalise(records) {
-  return (records ?? []).map((record) => {
-    if (
-      record.status !== FileStatus.accepted &&
-      record.status !== FileStatus.rejected
-    ) {
-      return record
-    }
-    const {
-      filename,
-      fileId,
-      status,
-      errorMessage,
-      s3Key,
-      s3Bucket,
-      ...batch
-    } = record
-    return {
-      ...batch,
-      status: 'ready',
-      uploadedAt: record.startedAt,
-      files: [
-        {
-          filename,
-          fileId,
-          status,
-          fileStatus: toUploaderFileStatus(status),
-          errorMessage,
-          s3Key,
-          s3Bucket
-        }
-      ]
-    }
-  })
-}
-
 export async function uploads(request) {
-  return normalise(
-    await request.server.app.supportingDocumentUploads.get(
+  return (
+    (await request.server.app.supportingDocumentUploads.get(
       request.app.notificationDraft.id
-    )
+    )) ?? []
   )
 }
 
 // The change runs against the latest records and may run again on contention, so it must not call the BE.
 export async function updateUploads(request, change) {
-  return normalise(
-    await request.server.app.supportingDocumentUploads.update(
+  return (
+    (await request.server.app.supportingDocumentUploads.update(
       request.app.notificationDraft.id,
-      (records, token) => change(normalise(records), token)
-    )
+      (records, token) => change(records ?? [], token)
+    )) ?? []
   )
 }
 
@@ -194,7 +158,7 @@ export async function loadUploads(request) {
     await request.server.app.supportingDocumentUploads.snapshot(
       request.app.notificationDraft.id
     )
-  const records = normalise(cached)
+  const records = cached ?? []
   if (records.length) {
     return { records }
   }
