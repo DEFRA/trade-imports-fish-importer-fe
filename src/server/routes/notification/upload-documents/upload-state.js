@@ -223,7 +223,6 @@ export async function loadUploads(request) {
       records: [],
       restoreFailure: {
         error: restoreFailureMessage,
-        errorHref: '#main-content',
         restoreFailed: true,
         statusCode:
           error.status >= statusCodes.badRequest &&

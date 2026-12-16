@@ -55,10 +55,7 @@ function requireSavedCommodities(request, h) {
 
 const initiationFailureMessage = 'We could not start the upload. Try again.'
 
-const initiationFailure = {
-  error: initiationFailureMessage,
-  errorHref: '#choose-files'
-}
+const initiationFailure = { error: initiationFailureMessage }
 
 const noUploadsMessage =
   'Upload at least one document successfully before continuing'

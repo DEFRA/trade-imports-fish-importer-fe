@@ -699,15 +699,18 @@ test.each([
     }
     const message = 'We could not start the upload. Try again.'
     const updatedErrors = {
-      innerHTML: '<li>We could not start the upload. Try again.</li>',
-      querySelector: () => ({ textContent: message })
+      innerHTML: `<p class="govuk-notification-banner__heading">${message}</p>`,
+      querySelector: (selector) =>
+        selector === '.govuk-notification-banner__heading'
+          ? { textContent: message }
+          : null
     }
     vi.stubGlobal(
       'DOMParser',
       class {
         parseFromString() {
           return {
-            title: 'Error: Supporting documents',
+            title: 'Supporting documents',
             querySelector: (selector) =>
               ({
                 '#upload-results': hasResults ? updated : null,
@@ -740,8 +743,8 @@ test.each([
   [503, 'draft-1', 'outside', false],
   [503, 'draft-2', 'body', false]
 ])(
-  'handles a %i restore failure for %s with focus in %s (focus summary: %s)',
-  async (status, responseJourneyId, focus, focusSummary) => {
+  'handles a %i restore failure for %s with focus in %s (focus banner: %s)',
+  async (status, responseJourneyId, focus, focusBanner) => {
     vi.useFakeTimers()
     vi.stubGlobal('window', { setTimeout })
     vi.stubGlobal(
@@ -758,10 +761,13 @@ test.each([
       contains: (element) => focus === 'controls' && element === activeElement
     })
     const errors = { replaceWith: vi.fn(), contains: () => false }
-    const summary = Object.assign(new FakeElement(), { hidden: false })
-    summary.textContent =
+    const banner = Object.assign(new FakeElement(), { hidden: false })
+    banner.textContent =
       'We could not load your supporting documents. Refresh the page to try again.'
-    const updatedErrors = { querySelector: () => summary }
+    const updatedErrors = {
+      querySelector: (selector) =>
+        selector === '.govuk-notification-banner' ? banner : null
+    }
     const fields = {
       '#upload-controls': controls,
       '#upload-errors': errors,
@@ -779,7 +785,7 @@ test.each([
       class {
         parseFromString() {
           return {
-            title: 'Error: Supporting documents',
+            title: 'Supporting documents',
             querySelector: (selector) =>
               ({
                 '[data-upload-restore-failed]': {
@@ -800,7 +806,7 @@ test.each([
       applies ? [[updatedErrors]] : []
     )
     expect(controls.remove).toHaveBeenCalledTimes(applies ? 1 : 0)
-    expect(summary.focus).toHaveBeenCalledTimes(focusSummary ? 1 : 0)
+    expect(banner.focus).toHaveBeenCalledTimes(focusBanner ? 1 : 0)
     expect(vi.getTimerCount()).toBe(applies ? 0 : 1)
   }
 )

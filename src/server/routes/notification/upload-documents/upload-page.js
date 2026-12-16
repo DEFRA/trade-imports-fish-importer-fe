@@ -98,22 +98,19 @@ function displayFileStatus(record, file) {
 }
 
 // Validation errors link to whichever file control is on the page: the picker or the Choose files fallback.
-function summaryLink({
-  fileSelectorError,
-  openUpload,
-  errorHref = '#supporting-documents'
-}) {
-  if (fileSelectorError) {
-    return openUpload?.uploadUrl ? '#supporting-document' : '#choose-files'
+function validationErrors({ fileSelectorError, openUpload }) {
+  if (!fileSelectorError) {
+    return []
   }
-  return errorHref
+  const href = openUpload?.uploadUrl ? '#supporting-document' : '#choose-files'
+  return [{ text: fileSelectorError, href }]
 }
 
-function pageErrors(records, options) {
-  const error = options.fileSelectorError ?? options.error
-  const errors = error ? [{ text: error, href: summaryLink(options) }] : []
+// Service failures are not something the importer entered, so they go in a notification banner.
+function serviceErrors(records, { error }) {
+  const errors = error ? [error] : []
   if (records.some(blocksSave) && error !== saveFailureMessage) {
-    errors.push({ text: saveFailureMessage, href: '#supporting-documents' })
+    errors.push(saveFailureMessage)
   }
   return errors
 }
@@ -133,7 +130,7 @@ export function renderUploadPage(h, request, records, options = {}) {
   const hasPending = records.some(
     (record) => inProgress(record) || record.pendingRemovalFileIds?.length
   )
-  const errorList = pageErrors(records, options)
+  const errorList = validationErrors(options)
   return h.view('notification/upload-documents/index', {
     pageTitle: `${errorList.length ? 'Error: ' : ''}Supporting documents`,
     journeyId: request.app.notificationDraft.id,
@@ -169,7 +166,8 @@ export function renderUploadPage(h, request, records, options = {}) {
     uploadedCount: uploadedCount(records),
     uploadingMessage,
     fileSelectorError,
-    errorList
+    errorList,
+    serviceErrors: serviceErrors(records, options)
   })
 }
 
