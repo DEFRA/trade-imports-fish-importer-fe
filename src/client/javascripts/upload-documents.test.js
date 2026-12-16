@@ -48,6 +48,7 @@ function setup({ canSubmit = true, initialize = true } = {}) {
   const continueForm = new FakeElement()
   continueForm.dataset.uploadWaitMessage =
     'Wait for all files to finish uploading before continuing'
+  const controls = new FakeElement()
   const previousInline = { remove: vi.fn() }
   const errors = new FakeElement()
   const heading = Object.assign(new FakeElement(), {
@@ -59,6 +60,7 @@ function setup({ canSubmit = true, initialize = true } = {}) {
   const elements = {
     '[data-module="govuk-file-upload"]': upload,
     '[data-upload-wait-message]': continueForm,
+    '#upload-controls': controls,
     '#supporting-documents-error': previousInline,
     '#upload-errors': errors,
     '#supporting-documents': heading,
@@ -89,6 +91,12 @@ function setup({ canSubmit = true, initialize = true } = {}) {
     submitButton,
     progress,
     table,
+    submit(target) {
+      const event = { preventDefault: vi.fn(), target }
+      target.listeners?.get('submit')?.(event)
+      controls.listeners.get('submit')?.(event)
+      return event
+    },
     select(...files) {
       input.files = files
       input.trigger('change')
@@ -155,10 +163,10 @@ test('announces a single uploading file', () => {
   expect(page.progress.textContent).toBe('1 file is uploading.')
 })
 
-test('preserves every transferring preview through earlier-batch polling until the server lists its batch', async () => {
+test('preserves transferring previews and blocks refreshed removal forms during a transfer', async () => {
   vi.useFakeTimers()
   vi.stubGlobal('window', { setTimeout })
-  const { elements, table, select, form } = setup({ initialize: false })
+  const { elements, table, select, submit, form } = setup({ initialize: false })
   const tableSelector = '[data-upload-table]'
   const journeySelector = 'input[name="journeyId"]'
   const inputSelector = '[data-module="govuk-file-upload"] input[type="file"]'
@@ -177,6 +185,10 @@ test('preserves every transferring preview through earlier-batch polling until t
         elements['#upload-results'] = next
         elements[tableSelector] = next.querySelector(tableSelector)
       },
+      removalForms: [
+        removalForm('/remove/upload-1/file-1'),
+        removalForm('/remove/upload-1')
+      ],
       filenames: () => body.children.map(({ name }) => name.textContent)
     }
   }
@@ -242,6 +254,9 @@ test('preserves every transferring preview through earlier-batch polling until t
   )
   expect(earlier.filenames()).toEqual(filenames)
   expect(earlier.querySelector(tableSelector).hidden).toBe(false)
+  for (const action of elements['#upload-results'].removalForms) {
+    expect(submit(action).preventDefault).toHaveBeenCalledOnce()
+  }
 
   await vi.advanceTimersByTimeAsync(3000)
   expect(acknowledged.filenames()).toEqual(filenames)
@@ -266,10 +281,20 @@ test('replaces an expired picker with the fallback and enhances a recovered pick
     '[data-upload-started-at]',
     '[data-upload-preview]'
   ]
+  const enhancedPicker = Object.assign(new FakeElement(), { hidden: false })
   function selector(picker) {
+    const chooseFiles =
+      !picker && Object.assign(new FakeElement(), { hidden: false })
     return {
       input: picker?.input,
-      chooseFiles: !picker && new FakeElement(),
+      chooseFiles,
+      contains: (element) => [picker?.input, chooseFiles].includes(element),
+      querySelector: (field) =>
+        ({
+          [inputSelector]: picker?.input,
+          '#choose-files': chooseFiles,
+          '.govuk-file-upload-button': picker?.enhanced
+        })[field],
       replaceWith(next) {
         elements['#upload-selector'] = next
         elements[inputSelector] = next.input
@@ -283,8 +308,11 @@ test('replaces an expired picker with the fallback and enhances a recovered pick
   const picker = selector(recovered)
   const initFileUpload = vi.fn(() => {
     expect(recovered.instruction.hidden).toBe(false)
+    recovered.input.hidden = true
+    recovered.enhanced = enhancedPicker
   })
   const results = {
+    contains: () => false,
     replaceWith: vi.fn(),
     querySelectorAll: () => [],
     querySelector: () => ({ textContent: '0 documents uploaded' })
@@ -325,15 +353,24 @@ test('replaces an expired picker with the fallback and enhances a recovered pick
     )
   )
   initUploadDocuments(initFileUpload)
+  document.activeElement = initial.input
 
   await vi.advanceTimersByTimeAsync(3000)
   expect(elements['#upload-selector'].chooseFiles).toBe(fallback.chooseFiles)
   expect(elements[inputSelector]).toBeUndefined()
   expect(initFileUpload).not.toHaveBeenCalled()
+  expect(fallback.chooseFiles.focus).toHaveBeenCalledWith({
+    preventScroll: true
+  })
+  document.activeElement = fallback.chooseFiles
 
   await vi.advanceTimersByTimeAsync(6000)
   expect(elements[inputSelector]).toBe(recovered.input)
   expect(initFileUpload).toHaveBeenCalledExactlyOnceWith(picker)
+  expect(enhancedPicker.focus).toHaveBeenCalledExactlyOnceWith({
+    preventScroll: true
+  })
+  expect(recovered.input.focus).not.toHaveBeenCalled()
   expect(recovered.form.setAttribute).toHaveBeenCalledWith(
     'action',
     '/upload-and-scan/recovered'
@@ -358,7 +395,7 @@ test('keeps the user on the page with the wait error while selected files are st
   const page = setup()
   page.select(new File(['one'], 'catch.pdf'))
 
-  const submit = page.continueForm.trigger('submit')
+  const submit = page.submit(page.continueForm)
 
   expect(submit.preventDefault).toHaveBeenCalledOnce()
   expect(page.form.requestSubmit).toHaveBeenCalledOnce()
@@ -382,7 +419,7 @@ test('keeps the user on the page with the wait error while selected files are st
   expect(inline.children[1]).toBe(` ${wait}`)
   expect(document.title).toBe('Error: Supporting documents')
 
-  page.continueForm.trigger('submit')
+  page.submit(page.continueForm)
 
   expect(inline.remove).toHaveBeenCalledOnce()
   expect(page.heading.after).toHaveBeenCalledTimes(2)
@@ -392,11 +429,43 @@ test('keeps the user on the page with the wait error while selected files are st
 test('lets Save and continue submit when no files are uploading from this page', () => {
   const page = setup()
 
-  const submit = page.continueForm.trigger('submit')
+  const submit = page.submit(page.continueForm)
 
   expect(submit.preventDefault).not.toHaveBeenCalled()
   expect(page.errors.children).toEqual([])
   expect(document.title).toBe('Supporting documents')
+})
+
+function removalForm(path) {
+  return {
+    action: `/notification/upload-documents${path}`,
+    dataset: { uploadRemoval: '' }
+  }
+}
+
+test.each([
+  ['Remove', '/remove/upload-1/file-1'],
+  ['Discard', '/remove/upload-1']
+])('blocks %s only while a browser transfer is active', (_action, path) => {
+  const page = setup()
+  const form = removalForm(path)
+
+  expect(page.submit(form).preventDefault).not.toHaveBeenCalled()
+  expect(page.errors.children).toEqual([])
+
+  page.form.requestSubmit.mockImplementation(() => {
+    expect(page.submit(page.form).preventDefault).not.toHaveBeenCalled()
+  })
+  page.select(new File(['file'], 'catch.pdf'))
+  expect(page.form.requestSubmit).toHaveBeenCalledOnce()
+  expect(page.submit(form).preventDefault).toHaveBeenCalledOnce()
+
+  const [summary] = page.errors.children
+  expect(summary.focus).toHaveBeenCalledOnce()
+  const [inline] = page.heading.after.mock.calls[0]
+  expect(inline.children[1]).toBe(
+    ' Wait for all files to finish uploading before removing a file or discarding an upload'
+  )
 })
 
 test('updates the file list and announces each status change and the count without navigating', async () => {
@@ -587,7 +656,7 @@ test.each([
       replaceWith: vi.fn(),
       querySelectorAll: () => [fileCell('file-1', 'catch.pdf', 'Uploading')]
     }
-    const errors = { replaceWith: vi.fn() }
+    const errors = { innerHTML: '', replaceWith: vi.fn() }
     const progress = new FakeElement()
     const fields = {
       '#upload-results': results,
@@ -604,7 +673,10 @@ test.each([
       querySelectorAll: () => [fileCell('file-1', 'catch.pdf', 'Uploaded')]
     }
     const message = 'We could not start the upload. Try again.'
-    const updatedErrors = { querySelector: () => ({ textContent: message }) }
+    const updatedErrors = {
+      innerHTML: '<li>We could not start the upload. Try again.</li>',
+      querySelector: () => ({ textContent: message })
+    }
     vi.stubGlobal(
       'DOMParser',
       class {
@@ -638,12 +710,13 @@ test.each([
 )
 
 test.each([
-  [500, 'draft-1', true],
-  [503, 'draft-1', true],
-  [503, 'draft-2', false]
+  [500, 'draft-1', 'body', true],
+  [503, 'draft-1', 'controls', true],
+  [503, 'draft-1', 'outside', false],
+  [503, 'draft-2', 'body', false]
 ])(
-  'handles a %i restore failure for %s without applying errors from another draft',
-  async (status, responseJourneyId, applies) => {
+  'handles a %i restore failure for %s with focus in %s (focus summary: %s)',
+  async (status, responseJourneyId, focus, focusSummary) => {
     vi.useFakeTimers()
     vi.stubGlobal('window', { setTimeout })
     vi.stubGlobal(
@@ -654,9 +727,13 @@ test.each([
           : Promise.resolve(new Response('<html></html>', { status }))
       )
     )
-    const controls = { remove: vi.fn() }
-    const errors = { replaceWith: vi.fn() }
-    const summary = new FakeElement()
+    const activeElement = new FakeElement()
+    const controls = Object.assign(new FakeElement(), {
+      remove: vi.fn(),
+      contains: (element) => focus === 'controls' && element === activeElement
+    })
+    const errors = { replaceWith: vi.fn(), contains: () => false }
+    const summary = Object.assign(new FakeElement(), { hidden: false })
     summary.textContent =
       'We could not load your supporting documents. Refresh the page to try again.'
     const updatedErrors = { querySelector: () => summary }
@@ -666,6 +743,8 @@ test.each([
       'input[name="journeyId"]': { value: 'draft-1' }
     }
     stubDocument((selector) => fields[selector])
+    document.activeElement = activeElement
+    document.body = focus === 'body' ? activeElement : new FakeElement()
     document.querySelectorAll = () =>
       controls.remove.mock.calls.length
         ? []
@@ -691,11 +770,12 @@ test.each([
 
     await vi.advanceTimersByTimeAsync(3000)
 
+    const applies = responseJourneyId === 'draft-1'
     expect(errors.replaceWith.mock.calls).toEqual(
       applies ? [[updatedErrors]] : []
     )
     expect(controls.remove).toHaveBeenCalledTimes(applies ? 1 : 0)
-    expect(summary.focus).toHaveBeenCalledTimes(applies ? 1 : 0)
+    expect(summary.focus).toHaveBeenCalledTimes(focusSummary ? 1 : 0)
     expect(vi.getTimerCount()).toBe(applies ? 0 : 1)
   }
 )
@@ -704,7 +784,10 @@ function setupResultsRefresh({
   focus,
   empty = false,
   disabled = false,
-  missing = false
+  missing = false,
+  activeElement,
+  oldErrors,
+  newErrors
 }) {
   vi.useFakeTimers()
   vi.stubGlobal('window', { setTimeout })
@@ -727,6 +810,7 @@ function setupResultsRefresh({
   }
   const sortButton = { focus: vi.fn(), closest: () => null }
   const heading = { focus: vi.fn() }
+  const pageHeading = { focus: vi.fn() }
   const active = {
     container: oldContainer,
     remove: { form: oldForm, closest: () => null },
@@ -734,7 +818,7 @@ function setupResultsRefresh({
     outside: { closest: () => null }
   }[focus]
   const results = {
-    contains: (element) => element !== active || focus !== 'outside',
+    contains: (element) => element === active && focus !== 'outside',
     querySelector: (selector) =>
       selector === '.app-upload-table-container' ? oldContainer : null,
     querySelectorAll: () => [],
@@ -758,11 +842,13 @@ function setupResultsRefresh({
   }
   const fields = {
     '#upload-results': results,
+    '#upload-errors': oldErrors,
+    '#supporting-documents-heading': pageHeading,
     '[data-upload-progress]': new FakeElement(),
     'input[name="journeyId"]': { value: 'draft-1' }
   }
   stubDocument((selector) => fields[selector])
-  document.activeElement = active
+  document.activeElement = activeElement ?? active
   document.querySelectorAll = () => [
     { dataset: { uploadStatusId: 'upload-1', fileStatuses: 'pending' } }
   ]
@@ -774,6 +860,7 @@ function setupResultsRefresh({
           querySelector: (selector) =>
             ({
               '#upload-results': updated,
+              '#upload-errors': newErrors,
               'input[name="journeyId"]': { value: 'draft-1' }
             })[selector]
         }
@@ -781,7 +868,7 @@ function setupResultsRefresh({
     }
   )
   initUploadDocuments()
-  return { newContainer, button, sortButton, heading }
+  return { newContainer, button, sortButton, heading, pageHeading }
 }
 
 test.each([
@@ -834,6 +921,71 @@ test('does not steal focus from outside the refreshed results', async () => {
   expect(page.heading.focus).not.toHaveBeenCalled()
   expect(page.newContainer.focus).not.toHaveBeenCalled()
 })
+
+function errorRegion(summary, link, markup) {
+  return {
+    innerHTML: markup,
+    contains: (element) => element === summary || element === link,
+    querySelector: (selector) =>
+      ({
+        '.govuk-error-summary': summary,
+        li: link
+      })[selector],
+    replaceWith: vi.fn()
+  }
+}
+
+test.each([
+  ['summary', '#supporting-document', 'summary'],
+  ['link', '#supporting-document', 'link'],
+  ['link', '#choose-files', 'link'],
+  ['link', '#choose-files', 'summary', { hidden: true }],
+  ['link', null, 'heading'],
+  ['outside', '#supporting-document', 'outside'],
+  ['link', '#supporting-document', 'unchanged']
+])(
+  'restores %s focus after an error refresh to %s (%s)',
+  async (focus, href, target, linkState) => {
+    const oldSummary = new FakeElement()
+    const oldLink = Object.assign(new FakeElement(), {
+      textContent: 'Choose your files'
+    })
+    oldLink.setAttribute('href', '#supporting-document')
+    const summary = Object.assign(new FakeElement(), { hidden: false })
+    const link = Object.assign(new FakeElement(), {
+      hidden: false,
+      textContent: oldLink.textContent,
+      getAttribute: (name) => (name === 'href' ? href : null),
+      ...linkState
+    })
+    oldLink.getAttribute = (name) => oldLink.attributes.get(name)
+    summary.querySelectorAll = () => [link]
+    const oldErrors = errorRegion(oldSummary, oldLink, 'before')
+    const unchanged = target === 'unchanged'
+    const newErrors = errorRegion(
+      href && summary,
+      href && link,
+      unchanged ? 'before' : 'after'
+    )
+    const { pageHeading } = setupResultsRefresh({
+      focus: 'outside',
+      activeElement: { summary: oldSummary, link: oldLink }[focus],
+      oldErrors,
+      newErrors
+    })
+
+    await vi.advanceTimersByTimeAsync(3000)
+
+    expect(oldErrors.replaceWith.mock.calls).toEqual(
+      unchanged ? [] : [[newErrors]]
+    )
+    expect(summary.focus).toHaveBeenCalledTimes(target === 'summary' ? 1 : 0)
+    expect(link.focus).toHaveBeenCalledTimes(target === 'link' ? 1 : 0)
+    expect(pageHeading.focus).toHaveBeenCalledTimes(
+      target === 'heading' ? 1 : 0
+    )
+  }
+)
 
 test('keeps checking a slow scan without asking for a reload until the upload expires', async () => {
   vi.useFakeTimers()

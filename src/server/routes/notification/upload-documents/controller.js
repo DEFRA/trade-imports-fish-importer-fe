@@ -252,6 +252,15 @@ function documentSet(request, record) {
   }
 }
 
+function selectionTime(batch) {
+  const time = Date.parse(batch.files?.[0]?.uploadStartedAt)
+  return Number.isNaN(time) ? Number.MAX_SAFE_INTEGER : time
+}
+
+function bySelectionTime(a, b) {
+  return selectionTime(a) - selectionTime(b)
+}
+
 function restoredRecords(documents) {
   const batches = new Map()
   for (const { uploadId, fileId, filename, uploadStartedAt } of documents) {
@@ -271,13 +280,7 @@ function restoredRecords(documents) {
       uploadStartedAt
     })
   }
-  const selectionTime = (batch) => {
-    const time = Date.parse(batch.files[0].uploadStartedAt)
-    return Number.isNaN(time) ? Number.MAX_SAFE_INTEGER : time
-  }
-  return [...batches.values()].sort(
-    (a, b) => selectionTime(a) - selectionTime(b)
-  )
+  return [...batches.values()].sort(bySelectionTime)
 }
 
 // The FE cache is short-lived, so rows attached in earlier visits come back from the BE.
@@ -490,6 +493,7 @@ function renderUploadPage(
     uploads: records
       .filter(({ status }) => status !== 'initiated')
       .filter((record) => !allRemoved(record))
+      .sort(bySelectionTime)
       .map((record) => ({
         ...record,
         files: visibleFiles(record).map((file) => ({
