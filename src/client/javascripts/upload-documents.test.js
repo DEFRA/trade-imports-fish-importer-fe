@@ -236,6 +236,10 @@ test('preserves every transferring preview through earlier-batch polling until t
   expect(initial.filenames()).toEqual(filenames)
 
   await vi.advanceTimersByTimeAsync(3000)
+  expect(fetch).toHaveBeenCalledWith(
+    '/notification/upload-documents',
+    expect.objectContaining({ headers: { 'x-upload-results-only': '1' } })
+  )
   expect(earlier.filenames()).toEqual(filenames)
   expect(earlier.querySelector(tableSelector).hidden).toBe(false)
 
@@ -259,7 +263,8 @@ test('replaces an expired picker with the fallback and enhances a recovered pick
     '[data-module="govuk-file-upload"]',
     '[data-upload-submit]',
     '#upload-on-selection-hint',
-    '[data-upload-started-at]'
+    '[data-upload-started-at]',
+    '[data-upload-preview]'
   ]
   function selector(picker) {
     return {
@@ -539,6 +544,10 @@ test.each([
 
     await vi.advanceTimersByTimeAsync(3000)
 
+    expect(fetch).toHaveBeenCalledWith(
+      '/notification/upload-documents',
+      expect.objectContaining({ headers: { 'x-upload-picker': 'old' } })
+    )
     expect(form.action).toBe(expectedAction)
     expect(form.dataset.uploadBatchId).toBe(
       expectedAction === '/upload-and-scan/new' ? 'new' : 'old'

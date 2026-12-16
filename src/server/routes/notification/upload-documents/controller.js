@@ -401,12 +401,35 @@ function displayFileStatus(record, file) {
   return record.status === 'ready' ? 'uploaded' : file.status
 }
 
-// An overlapping request may already have opened an upload; its unused session simply expires.
 function addInitiatedUpload(request, batch) {
-  return updateUploads(request, (records) =>
-    records.some(({ status }) => status === 'initiated')
-      ? records
-      : [...records, batch]
+  return updateUploads(request, (records) => [...records, batch])
+}
+
+async function pruneMissingPickers(request, records) {
+  const now = Date.now()
+  const candidates = records.filter(
+    (record) =>
+      record.status === 'initiated' &&
+      now - Date.parse(record.startedAt) > uploadExpiryMs
+  )
+  // CDP can still report "initiated" while reading the multipart request.
+  const missing = new Set(
+    (
+      await Promise.all(
+        candidates.map(async (record) => {
+          const { status } = await fetchUploadUpdate(request, record)
+          return status === 'lost' ? record.uploadId : null
+        })
+      )
+    ).filter(Boolean)
+  )
+  if (!missing.size) {
+    return records
+  }
+  return updateUploads(request, (latest) =>
+    latest.filter(
+      (record) => record.status !== 'initiated' || !missing.has(record.uploadId)
+    )
   )
 }
 
@@ -437,6 +460,7 @@ function renderUploadPage(
     errorHref: summaryErrorHref = '#supporting-documents',
     fileSelectorError,
     tableError,
+    openUpload,
     restoreFailed = false
   } = {}
 ) {
@@ -444,7 +468,6 @@ function renderUploadPage(
     (record) => inProgress(record) || record.pendingRemovalFileIds?.length
   )
   const stuck = records.some(blocksSave)
-  const openUpload = records.find(({ status }) => status === 'initiated')
   const error = fileSelectorError ?? tableError ?? summaryError
   // Link the summary to whichever file control is on the page (Decision 17),
   // or to the inline error above the table (Decision 14).
@@ -618,7 +641,7 @@ export const uploadDocumentsController = retryableOnContention({
 
     const now = Date.now()
     const isExpired = (record) =>
-      canCheck(record) &&
+      record.status === 'pending' &&
       now - Date.parse(record.uploadedAt ?? record.startedAt) > uploadExpiryMs
     if (records.some(isExpired)) {
       records = await updateUploads(request, (latest) =>
@@ -627,12 +650,17 @@ export const uploadDocumentsController = retryableOnContention({
         )
       )
     }
+    records = await pruneMissingPickers(request, records)
     records = await attachUploads(request, records)
 
-    if (!records.some(({ status }) => status === 'initiated')) {
-      let batch
+    // A results refresh can keep the picker already held by this page, not another tab's.
+    const pickerId = request.headers['x-upload-picker']
+    let openUpload = records.find(
+      (record) => record.status === 'initiated' && record.uploadId === pickerId
+    )
+    if (!openUpload && request.headers['x-upload-results-only'] !== '1') {
       try {
-        batch = await newUpload(request)
+        openUpload = await newUpload(request)
       } catch (error) {
         request.logger.error(
           { err: error },
@@ -642,11 +670,11 @@ export const uploadDocumentsController = retryableOnContention({
           statusCodes.serviceUnavailable
         )
       }
-      records = await addInitiatedUpload(request, batch)
+      records = await addInitiatedUpload(request, openUpload)
     }
     return resumed.removalFailed
-      ? removalFailurePage(h, request, records)
-      : renderUploadPage(h, request, records)
+      ? removalFailurePage(h, request, records, openUpload)
+      : renderUploadPage(h, request, records, { openUpload })
   }
 })
 
@@ -656,43 +684,33 @@ export const initiateUploadController = retryableOnContention({
     if (prerequisite) {
       return prerequisite
     }
+    if (!request.headers.accept?.includes('application/json')) {
+      // The redirected page allocates its own picker; don't allocate one that no form will use.
+      return h.redirect(pagePath).code(statusCodes.seeOther)
+    }
     const { records, restoreFailure } = await loadUploads(request)
     if (restoreFailure) {
-      if (request.headers.accept?.includes('application/json')) {
-        return h
-          .response({ message: restoreFailure.error })
-          .type('application/json')
-          .code(restoreFailure.statusCode)
-      }
-      return restoreFailurePage(h, request, restoreFailure)
+      return h
+        .response({ message: restoreFailure.error })
+        .type('application/json')
+        .code(restoreFailure.statusCode)
     }
-    let batch = records.find(({ status }) => status === 'initiated')
-    if (!batch) {
-      try {
-        batch = await newUpload(request)
-      } catch (error) {
-        request.logger.error(
-          { err: error },
-          'Failed to initiate supporting document upload'
-        )
-        if (!request.headers.accept?.includes('application/json')) {
-          return renderUploadPage(h, request, records, initiationFailure).code(
-            statusCodes.serviceUnavailable
-          )
-        }
-        return h
-          .response({ message: initiationFailureMessage })
-          .type('application/json')
-          .code(statusCodes.internalServerError)
-      }
-      batch = (await addInitiatedUpload(request, batch)).find(
-        ({ status }) => status === 'initiated'
+    let batch
+    try {
+      batch = await newUpload(request)
+    } catch (error) {
+      request.logger.error(
+        { err: error },
+        'Failed to initiate supporting document upload'
       )
+      return h
+        .response({ message: initiationFailureMessage })
+        .type('application/json')
+        .code(statusCodes.internalServerError)
     }
-    if (request.headers.accept?.includes('application/json')) {
-      return h.response({ uploadUrl: batch.uploadUrl }).code(statusCodes.ok)
-    }
-    return h.redirect(pagePath).code(statusCodes.seeOther)
+    await pruneMissingPickers(request, records)
+    await addInitiatedUpload(request, batch)
+    return h.response({ uploadUrl: batch.uploadUrl }).code(statusCodes.ok)
   }
 })
 
@@ -752,9 +770,10 @@ function withRemovedFileIds(record, fileIds) {
   }
 }
 
-function removalFailurePage(h, request, records) {
+function removalFailurePage(h, request, records, openUpload) {
   return renderUploadPage(h, request, records, {
-    error: removalFailureMessage
+    error: removalFailureMessage,
+    openUpload
   }).code(statusCodes.serviceUnavailable)
 }
 

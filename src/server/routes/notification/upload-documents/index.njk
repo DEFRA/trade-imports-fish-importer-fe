@@ -81,6 +81,14 @@
           <input type="hidden" name="uploadStartedAt" value="" data-upload-started-at>
           {{ govukButton({ text: "Upload documents", attributes: { "data-upload-submit": "" } }) }}
         </form>
+        <template data-upload-preview>
+          <tr class="govuk-table__row" data-selected-file>
+            <th scope="row" class="govuk-table__header app-upload-file-name"></th>
+            <td class="govuk-table__cell">{{ govukTag({ text: "Uploading", classes: "govuk-tag--purple" }) }}</td>
+            <td class="govuk-table__cell" data-upload-date></td>
+            <td class="govuk-table__cell {{ actionColumnClasses }}"></td>
+          </tr>
+        </template>
       {% else %}
         <p class="govuk-hint">{{ uploadHint }}</p>
         <form method="post" action="/notification/upload-documents/initiate">
@@ -159,16 +167,6 @@
       }) }}
       </div>
 
-      {% if uploadUrl %}
-        <template data-upload-preview>
-          <tr class="govuk-table__row" data-selected-file>
-            <th scope="row" class="govuk-table__header app-upload-file-name"></th>
-            <td class="govuk-table__cell">{{ govukTag({ text: "Uploading", classes: "govuk-tag--purple" }) }}</td>
-            <td class="govuk-table__cell" data-upload-date></td>
-            <td class="govuk-table__cell {{ actionColumnClasses }}"></td>
-          </tr>
-        </template>
-      {% endif %}
       {% if hasPending %}
         <p class="govuk-body" data-upload-poll-message role="status"></p>
         <noscript>
