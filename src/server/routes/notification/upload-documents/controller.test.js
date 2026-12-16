@@ -1411,7 +1411,7 @@ describe('upload supporting documents routes', () => {
     expectFileSelectorError(response, message)
   })
 
-  test('shows the inline error on the disabled file selector when saving while uploads are unavailable', async () => {
+  test('links the error to the upload section heading when saving while uploads are unavailable', async () => {
     const jar = {}
     const journeyId = await saveTransportAndCommodity(jar)
     const defaultFetch = fetch.getMockImplementation()
@@ -1443,9 +1443,11 @@ describe('upload supporting documents routes', () => {
     expect(response.statusCode).toBe(400)
     expectUploadPageWithError(response, message)
     const $ = load(response.payload)
+    // A disabled control cannot take focus, so the link goes to the section heading instead.
     expect($('#upload-errors .govuk-error-summary__list a').attr('href')).toBe(
-      '#supporting-document'
+      '#documents-to-upload'
     )
+    expect($('#documents-to-upload').attr('tabindex')).toBe('-1')
     expect($('#supporting-document-error').text().trim()).toBe(
       `Error: ${message}`
     )
@@ -1453,6 +1455,13 @@ describe('upload supporting documents routes', () => {
     expect($('.govuk-notification-banner__heading').text().trim()).toBe(
       'We could not start the upload. Try again.'
     )
+    // The error summary takes focus on load, so the banner must not take it too.
+    expect($('#upload-errors .govuk-error-summary').attr('data-module')).toBe(
+      'govuk-error-summary'
+    )
+    expect(
+      $('.govuk-notification-banner').attr('data-disable-auto-focus')
+    ).toBe('true')
   })
 
   test('redirects uploads and save before commodity details are saved', async () => {
