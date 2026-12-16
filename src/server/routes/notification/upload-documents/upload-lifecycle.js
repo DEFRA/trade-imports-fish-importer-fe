@@ -102,31 +102,33 @@ export function addInitiatedUpload(request, batch) {
   return updateUploads(request, (records) => [...records, batch])
 }
 
-export async function pruneMissingPickers(request, records) {
+export async function refreshPickers(request, records, recover = false) {
   const now = Date.now()
+  const old = (record) => now - Date.parse(record.startedAt) > uploadExpiryMs
   const candidates = records.filter(
-    (record) =>
-      record.status === 'initiated' &&
-      now - Date.parse(record.startedAt) > uploadExpiryMs
+    (record) => record.status === 'initiated' && (recover || old(record))
   )
+  const updates = await fetchUpdates(request, candidates)
   // CDP can still report "initiated" while reading the multipart request.
-  const missing = new Set(
-    (
-      await Promise.all(
-        candidates.map(async (record) => {
-          const { status } = await fetchUploadUpdate(request, record)
-          return status === 'lost' ? record.uploadId : null
-        })
-      )
-    ).filter(Boolean)
-  )
-  if (!missing.size) {
+  for (const record of candidates) {
+    const { status } = updates.get(record.uploadId)
+    const missing = status === 'lost' && old(record)
+    const submitted = status === 'pending' || status === 'ready'
+    if (!missing && !(recover && submitted)) {
+      updates.delete(record.uploadId)
+    }
+  }
+  if (!updates.size) {
     return records
   }
   return updateUploads(request, (latest) =>
-    latest.filter(
-      (record) => record.status !== 'initiated' || !missing.has(record.uploadId)
-    )
+    latest.flatMap((record) => {
+      const update = updates.get(record.uploadId)
+      if (!update || record.status !== 'initiated') {
+        return record
+      }
+      return update.status === 'lost' ? [] : mergeUpdate(record, update)
+    })
   )
 }
 
@@ -136,26 +138,51 @@ export function canCheck({ status }) {
 
 async function fetchUploadUpdate(request, record, returned) {
   try {
-    const update = classifyUploadStatus(
-      await getUploadStatus(record.statusUrl),
-      record.uploadedAt ??
-        (returned ? new Date(request.info.received).toISOString() : null)
-    )
+    const result = await getUploadStatus(record.statusUrl)
+    const update = classifyUploadStatus(result)
     if (
       update.status === 'initiated' &&
       (returned || record.status === 'pending')
     ) {
-      return { status: 'ready', files: [], statusFailure: false }
+      update.status = 'ready'
+      update.files = []
     }
-    return { ...update, statusFailure: false }
+    return {
+      ...update,
+      statusFailure: false,
+      emptyTime: result.form?.uploadStartedAt === '',
+      observedAt: new Date(
+        returned ? request.info.received : Date.now()
+      ).toISOString()
+    }
   } catch (error) {
     request.logger.error({ err: error }, 'Failed to check upload status')
-    return { statusFailure: true, ...(returned && { status: 'pending' }) }
+    return {
+      statusFailure: true,
+      ...(returned && {
+        status: 'pending',
+        observedAt: new Date(request.info.received).toISOString()
+      })
+    }
   }
 }
 
-async function refreshUploads(request, batches, returned = false) {
-  const updates = new Map(
+function mergeUpdate(record, { observedAt, emptyTime, ...update }) {
+  const updated = { ...record, ...update }
+  if (updated.status === 'pending' || updated.status === 'ready') {
+    updated.uploadedAt ??= observedAt
+    if (emptyTime) {
+      updated.files = update.files.map((file) => ({
+        ...file,
+        uploadStartedAt: updated.uploadedAt
+      }))
+    }
+  }
+  return updated
+}
+
+async function fetchUpdates(request, batches, returned = false) {
+  return new Map(
     await Promise.all(
       batches.map(async (batch) => [
         batch.uploadId,
@@ -163,17 +190,17 @@ async function refreshUploads(request, batches, returned = false) {
       ])
     )
   )
+}
+
+async function refreshUploads(request, batches, returned = false) {
+  const updates = await fetchUpdates(request, batches, returned)
   return updateUploads(request, (records) =>
     records.map((record) => {
       const update = updates.get(record.uploadId)
       if (!update || !canCheck(record)) {
         return record
       }
-      const updated = { ...record, ...update }
-      if (updated.status === 'pending' || updated.status === 'ready') {
-        updated.uploadedAt ??= new Date(request.info.received).toISOString()
-      }
-      return updated
+      return mergeUpdate(record, update)
     })
   )
 }
@@ -228,6 +255,13 @@ export async function refreshPageUploads(request, records) {
   const checked = await checkReturnedUploads(request, records)
   const refreshed = await refreshRemovedBatches(request, checked)
   const expired = await expirePending(request, refreshed)
-  const current = await pruneMissingPickers(request, expired)
+  const { returnId, uploadId, check } = request.query
+  const recover =
+    !returnId &&
+    !uploadId &&
+    !check &&
+    !request.headers['x-upload-picker'] &&
+    !request.headers['x-upload-results-only']
+  const current = await refreshPickers(request, expired, recover)
   return attachUploads(request, current)
 }

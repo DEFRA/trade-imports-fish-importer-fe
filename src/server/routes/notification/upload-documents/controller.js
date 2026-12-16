@@ -8,8 +8,8 @@ import {
   addInitiatedUpload,
   attachUploads,
   canCheck,
-  pruneMissingPickers,
   refreshPageUploads,
+  refreshPickers,
   refreshRemovedBatches,
   refreshUpload
 } from './upload-lifecycle.js'
@@ -179,7 +179,7 @@ export const initiateUploadController = retryableOnContention({
         .type(jsonContentType)
         .code(statusCodes.internalServerError)
     }
-    await pruneMissingPickers(request, records)
+    await refreshPickers(request, records)
     await addInitiatedUpload(request, batch)
     return h.response({ uploadUrl: batch.uploadUrl }).code(statusCodes.ok)
   }
