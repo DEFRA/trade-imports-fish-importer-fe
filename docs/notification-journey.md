@@ -155,6 +155,8 @@ The [receipt](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/
 
 The receipt labels the document references as examples on screen and in print. It uses the entire [FISB-58 document list](document-summary.md), not a review page, session snapshot or saved upload history. The receipt shows Catch Certificate, Processing Statement and Non-Manipulation declaration. “Not provided” means an optional type is absent. A document of a known type without a readable reference shows “Reference unavailable”. **Other supporting documents** are deferred on screen and in print until per-notification uploads are available.
 
+The saved `notification.responsibleParty` determines whether the receipt shows the agent or importer contact. If it is absent, the receipt uses the creator's recorded role, defaulting to importer when neither is recorded.
+
 The receipt shows two species rows initially and uses a native Show more/less control for any additional rows. The [browser enhancements](client-assets.md#submitted-receipt) add disclosures only for document references that do not fit and Save or print buttons that open the browser's print dialogue. **View submitted notification** appears below the print actions as a placeholder button with no destination. There is no Back link to the declaration or option to edit or resubmit. **Return to your notifications** is deferred until the organisation-scoped dashboard list exists.
 
 ## Notification API client
