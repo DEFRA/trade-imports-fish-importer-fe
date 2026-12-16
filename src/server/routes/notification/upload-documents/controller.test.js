@@ -279,6 +279,12 @@ describe('upload supporting documents routes', () => {
         .toArray()
         .map((heading) => $(heading).text().trim())
     ).toEqual(['Documents to upload', 'Uploaded documents', 'After you upload'])
+    // As in the designs, the table and its heading appear only once there is a row.
+    expect($('[data-uploaded-documents]').attr('hidden')).toBe('hidden')
+    expect($('[data-uploaded-documents] #supporting-documents')).toHaveLength(1)
+    expect($('#uploaded-documents-count').text().trim()).toBe(
+      '0 documents uploaded'
+    )
     expect($.text()).toContain(
       'The Port Health Authority may ask for additional information if further evidence is needed.'
     )
@@ -2242,6 +2248,7 @@ describe('upload supporting documents routes', () => {
 
       expect(documentSetCalls()).toHaveLength(1)
       expect(page.statuses()).toEqual(['Uploaded'])
+      expect(page.$('[data-uploaded-documents]').attr('hidden')).toBeUndefined()
     })
 
     test.each([

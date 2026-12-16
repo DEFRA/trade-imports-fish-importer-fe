@@ -108,6 +108,7 @@
       <div id="upload-results" data-known-uploads="{{ knownUploadIds | dump }}">
       <p class="govuk-body" id="uploaded-documents-count">{{ uploadedCount }}</p>
 
+      <div data-uploaded-documents{% if not uploads.length %} hidden{% endif %}>
       <h2 class="govuk-heading-m" id="supporting-documents" tabindex="-1">Uploaded documents</h2>
       {% set rows = [] %}
       {% for upload in uploads %}
@@ -156,6 +157,7 @@
         ],
         rows: rows
       }) }}
+      </div>
       </div>
 
       {% if hasPending %}
