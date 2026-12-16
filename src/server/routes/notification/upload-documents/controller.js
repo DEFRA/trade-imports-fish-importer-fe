@@ -674,7 +674,8 @@ async function discardUpload(request, h, loadedRecords, uploadId) {
     records = await attachUploads(
       request,
       records,
-      (record) => record === batch
+      (record) => record === batch,
+      { allowExhausted: true }
     )
     batch = records.find((record) => record.uploadId === uploadId)
     if (batch && !batch.saved) {
