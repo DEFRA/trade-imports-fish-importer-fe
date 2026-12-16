@@ -3,6 +3,7 @@ import { config } from '#/config/config.js'
 import { FileStatus } from '#/server/common/constants/file-status.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { UploadStatus } from '#/server/common/constants/upload-status.js'
+import { isCredentialFreeHttpUrl } from '#/server/common/helpers/is-credential-free-http-url.js'
 
 export const acceptedMimeTypes = ['application/pdf', 'image/jpeg', 'image/png']
 const requestTimeoutMs = 10000
@@ -58,11 +59,7 @@ export async function initiateUpload(
     throw new Error('CDP Uploader initiate returned an incomplete response')
   }
   const statusUrl = new URL(result.statusUrl, initiateUrl)
-  if (
-    !['http:', 'https:'].includes(statusUrl.protocol) ||
-    statusUrl.username ||
-    statusUrl.password
-  ) {
+  if (!isCredentialFreeHttpUrl(statusUrl)) {
     throw new Error('CDP Uploader initiate returned an invalid status URL')
   }
   // On CDP the browser posts to /upload-and-scan on our own hostname; locally it posts to the uploader directly.

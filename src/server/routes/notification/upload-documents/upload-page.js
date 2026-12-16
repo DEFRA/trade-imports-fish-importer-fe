@@ -172,6 +172,16 @@ export function renderUploadPage(h, request, records, options = {}) {
   })
 }
 
+export function saveFailurePage(h, request, records) {
+  return renderUploadPage(h, request, records, {
+    error: saveFailureMessage
+  }).code(statusCodes.serviceUnavailable)
+}
+
+export function redirectToPage(h) {
+  return h.redirect(pagePath).code(statusCodes.seeOther)
+}
+
 export function removalFailurePage(h, request, records, openUpload) {
   return renderUploadPage(h, request, records, {
     error: removalFailureMessage,
