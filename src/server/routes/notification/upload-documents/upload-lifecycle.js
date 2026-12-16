@@ -13,7 +13,8 @@ import {
   uploads
 } from './upload-state.js'
 
-const uploadExpiryMs = 10 * 60 * 1000
+// Unused pickers older than this are pruned once CDP says the session is missing.
+const pickerStaleMs = 10 * 60 * 1000
 
 export async function refreshRemovedBatches(request, records) {
   const batches = records.filter(
@@ -104,7 +105,7 @@ export function addInitiatedUpload(request, batch) {
 
 export async function refreshPickers(request, records, recover = false) {
   const now = Date.now()
-  const old = (record) => now - Date.parse(record.startedAt) > uploadExpiryMs
+  const old = (record) => now - Date.parse(record.startedAt) > pickerStaleMs
   const candidates = records.filter(
     (record) => record.status === 'initiated' && (recover || old(record))
   )
@@ -236,25 +237,9 @@ async function checkReturnedUploads(request, records) {
   return records
 }
 
-async function expirePending(request, records) {
-  const now = Date.now()
-  const isExpired = (record) =>
-    record.status === 'pending' &&
-    now - Date.parse(record.uploadedAt ?? record.startedAt) > uploadExpiryMs
-  if (!records.some(isExpired)) {
-    return records
-  }
-  return updateUploads(request, (latest) =>
-    latest.map((record) =>
-      isExpired(record) ? { ...record, status: 'expired' } : record
-    )
-  )
-}
-
 export async function refreshPageUploads(request, records) {
   const checked = await checkReturnedUploads(request, records)
   const refreshed = await refreshRemovedBatches(request, checked)
-  const expired = await expirePending(request, refreshed)
   const { returnId, uploadId, check } = request.query
   const recover =
     !returnId &&
@@ -262,6 +247,6 @@ export async function refreshPageUploads(request, records) {
     !check &&
     !request.headers['x-upload-picker'] &&
     !request.headers['x-upload-results-only']
-  const current = await refreshPickers(request, expired, recover)
+  const current = await refreshPickers(request, refreshed, recover)
   return attachUploads(request, current)
 }
