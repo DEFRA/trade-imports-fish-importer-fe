@@ -336,6 +336,9 @@ describe('upload supporting documents routes', () => {
     expect($preview('.govuk-tag').hasClass('govuk-tag--purple')).toBe(true)
     expect($preview('[data-upload-date]')).toHaveLength(1)
     expect($preview('button')).toHaveLength(0)
+    expect(
+      $('form[data-upload-wait-message]').attr('data-upload-wait-message')
+    ).toBe('Wait for all files to finish uploading before continuing')
     expect($('input[name="journeyId"]').val()).toBe(journeyId)
     expect(
       $('table th[scope="col"]')

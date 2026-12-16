@@ -197,7 +197,7 @@
       <p class="govuk-body">We'll analyse your documents and extract information where possible.</p>
       <p class="govuk-body">You'll be able to check and confirm the information used is correct before submitting your import notification.</p>
 
-      <form method="post" action="/notification/upload-documents">
+      <form method="post" action="/notification/upload-documents" data-upload-wait-message="{{ uploadingMessage }}">
         <input type="hidden" name="crumb" value="{{ crumb }}">
         <input type="hidden" name="journeyId" value="{{ journeyId }}">
         {{ govukButton({ text: "Save and continue" }) }}
