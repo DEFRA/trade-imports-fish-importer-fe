@@ -7,9 +7,6 @@ const serviceUnavailableStatus = 503
 const fastChecks = 20
 const fastCheckDelayMs = 3000
 const slowCheckDelayMs = 10000
-// Uploads expire on the server after 10 minutes; a final refresh after that shows the expiry.
-const pollingLimitMinutes = 11
-const pollingLimitMs = pollingLimitMinutes * 60 * 1000
 
 function readResults(page, response, journeyId) {
   const errors = page.querySelector('#upload-errors')
@@ -77,7 +74,6 @@ export function initStatusPolling(refreshResults) {
   }
 
   const journeyId = document.querySelector(journeyField)?.value
-  const pollingStartedAt = Date.now()
   let checks = 0
 
   async function refresh() {
@@ -100,22 +96,10 @@ export function initStatusPolling(refreshResults) {
     if (!pending.length) {
       return
     }
-    if (Date.now() - pollingStartedAt < pollingLimitMs) {
-      window.setTimeout(
-        checkStatuses,
-        checks < fastChecks ? fastCheckDelayMs : slowCheckDelayMs
-      )
-      return
-    }
-    try {
-      await refresh()
-    } catch (error) {
-      console.warn('Could not refresh supporting document status', error)
-    }
-    if ([...pending].some((item) => item.dataset.uploadRemoved === undefined)) {
-      document.querySelector('[data-upload-poll-message]').textContent =
-        'Your files are still uploading. Reload the page to check again.'
-    }
+    window.setTimeout(
+      checkStatuses,
+      checks < fastChecks ? fastCheckDelayMs : slowCheckDelayMs
+    )
   }
   window.setTimeout(checkStatuses, fastCheckDelayMs)
 }

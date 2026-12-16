@@ -14,8 +14,7 @@
   removing: { text: "Removing", classes: "govuk-tag--grey" },
   rejected: { text: "Rejected", classes: "govuk-tag--red" },
   ready: { text: "Not uploaded", classes: "govuk-tag--grey" },
-  lost: { text: "Lost", classes: "govuk-tag--red" },
-  expired: { text: "Expired", classes: "govuk-tag--red" }
+  lost: { text: "Lost", classes: "govuk-tag--red" }
 } %}
 
 {% block beforeContent %}
@@ -120,7 +119,7 @@
       {% for upload in uploads %}
         {% set files = upload.files if upload.files.length else [{ filename: "File details unavailable", status: upload.status }] %}
         {% for file in files %}
-          {% set status = upload.status if upload.status in ["lost", "expired"] else file.status %}
+          {% set status = upload.status if upload.status == "lost" else file.status %}
           {% set actionCell %}
             {% if (upload.status == "ready" and upload.files.length) or (upload.status == "pending" and file.fileId) %}
               <form method="post" action="/notification/upload-documents/remove/{{ upload.uploadId | urlencode }}{% if file.fileId %}/{{ file.fileId | urlencode }}{% endif %}" data-upload-removal>
@@ -169,7 +168,6 @@
       </div>
 
       {% if hasPending %}
-        <p class="govuk-body" data-upload-poll-message role="status"></p>
         <noscript>
           <form method="get" action="/notification/upload-documents">
             <input type="hidden" name="draftId" value="{{ journeyId }}">

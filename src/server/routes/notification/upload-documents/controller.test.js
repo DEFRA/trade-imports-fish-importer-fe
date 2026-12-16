@@ -508,32 +508,81 @@ describe('upload supporting documents routes', () => {
     ])
   })
 
-  test('marks old uploads expired and saves the changed status', async () => {
+  test('keeps a slow scan Uploading past 10 minutes and attaches it when it passes', async () => {
     const jar = {}
     const journeyId = await saveTransportAndCommodity(jar)
+    const startedAt = new Date(Date.now() - 11 * 60 * 1000).toISOString()
     await server.app.supportingDocumentUploads.set(journeyId, [
       {
-        uploadId: 'old-upload',
+        uploadId: 'slow-upload',
         status: 'pending',
-        startedAt: new Date(Date.now() - 11 * 60 * 1000).toISOString()
+        statusUrl: `${uploaderBaseUrl}/status/slow-upload`,
+        startedAt,
+        uploadedAt: startedAt,
+        files: [
+          {
+            ...catchCertificate,
+            status: 'pending',
+            uploadStartedAt: startedAt
+          }
+        ]
       }
     ])
+    const get = () =>
+      server.inject({
+        method: 'GET',
+        url,
+        auth,
+        headers: { cookie: cookieHeader(jar) }
+      })
 
-    const response = await server.inject({
-      method: 'GET',
+    const page = await get()
+    expect(page.statusCode).toBe(200)
+    expect(load(page.payload)('table tbody .govuk-tag').text().trim()).toBe(
+      'Uploading'
+    )
+
+    const blocked = await server.inject({
+      method: 'POST',
       url,
+      auth,
+      headers: { cookie: cookieHeader(jar) },
+      payload: {
+        crumb: load(page.payload)('input[name="crumb"]').val(),
+        journeyId
+      }
+    })
+    expect(blocked.statusCode).toBe(400)
+
+    fetch.mockResolvedValueOnce(
+      Response.json({
+        uploadStatus: 'ready',
+        form: {
+          uploadStartedAt: startedAt,
+          file: { ...catchCertificate, fileStatus: 'complete' }
+        }
+      })
+    )
+    const polled = await server.inject({
+      method: 'GET',
+      url: `${url}/status/slow-upload`,
       auth,
       headers: { cookie: cookieHeader(jar) }
     })
-
-    expect(response.statusCode).toBe(200)
-    expect(load(response.payload)('table').text()).toContain('Expired')
+    expect(polled.result).toEqual({
+      status: 'ready',
+      fileStatuses: ['accepted']
+    })
     expect(
-      await server.app.supportingDocumentUploads.get(journeyId)
-    ).toMatchObject([
-      { uploadId: 'old-upload', status: 'expired' },
-      { status: 'initiated' }
-    ])
+      load((await get()).payload)('table tbody .govuk-tag')
+        .text()
+        .trim()
+    ).toBe('Uploaded')
+    expect(
+      fetch.mock.calls.filter(([input]) =>
+        String(input).endsWith('/document-uploads/slow-upload/document-sets')
+      )
+    ).toHaveLength(1)
   })
 
   test.each(['sequential', 'concurrent', 'Choose files', 'late return'])(

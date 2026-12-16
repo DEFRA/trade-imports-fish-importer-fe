@@ -987,7 +987,7 @@ test.each([
   }
 )
 
-test('keeps checking a slow scan without asking for a reload until the upload expires', async () => {
+test('keeps checking a slow scan without asking for a reload', async () => {
   vi.useFakeTimers()
   vi.stubGlobal('window', { setTimeout, location: { replace: vi.fn() } })
   vi.stubGlobal(
@@ -998,10 +998,7 @@ test('keeps checking a slow scan without asking for a reload until the upload ex
         : Response.json({ status: 'pending', fileStatuses: ['pending'] })
     )
   )
-  const message = new FakeElement()
-  stubDocument((selector) =>
-    selector === '[data-upload-poll-message]' ? message : null
-  )
+  stubDocument(() => null)
   document.querySelectorAll = () => [
     { dataset: { uploadStatusId: 'upload-1', fileStatuses: 'pending' } }
   ]
@@ -1014,17 +1011,15 @@ test('keeps checking a slow scan without asking for a reload until the upload ex
   expect(fetch).toHaveBeenCalledTimes(20)
   await vi.advanceTimersByTimeAsync(1)
   expect(fetch).toHaveBeenCalledTimes(21)
-  expect(message.textContent).toBeUndefined()
 
-  await vi.advanceTimersByTimeAsync(11 * 60 * 1000)
-  expect(fetch).toHaveBeenCalledWith('/notification/upload-documents', {
-    redirect: 'error',
-    cache: 'no-store'
-  })
-  expect(message.textContent).toBe(
-    'Your files are still uploading. Reload the page to check again.'
+  await vi.advanceTimersByTimeAsync(20 * 60 * 1000)
+  expect(fetch).toHaveBeenCalledTimes(21 + 120)
+  expect(fetch).not.toHaveBeenCalledWith(
+    '/notification/upload-documents',
+    expect.anything()
   )
-  expect(vi.getTimerCount()).toBe(0)
+  expect(vi.getTimerCount()).toBe(1)
+  vi.clearAllTimers()
 })
 
 test('sorts by name, status and actual time, starting in selection order', () => {
@@ -1092,32 +1087,4 @@ test('sorts by name, status and actual time, starting in selection order', () =>
     'preview-z.pdf',
     'preview-a.pdf'
   ])
-})
-
-test('stops quietly when only a removed upload is still being checked', async () => {
-  vi.useFakeTimers()
-  vi.stubGlobal('window', { setTimeout, location: { replace: vi.fn() } })
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => Response.json({ status: 'pending', fileStatuses: [] }))
-  )
-  const message = new FakeElement()
-  stubDocument((selector) =>
-    selector === '[data-upload-poll-message]' ? message : null
-  )
-  document.querySelectorAll = () => [
-    {
-      dataset: {
-        uploadStatusId: 'upload-1',
-        fileStatuses: '',
-        uploadRemoved: ''
-      }
-    }
-  ]
-  initUploadDocuments()
-
-  await vi.advanceTimersByTimeAsync(3000 * 20)
-
-  expect(fetch).toHaveBeenCalledTimes(20)
-  expect(message.textContent).toBeUndefined()
 })
