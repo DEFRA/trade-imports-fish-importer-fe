@@ -1,6 +1,7 @@
 import { config } from '#/config/config.js'
 import { FileStatus } from '#/server/common/constants/file-status.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
+import { UploadStatus } from '#/server/common/constants/upload-status.js'
 import { acceptedMimeTypes } from '#/server/services/supporting-documents/uploader.js'
 import {
   attachedFiles,
@@ -59,7 +60,7 @@ function acceptedFileTypes() {
 
 function uploadedCount(records) {
   const count = records
-    .filter(({ status }) => status === 'ready')
+    .filter(({ status }) => status === UploadStatus.ready)
     .flatMap(attachedFiles).length
   return `${count} ${count === 1 ? 'document' : 'documents'} uploaded`
 }
@@ -94,7 +95,7 @@ function displayFileStatus(record, file) {
   if (!record.saved) {
     return 'pending'
   }
-  return record.status === 'ready' ? 'uploaded' : file.status
+  return record.status === UploadStatus.ready ? 'uploaded' : file.status
 }
 
 // Validation errors link to whichever file control is on the page: the picker or the Choose files fallback.
@@ -136,7 +137,7 @@ export function renderUploadPage(h, request, records, options = {}) {
     journeyId: request.app.notificationDraft.id,
     restoreFailed,
     uploads: records
-      .filter(({ status }) => status !== 'initiated')
+      .filter(({ status }) => status !== UploadStatus.initiated)
       .filter(
         (record) =>
           !emptyUpload(record) &&
@@ -160,7 +161,7 @@ export function renderUploadPage(h, request, records, options = {}) {
     uploadUrl: openUpload?.uploadUrl,
     openUploadId: openUpload?.uploadId,
     knownUploadIds: records
-      .filter(({ status }) => status !== 'initiated')
+      .filter(({ status }) => status !== UploadStatus.initiated)
       .map(({ uploadId }) => uploadId),
     uploadHint: `Upload files in ${acceptedFileTypes()} format. Maximum file size: ${maximumFileSize()} per file. Select no more than ${config.get('uploadMaxFilesPerSelection')} files at a time.`,
     uploadedCount: uploadedCount(records),

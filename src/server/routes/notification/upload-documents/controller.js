@@ -1,4 +1,6 @@
+import { UploadRefreshHeader } from '#/common/upload-refresh-headers.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
+import { UploadStatus } from '#/server/common/constants/upload-status.js'
 import { registerUploadSession } from '#/server/services/supporting-documents/client.js'
 import { UploadStoreContentionError } from '#/server/services/supporting-documents/upload-store.js'
 import { initiateUpload } from '#/server/services/supporting-documents/uploader.js'
@@ -62,7 +64,7 @@ async function newUpload(request) {
   })
   return {
     ...initiation,
-    status: 'initiated',
+    status: UploadStatus.initiated,
     startedAt: new Date().toISOString()
   }
 }
@@ -109,11 +111,15 @@ export const uploadDocumentsController = retryableOnContention({
     let records = refreshed.records
 
     // A results refresh can keep the picker already held by this page, not another tab's.
-    const pickerId = request.headers['x-upload-picker']
+    const pickerId = request.headers[UploadRefreshHeader.picker]
     let openUpload = records.find(
-      (record) => record.status === 'initiated' && record.uploadId === pickerId
+      (record) =>
+        record.status === UploadStatus.initiated && record.uploadId === pickerId
     )
-    if (!openUpload && request.headers['x-upload-results-only'] !== '1') {
+    if (
+      !openUpload &&
+      request.headers[UploadRefreshHeader.resultsOnly] !== '1'
+    ) {
       try {
         openUpload = await newUpload(request)
       } catch (error) {
@@ -149,10 +155,10 @@ export const initiateUploadController = {
 
 function statusResult(record) {
   const attaching =
-    record.status === 'ready' &&
+    record.status === UploadStatus.ready &&
     (inProgress(record) || awaitingRemovalWrite(record))
   return {
-    status: attaching ? 'attaching' : record.status,
+    status: attaching ? UploadStatus.attaching : record.status,
     fileStatuses: fileStatuses(record)
   }
 }
@@ -175,7 +181,9 @@ export const uploadStatusController = retryableOnContention(
         ({ uploadId }) => uploadId === request.params.uploadId
       )
       if (!record) {
-        return h.response({ status: 'lost' }).code(statusCodes.notFound)
+        return h
+          .response({ status: UploadStatus.lost })
+          .code(statusCodes.notFound)
       }
       const refreshed = canCheck(record)
         ? await refreshUpload(request, record)
@@ -224,7 +232,7 @@ export const saveUploadsController = retryableOnContention({
     const refreshed = await refreshRemovedBatches(request, loaded.records)
     const pickerIds = new Set(
       refreshed
-        .filter(({ status }) => status === 'initiated')
+        .filter(({ status }) => status === UploadStatus.initiated)
         .map(({ uploadId }) => uploadId)
     )
     // Send due removal writes and let an explicit Continue retry a temporarily exhausted set.
@@ -239,7 +247,8 @@ export const saveUploadsController = retryableOnContention({
       { allowExhausted: true }
     )
     const hasAttached = records.some(
-      (record) => record.status === 'ready' && attachedFiles(record).length
+      (record) =>
+        record.status === UploadStatus.ready && attachedFiles(record).length
     )
 
     if (records.some(blocksSave)) {

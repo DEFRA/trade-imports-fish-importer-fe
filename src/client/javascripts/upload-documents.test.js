@@ -1048,6 +1048,10 @@ test('keeps checking a slow scan without asking for a reload', async () => {
 
   await vi.advanceTimersByTimeAsync(3000 * 20)
   expect(fetch).toHaveBeenCalledTimes(20)
+  expect(fetch).toHaveBeenLastCalledWith(
+    '/notification/upload-documents/status/upload-1',
+    { headers: { accept: 'application/json' } }
+  )
 
   await vi.advanceTimersByTimeAsync(9999)
   expect(fetch).toHaveBeenCalledTimes(20)

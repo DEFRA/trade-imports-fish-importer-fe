@@ -1,4 +1,6 @@
+import { UploadRefreshHeader } from '#/common/upload-refresh-headers.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
+import { UploadStatus } from '#/server/common/constants/upload-status.js'
 import { saveDocumentSet } from '#/server/services/supporting-documents/client.js'
 import {
   classifyUploadStatus,
@@ -18,7 +20,7 @@ const pickerStaleMs = 10 * 60 * 1000
 
 export async function refreshRemovedBatches(request, records) {
   const batches = records.filter(
-    (record) => allRemoved(record) && record.status === 'pending'
+    (record) => allRemoved(record) && record.status === UploadStatus.pending
   )
   return batches.length ? refreshUploads(request, batches) : records
 }
@@ -28,7 +30,7 @@ function documentSet(request, record) {
   const removed = record.removedFileIds ?? []
   return {
     organisationId: request.auth.credentials.organisationId,
-    uploadStatus: 'ready',
+    uploadStatus: UploadStatus.ready,
     files: record.files.map(
       ({ status, uploadFile, uploadStartedAt, ...file }) => ({
         ...(uploadFile ?? {
@@ -107,14 +109,16 @@ export async function refreshPickers(request, records, recover = false) {
   const now = Date.now()
   const old = (record) => now - Date.parse(record.startedAt) > pickerStaleMs
   const candidates = records.filter(
-    (record) => record.status === 'initiated' && (recover || old(record))
+    (record) =>
+      record.status === UploadStatus.initiated && (recover || old(record))
   )
   const updates = await fetchUpdates(request, candidates)
   // CDP can still report "initiated" while reading the multipart request.
   for (const record of candidates) {
     const { status } = updates.get(record.uploadId)
-    const missing = status === 'lost' && old(record)
-    const submitted = status === 'pending' || status === 'ready'
+    const missing = status === UploadStatus.lost && old(record)
+    const submitted =
+      status === UploadStatus.pending || status === UploadStatus.ready
     if (!missing && !(recover && submitted)) {
       updates.delete(record.uploadId)
     }
@@ -125,16 +129,18 @@ export async function refreshPickers(request, records, recover = false) {
   return updateUploads(request, (latest) =>
     latest.flatMap((record) => {
       const update = updates.get(record.uploadId)
-      if (!update || record.status !== 'initiated') {
+      if (!update || record.status !== UploadStatus.initiated) {
         return record
       }
-      return update.status === 'lost' ? [] : mergeUpdate(record, update)
+      return update.status === UploadStatus.lost
+        ? []
+        : mergeUpdate(record, update)
     })
   )
 }
 
 export function canCheck({ status }) {
-  return status === 'initiated' || status === 'pending'
+  return status === UploadStatus.initiated || status === UploadStatus.pending
 }
 
 async function fetchUploadUpdate(request, record, returned) {
@@ -142,10 +148,10 @@ async function fetchUploadUpdate(request, record, returned) {
     const result = await getUploadStatus(record.statusUrl)
     const update = classifyUploadStatus(result)
     if (
-      update.status === 'initiated' &&
-      (returned || record.status === 'pending')
+      update.status === UploadStatus.initiated &&
+      (returned || record.status === UploadStatus.pending)
     ) {
-      update.status = 'ready'
+      update.status = UploadStatus.ready
       update.files = []
     }
     return {
@@ -161,7 +167,7 @@ async function fetchUploadUpdate(request, record, returned) {
     return {
       statusFailure: true,
       ...(returned && {
-        status: 'pending',
+        status: UploadStatus.pending,
         observedAt: new Date(request.info.received).toISOString()
       })
     }
@@ -170,7 +176,10 @@ async function fetchUploadUpdate(request, record, returned) {
 
 function mergeUpdate(record, { observedAt, emptyTime, ...update }) {
   const updated = { ...record, ...update }
-  if (updated.status === 'pending' || updated.status === 'ready') {
+  if (
+    updated.status === UploadStatus.pending ||
+    updated.status === UploadStatus.ready
+  ) {
     updated.uploadedAt ??= observedAt
     if (emptyTime) {
       updated.files = update.files.map((file) => ({
@@ -210,7 +219,7 @@ export async function refreshUpload(request, record, returned) {
   const refreshed = await refreshUploads(request, [record], returned)
   return (
     refreshed.find(({ uploadId }) => uploadId === record.uploadId) ?? {
-      status: 'lost'
+      status: UploadStatus.lost
     }
   )
 }
@@ -231,7 +240,7 @@ async function checkReturnedUploads(request, records) {
   if (sameDraft && check === '1') {
     return refreshUploads(
       request,
-      records.filter(({ status }) => status === 'pending')
+      records.filter(({ status }) => status === UploadStatus.pending)
     )
   }
   return records
@@ -245,8 +254,8 @@ export async function refreshPageUploads(request, records) {
     !returnId &&
     !uploadId &&
     !check &&
-    !request.headers['x-upload-picker'] &&
-    !request.headers['x-upload-results-only']
+    !request.headers[UploadRefreshHeader.picker] &&
+    !request.headers[UploadRefreshHeader.resultsOnly]
   const current = await refreshPickers(request, refreshed, recover)
   return attachUploads(request, current)
 }

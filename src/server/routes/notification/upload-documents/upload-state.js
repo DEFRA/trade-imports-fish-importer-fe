@@ -1,5 +1,6 @@
 import { FileStatus } from '#/server/common/constants/file-status.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
+import { UploadStatus } from '#/server/common/constants/upload-status.js'
 import { getAttachedDocuments } from '#/server/services/supporting-documents/client.js'
 
 const restoreFailureMessage =
@@ -57,7 +58,7 @@ export async function updateUploads(request, change) {
 
 // A no-JavaScript upload submitted without choosing a file returns ready with no files.
 export function emptyUpload({ status, files }) {
-  return status === 'ready' && !files?.length
+  return status === UploadStatus.ready && !files?.length
 }
 
 export async function discardEmptyUploads(request, records) {
@@ -73,7 +74,7 @@ export async function discardEmptyUploads(request, records) {
 }
 
 export function needsAttachment({ status, saved, files }) {
-  return status === 'ready' && !saved && (files?.length ?? 0) > 0
+  return status === UploadStatus.ready && !saved && (files?.length ?? 0) > 0
 }
 
 // A fully removed batch has no visible row or error, so only a conflict stops its retries.
@@ -92,14 +93,14 @@ export function awaitingRemovalWrite(record) {
     allRemoved(record) &&
     !record.saved &&
     !record.attachConflict &&
-    (record.status === 'pending' || needsAttachment(record))
+    (record.status === UploadStatus.pending || needsAttachment(record))
   )
 }
 
 export function inProgress(record) {
   return (
     !allRemoved(record) &&
-    (record.status === 'pending' ||
+    (record.status === UploadStatus.pending ||
       (needsAttachment(record) && !attachStuck(record)))
   )
 }
@@ -107,8 +108,8 @@ export function inProgress(record) {
 // A lost upload and a rejected file still listed (not pending removal) both show as Failed.
 export function listsFailedFile(record) {
   return (
-    record.status === 'lost' ||
-    (record.status === 'ready' &&
+    record.status === UploadStatus.lost ||
+    (record.status === UploadStatus.ready &&
       visibleFiles(record).some(
         (file) =>
           file.status === FileStatus.rejected &&
@@ -136,7 +137,7 @@ function restoredRecords(documents) {
     if (!batches.has(uploadId)) {
       batches.set(uploadId, {
         uploadId,
-        status: 'ready',
+        status: UploadStatus.ready,
         saved: true,
         files: []
       })

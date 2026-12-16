@@ -1,4 +1,5 @@
 import { statusCodes } from '#/server/common/constants/status-codes.js'
+import { UploadStatus } from '#/server/common/constants/upload-status.js'
 import { removeSavedDocument } from '#/server/services/supporting-documents/client.js'
 import { attachUploads } from './upload-lifecycle.js'
 import {
@@ -102,7 +103,7 @@ export async function resumeSavedRemovals(request, records, uploadId) {
 async function discardPending(request, h, uploadId) {
   const records = await updateUploads(request, (latest) =>
     latest.map((record) =>
-      record.uploadId === uploadId && record.status === 'pending'
+      record.uploadId === uploadId && record.status === UploadStatus.pending
         ? withRemovedFileIds(
             record,
             record.files.map((file) => file.fileId)
@@ -111,7 +112,8 @@ async function discardPending(request, h, uploadId) {
     )
   )
   const moved = records.some(
-    (record) => record.uploadId === uploadId && record.status !== 'pending'
+    (record) =>
+      record.uploadId === uploadId && record.status !== UploadStatus.pending
   )
   return moved
     ? { records }
@@ -145,7 +147,7 @@ async function discardUpload(request, h, batch, uploadId) {
         attachedFiles(record).length ||
         record.pendingRemovalFileIds?.length ||
         needsAttachment(record) ||
-        (record.status === 'pending' &&
+        (record.status === UploadStatus.pending &&
           record.files?.some((file) => file.fileId))
       ) {
         moved = true
@@ -183,7 +185,8 @@ async function removeFile(request, h, batch, uploadId, fileId) {
         moved = true
         return record
       }
-      return record.status === 'pending' || record.status === 'ready'
+      return record.status === UploadStatus.pending ||
+        record.status === UploadStatus.ready
         ? withRemovedFileIds(record, [fileId])
         : record
     })
@@ -195,7 +198,7 @@ async function removeFile(request, h, batch, uploadId, fileId) {
 
 // A pending batch with no file IDs is removed as a whole upload.
 function hasPendingFiles(batch) {
-  return batch?.status === 'pending' && batch.files?.length
+  return batch?.status === UploadStatus.pending && batch.files?.length
 }
 
 // Return records instead of a response when the batch moved on and needs another pass.
