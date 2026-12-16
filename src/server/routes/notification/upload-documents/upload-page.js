@@ -1,3 +1,4 @@
+import { formatUkDateTime } from '#/common/uk-date-time.js'
 import { config } from '#/config/config.js'
 import { FileStatus } from '#/server/common/constants/file-status.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
@@ -20,34 +21,15 @@ export const pagePath = '/notification/upload-documents'
 export const saveFailureMessage =
   'We could not save your supporting documents. Try again later.'
 
-const uploadDateParts = new Intl.DateTimeFormat('en-GB', {
-  day: '2-digit',
-  month: '2-digit',
-  year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-  timeZone: 'Europe/London'
-})
-
 const fileTypeNames = {
   'application/pdf': 'PDF',
   'image/jpeg': 'JPEG',
   'image/png': 'PNG'
 }
 
-function formatUploadDate(timestamp) {
-  const part = Object.fromEntries(
-    uploadDateParts
-      .formatToParts(Date.parse(timestamp))
-      .map(({ type, value }) => [type, value])
-  )
-  return `${part.day}/${part.month}/${part.year} ${part.hour}:${part.minute}`
-}
-
 function uploadDate(timestamp) {
   return timestamp && !Number.isNaN(Date.parse(timestamp))
-    ? formatUploadDate(timestamp)
+    ? formatUkDateTime(Date.parse(timestamp))
     : ''
 }
 
