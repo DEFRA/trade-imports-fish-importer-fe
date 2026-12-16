@@ -12,29 +12,32 @@ function hasSavedConsignmentDetails({ arrival, countryOfExport, ched }) {
   )
 }
 
+function withoutDraft(request, h, validateWithoutDraft) {
+  if (validateWithoutDraft) {
+    return h.continue
+  }
+  request.logger.info('Redirecting request without a started notification')
+  return h
+    .redirect('/notification/guidance')
+    .code(statusCodes.seeOther)
+    .takeover()
+}
+
 export function notificationJourneyGuard({
   requiresTransport = false,
   requiresConsignment = false,
   validateWithoutDraft = false,
   staleFormRedirect
 } = {}) {
+  const requiresSavedDraft = requiresTransport || requiresConsignment
   return {
     async method(request, h) {
       const draft = await currentDraft(request)
       request.app.notificationDraft = draft
       if (!draft) {
-        if (validateWithoutDraft) {
-          return h.continue
-        }
-        request.logger.info(
-          'Redirecting request without a started notification'
-        )
-        return h
-          .redirect('/notification/guidance')
-          .code(statusCodes.seeOther)
-          .takeover()
+        return withoutDraft(request, h, validateWithoutDraft)
       }
-      if (requiresTransport || requiresConsignment) {
+      if (requiresSavedDraft) {
         const notification = await loadSavedDraft(request, draft)
         if (!notification) {
           request.logger.info(

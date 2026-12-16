@@ -82,6 +82,71 @@ const legacyRecord = (raw) => {
   return envelope?.item == null ? null : envelope
 }
 
+function keysOf(draftId) {
+  const id = encodeURIComponent(draftId)
+  return { state: `${stateSegment}:${id}`, legacy: `${legacySegment}:${id}` }
+}
+
+function stateValue(item, ttl, origin) {
+  return JSON.stringify({
+    item,
+    revision: randomUUID(),
+    stored: Date.now(),
+    ttl,
+    ...(origin && { origin })
+  })
+}
+
+function migrationValue(state, legacy, ttl) {
+  // Take an older write only when it beat every newer change.
+  if (!state || state.origin === 'legacy') {
+    return stateValue(legacy.item, ttl, 'legacy')
+  }
+  // Otherwise neither copy is trustworthy. Reset once so the caller restores from the BE.
+  return state.origin === 'reset' ? null : stateValue(null, ttl, 'reset')
+}
+
+async function readDraft(backend, keys) {
+  const raw = (await backend.read(keys.state)) ?? null
+  const legacyRaw = (await backend.read(keys.legacy)) ?? null
+  return {
+    raw,
+    legacyRaw,
+    legacy: legacyRecord(legacyRaw),
+    state: liveEnvelope(raw)
+  }
+}
+
+// Returns the current state once no live older record sits beside it.
+async function settle(backend, draftId, ttl) {
+  const keys = keysOf(draftId)
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const { raw, legacyRaw, state, legacy } = await readDraft(backend, keys)
+    if (!legacy) {
+      return { raw, item: state?.item ?? null }
+    }
+    const next = migrationValue(state, legacy, ttl)
+    if (next) {
+      if (!(await backend.compareAndSet(keys.state, raw, next, ttl))) {
+        continue
+      }
+      if (state && state.origin !== 'legacy') {
+        createLogger().warn(
+          { draftId },
+          'An older instance overwrote newer supporting document uploads, so they are restored from the BE'
+        )
+      }
+    }
+    await backend.compareAndSet(
+      keys.legacy,
+      legacyRaw,
+      fence,
+      ttl + fenceGraceMs
+    )
+  }
+  throw new UploadStoreContentionError(draftId)
+}
+
 /**
  * Per-draft supporting document upload records.
  * update() applies a pure change to the latest records and writes it only if nothing else
@@ -91,56 +156,6 @@ const legacyRecord = (raw) => {
  */
 export function createUploadStore(ttl, redisClient) {
   const backend = redisClient ? redisBackend(redisClient) : memoryBackend()
-  const keysOf = (draftId) => ({
-    state: `${stateSegment}:${encodeURIComponent(draftId)}`,
-    legacy: `${legacySegment}:${encodeURIComponent(draftId)}`
-  })
-  const stateValue = (item, origin) =>
-    JSON.stringify({
-      item,
-      revision: randomUUID(),
-      stored: Date.now(),
-      ttl,
-      ...(origin && { origin })
-    })
-
-  // Returns the current state once no live older record sits beside it.
-  async function settle(draftId) {
-    const keys = keysOf(draftId)
-    for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      const raw = (await backend.read(keys.state)) ?? null
-      const legacyRaw = (await backend.read(keys.legacy)) ?? null
-      const legacy = legacyRecord(legacyRaw)
-      const state = liveEnvelope(raw)
-      if (!legacy) {
-        return { raw, item: state?.item ?? null }
-      }
-      // Unmoved records, or an older write that beat every newer change, can be taken as they are.
-      // An older write over a newer change makes both copies untrustworthy, so the caller restores from the BE.
-      let next = null
-      if (!state || state.origin === 'legacy') {
-        next = stateValue(legacy.item, 'legacy')
-      } else if (state.origin !== 'reset') {
-        next = stateValue(null, 'reset')
-      }
-      if (next && !(await backend.compareAndSet(keys.state, raw, next, ttl))) {
-        continue
-      }
-      if (next && state && state.origin !== 'legacy') {
-        createLogger().warn(
-          { draftId },
-          'An older instance overwrote newer supporting document uploads, so they are restored from the BE'
-        )
-      }
-      await backend.compareAndSet(
-        keys.legacy,
-        legacyRaw,
-        fence,
-        ttl + fenceGraceMs
-      )
-    }
-    throw new UploadStoreContentionError(draftId)
-  }
 
   async function fenceLegacy(draftId) {
     const { legacy } = keysOf(draftId)
@@ -153,7 +168,7 @@ export function createUploadStore(ttl, redisClient) {
 
   async function write(draftId, change) {
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      const { raw, item: current } = await settle(draftId)
+      const { raw, item: current } = await settle(backend, draftId, ttl)
       const next = change(current, raw)
       if (JSON.stringify(next) === JSON.stringify(current)) {
         return current
@@ -162,7 +177,7 @@ export function createUploadStore(ttl, redisClient) {
       if (!(await fenceLegacy(draftId))) {
         continue
       }
-      const value = stateValue(next)
+      const value = stateValue(next, ttl)
       if (await backend.compareAndSet(keysOf(draftId).state, raw, value, ttl)) {
         return JSON.parse(value).item
       }
@@ -172,11 +187,11 @@ export function createUploadStore(ttl, redisClient) {
 
   return {
     async get(draftId) {
-      return (await settle(draftId)).item
+      return (await settle(backend, draftId, ttl)).item
     },
     // The token changes on every write, so a caller can tell whether its read is still current.
     async snapshot(draftId) {
-      const { raw, item } = await settle(draftId)
+      const { raw, item } = await settle(backend, draftId, ttl)
       return { records: item, token: raw }
     },
     update: write,

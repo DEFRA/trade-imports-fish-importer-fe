@@ -1,16 +1,12 @@
-const uploadPath = '/notification/upload-documents'
+import { initStatusPolling, loadResults } from './upload-documents/polling.js'
+
 const uploadTableSelector = '[data-upload-table]'
-const pendingStatusSelector = '[data-upload-status-id]'
 const fileInputSelector = '[data-module="govuk-file-upload"] input[type="file"]'
 const errorsSelector = '#upload-errors'
 const summarySelector = '.govuk-error-summary'
 const pageHeadingSelector = '#supporting-documents-heading'
 const unavailableFocusSelector =
   '[hidden], [inert], [aria-hidden="true"], [aria-disabled="true"], :disabled'
-const notFoundStatus = 404
-const internalServerErrorStatus = 500
-const serviceUnavailableStatus = 503
-const pollingLimitMinutes = 11
 
 const uploadDateParts = new Intl.DateTimeFormat('en-GB', {
   day: '2-digit',
@@ -133,8 +129,6 @@ function initUploadOnSelection(transfer) {
   })
 }
 
-const journeyField = 'input[name="journeyId"]'
-
 const collator = new Intl.Collator('en-GB', {
   sensitivity: 'base',
   numeric: true
@@ -230,22 +224,30 @@ function focusFirst(...candidates) {
   target?.focus({ preventScroll: true })
 }
 
+function updatePicker(form, nextForm) {
+  const action = nextForm.getAttribute('action')
+  if (!action) {
+    return
+  }
+  form.setAttribute('action', action)
+  if (nextForm.dataset?.uploadBatchId) {
+    form.dataset.uploadBatchId = nextForm.dataset.uploadBatchId
+  }
+}
+
 function refreshSelector(page, transfer, initFileUpload, focused) {
   const form = document.querySelector(fileInputSelector)?.form
   const nextForm = page.querySelector(fileInputSelector)?.form
   if (form && nextForm) {
-    const action = nextForm.getAttribute('action')
-    if (action) {
-      form.setAttribute('action', action)
-      if (nextForm.dataset?.uploadBatchId) {
-        form.dataset.uploadBatchId = nextForm.dataset.uploadBatchId
-      }
-    }
+    updatePicker(form, nextForm)
     return
   }
-  if (Boolean(form) === Boolean(nextForm)) {
-    return
+  if (form || nextForm) {
+    replaceSelector(page, transfer, initFileUpload, focused, nextForm)
   }
+}
+
+function replaceSelector(page, transfer, initFileUpload, focused, nextForm) {
   const current = document.querySelector('#upload-selector')
   const next = page.querySelector('#upload-selector')
   if (!current || !next) {
@@ -270,12 +272,15 @@ function refreshSelector(page, transfer, initFileUpload, focused) {
 function matchingErrorLink(summary, focused) {
   const href = focused.getAttribute?.('href')
   if (!summary || !href) {
-    return
+    return null
   }
   const links = [...summary.querySelectorAll('a[href]')]
   return (
     links.find((link) => link.getAttribute('href') === href) ??
-    links.find((link) => link.textContent.trim() === focused.textContent.trim())
+    links.find(
+      (link) => link.textContent.trim() === focused.textContent.trim()
+    ) ??
+    null
   )
 }
 
@@ -317,7 +322,7 @@ function showRestoreFailure(errors, title) {
 function matchingResultsControl(next, focused, container, nextContainer) {
   const table = next.querySelector(uploadTableSelector)
   if (!table || table.hidden) {
-    return
+    return null
   }
   if (focused === container) {
     return nextContainer
@@ -337,49 +342,46 @@ function matchingResultsControl(next, focused, container, nextContainer) {
       (item) => item.id === focused.id
     )
   }
+  return null
+}
+
+function preservePreviews(next, transfer) {
+  if (!transfer.rows?.length) {
+    return
+  }
+  const knownUploads = JSON.parse(next.dataset.knownUploads ?? '[]')
+  if (knownUploads.includes(transfer.uploadId)) {
+    transfer.rows = []
+    return
+  }
+  const table = next.querySelector(uploadTableSelector)
+  table.tBodies[0].append(...transfer.rows)
+  table.hidden = false
+}
+
+function announceChanges(changes, errors, next) {
+  document.querySelector('[data-upload-progress]').textContent = [
+    ...changes,
+    errors?.querySelector('li')?.textContent.trim() ??
+      next.querySelector('#uploaded-documents-count').textContent.trim()
+  ].join(' ')
 }
 
 async function refreshResults(journeyId, sort, transfer, initFileUpload) {
   const pickerId =
     document.querySelector(fileInputSelector)?.form?.dataset?.uploadBatchId
-  const response = await fetch(uploadPath, {
-    redirect: 'error',
-    cache: 'no-store',
-    ...(transfer.active
-      ? { headers: { 'x-upload-results-only': '1' } }
-      : pickerId && { headers: { 'x-upload-picker': pickerId } })
-  })
-  const { status } = response
-  if (
-    !response.ok &&
-    status !== internalServerErrorStatus &&
-    status !== serviceUnavailableStatus
-  ) {
+  const results = await loadResults(journeyId, transfer.active, pickerId)
+  if (!results) {
     return
   }
-  const page = new globalThis.DOMParser().parseFromString(
-    await response.text(),
-    'text/html'
-  )
-  const errors = page.querySelector(errorsSelector)
-  if (
-    !response.ok &&
-    journeyId &&
-    page.querySelector('[data-upload-restore-failed]')?.dataset
-      .uploadRestoreFailed === journeyId &&
-    errors
-  ) {
-    showRestoreFailure(errors, page.title)
+  if (results.restoreFailed) {
+    showRestoreFailure(results.errors, results.page.title)
     return
   }
-  if (status === internalServerErrorStatus) {
-    return
-  }
-  const next = page.querySelector('#upload-results')
-  if (!next || page.querySelector(journeyField)?.value !== journeyId) {
-    return
-  }
+  applyResults(results, sort, transfer, initFileUpload)
+}
 
+function applyResults({ page, errors, next }, sort, transfer, initFileUpload) {
   const current = document.querySelector('#upload-results')
   const focused = document.activeElement
   const restoreFocus = focused && current.contains(focused)
@@ -389,16 +391,7 @@ async function refreshResults(journeyId, sort, transfer, initFileUpload) {
     displayedStatuses(current),
     displayedStatuses(next)
   )
-  if (transfer.rows?.length) {
-    const knownUploads = JSON.parse(next.dataset.knownUploads ?? '[]')
-    if (knownUploads.includes(transfer.uploadId)) {
-      transfer.rows = []
-    } else {
-      const table = next.querySelector(uploadTableSelector)
-      table.tBodies[0].append(...transfer.rows)
-      table.hidden = false
-    }
-  }
+  preservePreviews(next, transfer)
   current.replaceWith(next)
   if (!transfer.active) {
     refreshSelector(page, transfer, initFileUpload, focused)
@@ -417,77 +410,7 @@ async function refreshResults(journeyId, sort, transfer, initFileUpload) {
   if (errors) {
     refreshErrors(errors, page.title, focused)
   }
-  document.querySelector('[data-upload-progress]').textContent = [
-    ...changes,
-    errors?.querySelector('li')?.textContent.trim() ??
-      next.querySelector('#uploaded-documents-count').textContent.trim()
-  ].join(' ')
-}
-
-const fastChecks = 20
-const fastCheckDelayMs = 3000
-const slowCheckDelayMs = 10000
-// Uploads expire on the server after 10 minutes; a final refresh after that shows the expiry.
-const pollingLimitMs = pollingLimitMinutes * 60 * 1000
-
-function initStatusPolling(sort, transfer, initFileUpload) {
-  let pending = document.querySelectorAll(pendingStatusSelector)
-  if (pending.length === 0) {
-    return
-  }
-
-  const journeyId = document.querySelector(journeyField)?.value
-  const pollingStartedAt = Date.now()
-  let checks = 0
-
-  async function checkStatuses() {
-    checks += 1
-    for (const item of pending) {
-      const uploadId = item.dataset.uploadStatusId
-      try {
-        const response = await fetch(
-          `${uploadPath}/status/${encodeURIComponent(uploadId)}?journeyId=${encodeURIComponent(journeyId ?? '')}`,
-          { headers: { accept: 'application/json' } }
-        )
-        if (!response.ok && response.status !== notFoundStatus) {
-          continue
-        }
-        const result = await response.json()
-        if (
-          response.status === notFoundStatus ||
-          !['pending', 'attaching'].includes(result.status) ||
-          result.fileStatuses.join(',') !== item.dataset.fileStatuses
-        ) {
-          await refreshResults(journeyId, sort, transfer, initFileUpload)
-          pending = document.querySelectorAll(pendingStatusSelector)
-          break
-        }
-      } catch (error) {
-        console.warn('Could not refresh supporting document status', error)
-      }
-    }
-    if (!pending.length) {
-      return
-    }
-    if (Date.now() - pollingStartedAt < pollingLimitMs) {
-      window.setTimeout(
-        checkStatuses,
-        checks < fastChecks ? fastCheckDelayMs : slowCheckDelayMs
-      )
-      return
-    }
-    try {
-      await refreshResults(journeyId, sort, transfer, initFileUpload)
-      pending = document.querySelectorAll(pendingStatusSelector)
-    } catch (error) {
-      console.warn('Could not refresh supporting document status', error)
-    }
-    if ([...pending].some((item) => item.dataset.uploadRemoved === undefined)) {
-      document.querySelector('[data-upload-poll-message]').textContent =
-        'Your files are still uploading. Reload the page to check again.'
-    }
-  }
-  window.setTimeout(checkStatuses, fastCheckDelayMs)
+  announceChanges(changes, errors, next)
 }
 
 export function initUploadDocuments(initFileUpload) {
@@ -512,5 +435,7 @@ export function initUploadDocuments(initFileUpload) {
     })
   initUploadOnSelection(transfer)
   initSorting(sort)
-  initStatusPolling(sort, transfer, initFileUpload)
+  initStatusPolling((journeyId) =>
+    refreshResults(journeyId, sort, transfer, initFileUpload)
+  )
 }
