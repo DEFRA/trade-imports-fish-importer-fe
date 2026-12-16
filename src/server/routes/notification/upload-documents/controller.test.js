@@ -58,6 +58,28 @@ function expectUploadPageWithError(response, message, controls = true) {
   )
 }
 
+// Service failures are not validation errors, so they use a notification banner, not the error summary.
+function expectUploadPageWithServiceError(response, message, controls = true) {
+  const $ = load(response.payload)
+  expect(response.headers['content-type']).toContain('text/html')
+  expect($('title').text().trim()).toMatch(/^Supporting documents/)
+  expect($('h1').text().trim()).toBe('Supporting documents')
+  expect($('.govuk-error-summary')).toHaveLength(0)
+  const banner = $('#upload-errors .govuk-notification-banner')
+  expect(banner.attr('role')).toBe('alert')
+  expect(banner.attr('tabindex')).toBe('-1')
+  expect(
+    banner
+      .find('.govuk-notification-banner__heading')
+      .toArray()
+      .map((heading) => $(heading).text().trim())
+  ).toContain(message)
+  expect($('table[data-upload-table]')).toHaveLength(controls ? 1 : 0)
+  expect($('form[action="/notification/upload-documents"]')).toHaveLength(
+    controls ? 1 : 0
+  )
+}
+
 const initiateCall = () =>
   fetch.mock.calls.find(([input]) => String(input).endsWith('/initiate'))
 
@@ -393,16 +415,13 @@ describe('upload supporting documents routes', () => {
       const $ = load(response.payload)
 
       expect(response.statusCode).toBe(503)
-      expect($('title').text()).toContain('Error: Supporting documents')
-      expect($('.govuk-error-summary__title').text().trim()).toBe(
-        'There is a problem'
+      expectUploadPageWithServiceError(
+        response,
+        'We could not start the upload. Try again.'
       )
-      const errorLink = $('.govuk-error-summary__list a')
-      expect(errorLink.text()).toBe('We could not start the upload. Try again.')
-      expect(errorLink.attr('href')).toBe('#choose-files')
-      expect($('h1')).toHaveLength(1)
+      expect($('#choose-files').text()).toContain('Choose files')
       expect(
-        $('.govuk-error-summary').parent().nextAll('h1, .govuk-caption-l')
+        $('.govuk-notification-banner').parent().nextAll('h1, .govuk-caption-l')
       ).toHaveLength(2)
       expect($.text()).toContain(
         'Maximum file size: 10001KB per file. Select no more than 5 files at a time.'
@@ -1365,8 +1384,10 @@ describe('upload supporting documents routes', () => {
     const $ = load(retried.payload)
 
     expect(retried.statusCode).toBe(503)
-    expect($('title').text()).toContain('Error: Supporting documents')
-    expect($('.govuk-error-summary__list a').attr('href')).toBe('#choose-files')
+    expectUploadPageWithServiceError(
+      retried,
+      'We could not start the upload. Try again.'
+    )
     expect($('#choose-files').text()).toContain('Choose more files')
   })
 
@@ -1923,6 +1944,8 @@ describe('upload supporting documents routes', () => {
             .map((row) => $(row).find('td').first().text().trim()),
         count: () => $('#uploaded-documents-count').text().trim(),
         error: () => $('.govuk-error-summary__list').text().trim(),
+        serviceError: () =>
+          $('.govuk-notification-banner__heading').text().trim(),
         crumb: $('form input[name="crumb"]').val()
       }
     }
@@ -2298,13 +2321,13 @@ describe('upload supporting documents routes', () => {
       const page = await openPage(jar)
 
       expect(page.statuses()).toEqual(['Uploading'])
-      expect(page.error()).toBe(
+      expect(page.serviceError()).toBe(
         'We could not save your supporting documents. Try again later.'
       )
       expect(page.$('[data-upload-status-id]')).toHaveLength(0)
       const blocked = await saveAndContinue(jar, journeyId, page.crumb)
       expect(blocked.statusCode).toBe(503)
-      expectUploadPageWithError(
+      expectUploadPageWithServiceError(
         blocked,
         'We could not save your supporting documents. Try again later.'
       )
@@ -2341,7 +2364,7 @@ describe('upload supporting documents routes', () => {
       const blocked = await saveAndContinue(jar, journeyId, second.crumb)
       expect(blocked.statusCode).toBe(503)
       expect(documentSetCalls()).toHaveLength(1)
-      expect(first.error()).toBe(
+      expect(first.serviceError()).toBe(
         'We could not save your supporting documents. Try again later.'
       )
       expect(second.statuses()).toEqual(['Uploading'])
@@ -2535,7 +2558,9 @@ describe('upload supporting documents routes', () => {
             fileStatus: 'complete'
           })
         ])
-        if (error) {
+        if (expectedStatus === 503) {
+          expectUploadPageWithServiceError(response, error)
+        } else if (error) {
           expectUploadPageWithError(response, error)
         } else {
           expect(response.headers.location).toBe(
@@ -2850,7 +2875,7 @@ describe('upload supporting documents routes', () => {
       await openPage(jar)
       const stopped = await openPage(jar)
       expect(documentSetCalls()).toHaveLength(2)
-      expect(stopped.error()).toBe(
+      expect(stopped.serviceError()).toBe(
         'We could not save your supporting documents. Try again later.'
       )
 
@@ -2898,7 +2923,7 @@ describe('upload supporting documents routes', () => {
       )
 
       expect(response.statusCode).toBe(503)
-      expectUploadPageWithError(
+      expectUploadPageWithServiceError(
         response,
         'We could not save your supporting documents. Try again later.'
       )
@@ -2946,7 +2971,7 @@ describe('upload supporting documents routes', () => {
 
       for (const response of [first, second]) {
         expect(response.statusCode).toBe(503)
-        expectUploadPageWithError(
+        expectUploadPageWithServiceError(
           response,
           'We could not save your supporting documents. Try again later.'
         )
@@ -3626,7 +3651,7 @@ describe('upload supporting documents routes', () => {
         const page = await openPage(jar)
 
         expect(page.response.statusCode).toBe(pageStatus)
-        expectUploadPageWithError(page.response, restoreFailure, false)
+        expectUploadPageWithServiceError(page.response, restoreFailure, false)
         expect(page.response.payload).not.toMatch(
           /bad org|missing|org-b|boom|socket hang up|status \d/
         )
@@ -3636,9 +3661,7 @@ describe('upload supporting documents routes', () => {
             .$('[data-upload-restore-failed]')
             .attr('data-upload-restore-failed')
         ).toBe(journeyId)
-        expect(page.$('.govuk-error-summary a').attr('href')).toBe(
-          '#main-content'
-        )
+        expect(page.serviceError()).toBe(restoreFailure)
         expect(page.count()).toBe('')
 
         fetch.mockClear()
@@ -3660,7 +3683,7 @@ describe('upload supporting documents routes', () => {
       const response = await saveAndContinue(jar, journeyId, page.crumb)
 
       expect(response.statusCode).toBe(500)
-      expectUploadPageWithError(response, restoreFailure, false)
+      expectUploadPageWithServiceError(response, restoreFailure, false)
     })
 
     test('shows the upload error page rather than removing when the restore fails', async () => {
@@ -3679,7 +3702,7 @@ describe('upload supporting documents routes', () => {
       )
 
       expect(response.statusCode).toBe(503)
-      expectUploadPageWithError(response, restoreFailure, false)
+      expectUploadPageWithServiceError(response, restoreFailure, false)
       expect(fetch.mock.calls.map(([, init]) => init.method)).toEqual(['GET'])
     })
 
@@ -3871,7 +3894,7 @@ describe('upload supporting documents routes', () => {
         )
         await openPage(jar, `${url}?uploadId=upload-1`)
         const exhausted = await openPage(jar)
-        expect(exhausted.error()).toBe(
+        expect(exhausted.serviceError()).toBe(
           'We could not save your supporting documents. Try again later.'
         )
         recovered = true
@@ -3904,7 +3927,7 @@ describe('upload supporting documents routes', () => {
         const response = await discard()
 
         expect(response.statusCode).toBe(503)
-        expectUploadPageWithError(
+        expectUploadPageWithServiceError(
           response,
           'We could not save your supporting documents. Try again later.'
         )
@@ -3929,7 +3952,7 @@ describe('upload supporting documents routes', () => {
         const response = await discard()
 
         expect(response.statusCode).toBe(503)
-        expectUploadPageWithError(
+        expectUploadPageWithServiceError(
           response,
           'We could not save your supporting documents. Try again later.'
         )
@@ -3957,7 +3980,7 @@ describe('upload supporting documents routes', () => {
         const response = await discard()
 
         expect(response.statusCode).toBe(503)
-        expectUploadPageWithError(
+        expectUploadPageWithServiceError(
           response,
           'We could not remove the document. Try again later.'
         )
@@ -4521,7 +4544,7 @@ describe('upload supporting documents routes', () => {
 
         const failed = await removing
         expect(failed.statusCode).toBe(503)
-        expectUploadPageWithError(
+        expectUploadPageWithServiceError(
           failed,
           'We could not save your supporting documents. Try again later.'
         )
@@ -4560,7 +4583,7 @@ describe('upload supporting documents routes', () => {
           'upload-1/file-1'
         )
         expect(removed.statusCode).toBe(503)
-        expectUploadPageWithError(
+        expectUploadPageWithServiceError(
           removed,
           'We could not save your supporting documents. Try again later.'
         )
@@ -4687,9 +4710,9 @@ describe('upload supporting documents routes', () => {
 
         const $ = load(response.payload)
         expect(response.statusCode).toBe(503)
-        expect($('title').text()).toContain('Error:')
-        expect($('.govuk-error-summary').text()).toContain(
-          'We could not remove the document'
+        expectUploadPageWithServiceError(
+          response,
+          'We could not remove the document. Try again later.'
         )
         const row = $('[data-file-key="upload-1/file-1"]').closest('tr')
         expect(row.find('.govuk-tag').text().trim()).toBe('Uploaded')
@@ -4729,7 +4752,8 @@ describe('upload supporting documents routes', () => {
       ])
 
       expect(response.statusCode).toBe(503)
-      expect(load(response.payload)('.govuk-error-summary').text()).toContain(
+      expectUploadPageWithServiceError(
+        response,
         'We could not save your supporting documents. Try again later.'
       )
       expect(fetch.mock.calls.map(([, init]) => init.method)).toEqual(['POST'])

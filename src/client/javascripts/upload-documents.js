@@ -4,6 +4,7 @@ const uploadTableSelector = '[data-upload-table]'
 const fileInputSelector = '[data-module="govuk-file-upload"] input[type="file"]'
 const errorsSelector = '#upload-errors'
 const summarySelector = '.govuk-error-summary'
+const bannerSelector = '.govuk-notification-banner'
 const pageHeadingSelector = '#supporting-documents-heading'
 const unavailableFocusSelector =
   '[hidden], [inert], [aria-hidden="true"], [aria-disabled="true"], :disabled'
@@ -302,6 +303,14 @@ function matchingErrorLink(summary, focused) {
   )
 }
 
+// Validation errors use the error summary; service failures use a notification banner.
+function errorMessage(errors) {
+  return (
+    errors.querySelector(summarySelector) ??
+    errors.querySelector(bannerSelector)
+  )
+}
+
 function refreshErrors(errors, title, focused) {
   const current = document.querySelector(errorsSelector)
   document.title = title
@@ -311,10 +320,10 @@ function refreshErrors(errors, title, focused) {
   const restoreFocus = focused && current.contains(focused)
   current.replaceWith(errors)
   if (restoreFocus) {
-    const summary = errors.querySelector(summarySelector)
+    const message = errorMessage(errors)
     focusFirst(
-      matchingErrorLink(summary, focused),
-      summary,
+      matchingErrorLink(message, focused),
+      message,
       document.querySelector(pageHeadingSelector)
     )
   }
@@ -333,7 +342,7 @@ function showRestoreFailure(errors, title) {
   current.replaceWith(errors)
   document.title = title
   if (restoreFocus) {
-    focusFirst(errors.querySelector(summarySelector))
+    focusFirst(errorMessage(errors))
   }
 }
 
@@ -380,7 +389,10 @@ function preservePreviews(next, transfer) {
 function announceChanges(changes, errors, next) {
   document.querySelector('[data-upload-progress]').textContent = [
     ...changes,
-    errors?.querySelector('li')?.textContent.trim() ??
+    (
+      errors?.querySelector('li') ??
+      errors?.querySelector('.govuk-notification-banner__heading')
+    )?.textContent.trim() ??
       next.querySelector('#uploaded-documents-count').textContent.trim()
   ].join(' ')
 }
