@@ -1,5 +1,6 @@
 {% extends 'layouts/page.njk' %}
 
+{% from "govuk/components/button/macro.njk" import govukButton %}
 {% from "govuk/components/details/macro.njk" import govukDetails %}
 {% from "govuk/components/panel/macro.njk" import govukPanel %}
 {% from "govuk/components/summary-list/macro.njk" import govukSummaryList %}
@@ -114,6 +115,10 @@
           <button type="button" class="govuk-link app-receipt-action">Save</button> or
           <button type="button" class="govuk-link app-receipt-action">print this page</button> for your records.
         </p>
+        {{ govukButton({
+          text: "View submitted notification",
+          type: "button"
+        }) }}
       </div>
     </div>
   </div>

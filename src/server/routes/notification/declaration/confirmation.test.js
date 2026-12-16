@@ -196,9 +196,12 @@ describe('Submitted notification receipt', () => {
     expect($('main').text()).not.toContain('A confirmation email has been sent')
   })
 
-  test('the receipt does not link to dashboard pages that do not exist yet', async () => {
+  test('the receipt shows a View submitted notification button without a dashboard link', async () => {
     const response = await visit()
     const $ = cheerio.load(response.payload)
+
+    const action = $('#receipt-print-action + button[type="button"]')
+    expect(action.text().trim()).toBe('View submitted notification')
     expect($('main a[href^="/dashboard"]')).toHaveLength(0)
     expect($('main').text()).not.toContain('You can check the status')
   })
