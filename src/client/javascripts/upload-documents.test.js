@@ -4,12 +4,23 @@ import {
 } from '#/test-helpers/commodity-details-dom.js'
 import { initUploadDocuments } from './upload-documents.js'
 
-function setup({ canSubmit = true } = {}) {
-  const form = canSubmit ? { requestSubmit: vi.fn() } : {}
-  const input = Object.assign(new EventTarget(), {
+function setup({ canSubmit = true, initialize = true } = {}) {
+  const form = {
+    dataset: { uploadBatchId: 'upload-2' },
+    ...(canSubmit && { requestSubmit: vi.fn() })
+  }
+  const input = Object.assign(new FakeElement(), {
     files: [],
     disabled: false,
-    form
+    form,
+    getAttribute(name) {
+      return this.attributes.get(name)
+    }
+  })
+  input.setAttribute('aria-describedby', 'supporting-document-hint')
+  const instruction = Object.assign(new FakeElement(), {
+    id: 'upload-on-selection-hint',
+    hidden: true
   })
   const startedAtField = { value: '' }
   const submitButton = new FakeElement()
@@ -20,14 +31,16 @@ function setup({ canSubmit = true } = {}) {
   const upload = { querySelector: () => input }
   const template = {
     content: {
-      cloneNode() {
-        const name = {}
-        const date = {}
-        return {
-          name,
-          date,
-          querySelector: (selector) =>
-            ({ th: name, '[data-upload-date]': date })[selector]
+      firstElementChild: {
+        cloneNode() {
+          const name = {}
+          const date = { dataset: {} }
+          return {
+            name,
+            date,
+            querySelector: (selector) =>
+              ({ th: name, '[data-upload-date]': date })[selector]
+          }
         }
       }
     }
@@ -50,6 +63,7 @@ function setup({ canSubmit = true } = {}) {
     '#upload-errors': errors,
     '#supporting-documents': heading,
     '[data-upload-submit]': submitButton,
+    '#upload-on-selection-hint': instruction,
     '[data-upload-started-at]': startedAtField,
     '[data-upload-progress]': progress,
     '[data-upload-table]': table,
@@ -58,22 +72,26 @@ function setup({ canSubmit = true } = {}) {
   stubDocument((selector) => elements[selector])
   document.querySelectorAll = () => []
   document.title = 'Supporting documents'
-  initUploadDocuments()
+  if (initialize) {
+    initUploadDocuments()
+  }
 
   return {
     form,
     continueForm,
     errors,
+    elements,
     heading,
     previousInline,
     input,
+    instruction,
     startedAtField,
     submitButton,
     progress,
     table,
     select(...files) {
       input.files = files
-      input.dispatchEvent(new Event('change'))
+      input.trigger('change')
     },
     displayedRows: () =>
       rows.children.map(({ name, date }) => [
@@ -92,12 +110,24 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-test('hides the separate Upload button when files upload on selection', () => {
-  expect(setup().submitButton.hidden).toBe(true)
+test('shows and links the auto-upload instruction without dropping the file hint', () => {
+  const { submitButton, input, instruction } = setup()
+
+  expect(submitButton.hidden).toBe(true)
+  expect(instruction.hidden).toBe(false)
+  expect(input.attributes.get('aria-describedby').split(' ')).toEqual([
+    'supporting-document-hint',
+    instruction.id
+  ])
 })
 
 test('keeps the Upload button when the browser cannot submit on selection', () => {
-  expect(setup({ canSubmit: false }).submitButton.hidden).toBe(false)
+  const { submitButton, input, instruction } = setup({ canSubmit: false })
+  expect(submitButton.hidden).toBe(false)
+  expect(instruction.hidden).toBe(true)
+  expect(input.attributes.get('aria-describedby')).toBe(
+    'supporting-document-hint'
+  )
 })
 
 test('starts uploading as soon as files are selected and lists each as uploading', () => {
@@ -123,6 +153,92 @@ test('announces a single uploading file', () => {
   page.select(new File(['one'], 'catch.pdf'))
 
   expect(page.progress.textContent).toBe('1 file is uploading.')
+})
+
+test('preserves every transferring preview through earlier-batch polling until the server lists its batch', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('window', { setTimeout })
+  const { elements, table, select, form } = setup({ initialize: false })
+  const tableSelector = '[data-upload-table]'
+  const journeySelector = 'input[name="journeyId"]'
+  const inputSelector = '[data-module="govuk-file-upload"] input[type="file"]'
+  const refreshes = []
+  function results(currentTable, knownUploads) {
+    const body = currentTable.tBodies[0]
+    return {
+      dataset: { knownUploads: JSON.stringify(knownUploads) },
+      querySelector: (selector) =>
+        ({
+          [tableSelector]: currentTable,
+          '#uploaded-documents-count': { textContent: '1 document uploaded' }
+        })[selector],
+      querySelectorAll: () => [],
+      replaceWith(next) {
+        elements['#upload-results'] = next
+        elements[tableSelector] = next.querySelector(tableSelector)
+      },
+      filenames: () => body.children.map(({ name }) => name.textContent)
+    }
+  }
+  const initial = results(table, ['upload-1'])
+  const earlier = results({ ...table, tBodies: [new FakeElement()] }, [
+    'upload-1'
+  ])
+  const acknowledged = results({ ...table, tBodies: [new FakeElement()] }, [
+    'upload-1',
+    'upload-2'
+  ])
+  const filenames = ['catch.pdf', 'invoice.png']
+  acknowledged
+    .querySelector(tableSelector)
+    .tBodies[0].append(
+      ...filenames.map((textContent) => ({ name: { textContent } }))
+    )
+  elements['#upload-results'] = initial
+  elements[journeySelector] = { value: 'draft-1' }
+  elements[inputSelector] = { form }
+  document.querySelectorAll = () =>
+    elements['#upload-results'] === acknowledged
+      ? []
+      : [{ dataset: { uploadStatusId: 'upload-1', fileStatuses: 'pending' } }]
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url) =>
+      Promise.resolve(
+        url.includes('/status/')
+          ? Response.json({ status: 'ready', fileStatuses: ['accepted'] })
+          : new Response('<html></html>')
+      )
+    )
+  )
+  refreshes.push(earlier, acknowledged)
+  vi.stubGlobal(
+    'DOMParser',
+    class {
+      parseFromString() {
+        const next = refreshes.shift()
+        return {
+          querySelector: (selector) =>
+            ({
+              [journeySelector]: elements[journeySelector],
+              '#upload-results': next
+            })[selector]
+        }
+      }
+    }
+  )
+
+  initUploadDocuments()
+  select(...filenames.map((name) => new File(['file'], name)))
+  expect(initial.filenames()).toEqual(filenames)
+
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(earlier.filenames()).toEqual(filenames)
+  expect(earlier.querySelector(tableSelector).hidden).toBe(false)
+
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(acknowledged.filenames()).toEqual(filenames)
+  expect(form.requestSubmit).toHaveBeenCalledOnce()
 })
 
 test('does not upload when the selection is cleared', () => {
@@ -276,6 +392,7 @@ test.each([
     )
     const form = {
       action: '/upload-and-scan/old',
+      dataset: { uploadBatchId: 'old' },
       setAttribute: vi.fn(function (_name, value) {
         this.action = value
       })
@@ -312,7 +429,8 @@ test.each([
                   nextAction
                     ? {
                         form: {
-                          getAttribute: () => nextAction
+                          getAttribute: () => nextAction,
+                          dataset: { uploadBatchId: 'new' }
                         }
                       }
                     : null
@@ -326,6 +444,9 @@ test.each([
     await vi.advanceTimersByTimeAsync(3000)
 
     expect(form.action).toBe(expectedAction)
+    expect(form.dataset.uploadBatchId).toBe(
+      expectedAction === '/upload-and-scan/new' ? 'new' : 'old'
+    )
     expect(
       document.querySelector(
         '[data-module="govuk-file-upload"] input[type="file"]'
@@ -408,6 +529,69 @@ test.each([
     expect(progress.textContent).toBe(
       shouldRefresh ? `catch.pdf: Uploaded. ${message}` : undefined
     )
+  }
+)
+
+test.each([
+  [500, 'draft-1', true],
+  [503, 'draft-1', true],
+  [503, 'draft-2', false]
+])(
+  'handles a %i restore failure for %s without applying errors from another draft',
+  async (status, responseJourneyId, applies) => {
+    vi.useFakeTimers()
+    vi.stubGlobal('window', { setTimeout })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url) =>
+        url.includes('/status/')
+          ? Promise.resolve(Response.json({ status: 'lost' }, { status: 404 }))
+          : Promise.resolve(new Response('<html></html>', { status }))
+      )
+    )
+    const controls = { remove: vi.fn() }
+    const errors = { replaceWith: vi.fn() }
+    const summary = new FakeElement()
+    summary.textContent =
+      'We could not load your supporting documents. Refresh the page to try again.'
+    const updatedErrors = { querySelector: () => summary }
+    const fields = {
+      '#upload-controls': controls,
+      '#upload-errors': errors,
+      'input[name="journeyId"]': { value: 'draft-1' }
+    }
+    stubDocument((selector) => fields[selector])
+    document.querySelectorAll = () =>
+      controls.remove.mock.calls.length
+        ? []
+        : [{ dataset: { uploadStatusId: 'upload-1', fileStatuses: 'pending' } }]
+    vi.stubGlobal(
+      'DOMParser',
+      class {
+        parseFromString() {
+          return {
+            title: 'Error: Supporting documents',
+            querySelector: (selector) =>
+              ({
+                '[data-upload-restore-failed]': {
+                  dataset: { uploadRestoreFailed: responseJourneyId }
+                },
+                '#upload-errors': updatedErrors
+              })[selector]
+          }
+        }
+      }
+    )
+    initUploadDocuments()
+
+    await vi.advanceTimersByTimeAsync(3000)
+
+    expect(errors.replaceWith.mock.calls).toEqual(
+      applies ? [[updatedErrors]] : []
+    )
+    expect(controls.remove).toHaveBeenCalledTimes(applies ? 1 : 0)
+    expect(summary.focus).toHaveBeenCalledTimes(applies ? 1 : 0)
+    expect(vi.getTimerCount()).toBe(applies ? 0 : 1)
   }
 )
 
@@ -629,6 +813,28 @@ test('sorts by name, status and actual time, starting in selection order', () =>
   expect(names()).toEqual(['a.pdf', 'z.pdf', 'b.pdf'])
   expect(headers[2].attributes.get('aria-sort')).toBe('descending')
   expect(headers[1].attributes.has('aria-sort')).toBe(false)
+
+  body.append(
+    row('preview-z.pdf', 'Uploading', '', ''),
+    row('preview-a.pdf', 'Uploading', '', '')
+  )
+
+  headers[0].children[0].trigger('click')
+  expect(names()).toEqual([
+    'a.pdf',
+    'b.pdf',
+    'preview-a.pdf',
+    'preview-z.pdf',
+    'z.pdf'
+  ])
+  headers[1].children[0].trigger('click')
+  expect(names()).toEqual([
+    'z.pdf',
+    'b.pdf',
+    'a.pdf',
+    'preview-z.pdf',
+    'preview-a.pdf'
+  ])
 })
 
 test('stops quietly when only a removed upload is still being checked', async () => {

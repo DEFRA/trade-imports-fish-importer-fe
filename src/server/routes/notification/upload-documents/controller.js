@@ -427,15 +427,13 @@ function renderUploadPage(
 ) {
   const hasPending = records.some(inProgress)
   const stuck = records.some(blocksSave)
-  const openUploadUrl = records.find(
-    ({ status }) => status === 'initiated'
-  )?.uploadUrl
+  const openUpload = records.find(({ status }) => status === 'initiated')
   const error = fileSelectorError ?? tableError ?? summaryError
   // Link the summary to whichever file control is on the page (Decision 17),
   // or to the inline error above the table (Decision 14).
   let errorHref = summaryErrorHref
   if (fileSelectorError) {
-    errorHref = openUploadUrl ? '#supporting-document' : '#choose-files'
+    errorHref = openUpload?.uploadUrl ? '#supporting-document' : '#choose-files'
   } else if (tableError) {
     errorHref = '#supporting-documents-error'
   }
@@ -466,7 +464,11 @@ function renderUploadPage(
       .filter(awaitingRemovalWrite)
       .map(({ uploadId }) => uploadId),
     hasPending,
-    uploadUrl: openUploadUrl,
+    uploadUrl: openUpload?.uploadUrl,
+    openUploadId: openUpload?.uploadId,
+    knownUploadIds: records
+      .filter(({ status }) => status !== 'initiated')
+      .map(({ uploadId }) => uploadId),
     uploadHint: `Upload files in ${acceptedFileTypes()} format. Maximum file size: ${maximumFileSize()} per file. Select no more than ${config.get('uploadMaxFilesPerSelection')} files at a time.`,
     uploadedCount: uploadedCount(records),
     uploadingMessage,

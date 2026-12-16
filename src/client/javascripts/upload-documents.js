@@ -3,6 +3,7 @@ const uploadTableSelector = '[data-upload-table]'
 const pendingStatusSelector = '[data-upload-status-id]'
 const fileInputSelector = '[data-module="govuk-file-upload"] input[type="file"]'
 const notFoundStatus = 404
+const internalServerErrorStatus = 500
 const serviceUnavailableStatus = 503
 const pollingLimitMinutes = 11
 
@@ -69,16 +70,18 @@ function showUploadingError(message) {
   summary.focus()
 }
 
-function initUploadOnSelection() {
+function initUploadOnSelection(transfer) {
   const upload = document.querySelector('[data-module="govuk-file-upload"]')
   const input = upload?.querySelector('input[type="file"]')
   const form = input?.form
   const submitButton = document.querySelector('[data-upload-submit]')
+  const instruction = document.querySelector('#upload-on-selection-hint')
   const startedAtField = document.querySelector('[data-upload-started-at]')
   const progress = document.querySelector('[data-upload-progress]')
   const template = document.querySelector('[data-upload-preview]')
   if (
     !input ||
+    !instruction ||
     !document.querySelector(uploadTableSelector) ||
     !template ||
     typeof form?.requestSubmit !== 'function'
@@ -86,6 +89,13 @@ function initUploadOnSelection() {
     return
   }
 
+  instruction.hidden = false
+  input.setAttribute(
+    'aria-describedby',
+    [input.getAttribute('aria-describedby'), instruction.id]
+      .filter(Boolean)
+      .join(' ')
+  )
   submitButton.hidden = true
   let submitting = false
 
@@ -107,13 +117,16 @@ function initUploadOnSelection() {
     const selectedAt = new Date()
     const startedAt = formatUploadDate(selectedAt)
     startedAtField.value = selectedAt.toISOString()
-    const rows = table.tBodies[0]
-    for (const file of files) {
-      const row = template.content.cloneNode(true)
+    transfer.uploadId = form.dataset.uploadBatchId
+    transfer.rows = files.map((file) => {
+      const row = template.content.firstElementChild.cloneNode(true)
       row.querySelector('th').textContent = file.name
-      row.querySelector('[data-upload-date]').textContent = startedAt
-      rows.append(row)
-    }
+      const date = row.querySelector('[data-upload-date]')
+      date.textContent = startedAt
+      date.dataset.timestamp = startedAtField.value
+      return row
+    })
+    table.tBodies[0].append(...transfer.rows)
     table.hidden = false
     progress.textContent =
       files.length === 1
@@ -154,9 +167,12 @@ function initSorting(sort) {
   }
   const headers = table.querySelectorAll('th[data-sortable]')
   const body = table.tBodies[0]
-  const selection = [...body.children]
+  const selection = new Set(body.children)
 
   function applySort() {
+    for (const row of body.children) {
+      selection.add(row)
+    }
     const { column, direction } = sort
     for (const header of headers) {
       header.removeAttribute('aria-sort')
@@ -166,7 +182,7 @@ function initSorting(sort) {
       direction === 1 ? 'ascending' : 'descending'
     )
     body.replaceChildren(
-      ...selection.toSorted((a, b) =>
+      ...[...selection].toSorted((a, b) =>
         compareCells(a.cells[column], b.cells[column], direction)
       )
     )
@@ -208,29 +224,57 @@ function statusChanges(before, after) {
     .map(([, { name, status }]) => `${name}: ${status}.`)
 }
 
-async function refreshResults(journeyId, sort) {
+async function refreshResults(journeyId, sort, transfer) {
   const response = await fetch(uploadPath, {
     redirect: 'error',
     cache: 'no-store'
   })
-  if (!response.ok && response.status !== serviceUnavailableStatus) {
+  const { status } = response
+  if (
+    !response.ok &&
+    status !== internalServerErrorStatus &&
+    status !== serviceUnavailableStatus
+  ) {
     return
   }
   const page = new globalThis.DOMParser().parseFromString(
     await response.text(),
     'text/html'
   )
+  const errors = page.querySelector('#upload-errors')
+  if (
+    !response.ok &&
+    journeyId &&
+    page.querySelector('[data-upload-restore-failed]')?.dataset
+      .uploadRestoreFailed === journeyId &&
+    errors
+  ) {
+    document.querySelector('#upload-controls').remove()
+    document.querySelector('#upload-errors').replaceWith(errors)
+    document.title = page.title
+    const summary = errors.querySelector('.govuk-error-summary')
+    if (summary) {
+      summary.tabIndex = -1
+      summary.focus()
+    }
+    return
+  }
+  if (status === internalServerErrorStatus) {
+    return
+  }
   const next = page.querySelector('#upload-results')
   if (!next || page.querySelector(journeyField)?.value !== journeyId) {
     return
   }
 
   const form = document.querySelector(fileInputSelector)?.form
-  const action = page
-    .querySelector(fileInputSelector)
-    ?.form?.getAttribute('action')
-  if (form && action) {
+  const nextForm = page.querySelector(fileInputSelector)?.form
+  const action = nextForm?.getAttribute('action')
+  if (form && action && !transfer.uploadId) {
     form.setAttribute('action', action)
+    if (nextForm.dataset?.uploadBatchId) {
+      form.dataset.uploadBatchId = nextForm.dataset.uploadBatchId
+    }
   }
 
   const current = document.querySelector('#upload-results')
@@ -244,6 +288,16 @@ async function refreshResults(journeyId, sort) {
     displayedStatuses(current),
     displayedStatuses(next)
   )
+  if (transfer.rows?.length) {
+    const knownUploads = JSON.parse(next.dataset.knownUploads ?? '[]')
+    if (knownUploads.includes(transfer.uploadId)) {
+      transfer.rows = []
+    } else {
+      const table = next.querySelector(uploadTableSelector)
+      table.tBodies[0].append(...transfer.rows)
+      table.hidden = false
+    }
+  }
   current.replaceWith(next)
   initSorting(sort)
   const nextContainer = next.querySelector?.('.app-upload-table-container')
@@ -278,7 +332,6 @@ async function refreshResults(journeyId, sort) {
     }
     target?.focus({ preventScroll: true })
   }
-  const errors = page.querySelector('#upload-errors')
   if (errors) {
     document.querySelector('#upload-errors').replaceWith(errors)
     document.title = page.title
@@ -296,7 +349,7 @@ const slowCheckDelayMs = 10000
 // Uploads expire on the server after 10 minutes; a final refresh after that shows the expiry.
 const pollingLimitMs = pollingLimitMinutes * 60 * 1000
 
-function initStatusPolling(sort) {
+function initStatusPolling(sort, transfer) {
   let pending = document.querySelectorAll(pendingStatusSelector)
   if (pending.length === 0) {
     return
@@ -324,7 +377,7 @@ function initStatusPolling(sort) {
           !['pending', 'attaching'].includes(result.status) ||
           result.fileStatuses.join(',') !== item.dataset.fileStatuses
         ) {
-          await refreshResults(journeyId, sort)
+          await refreshResults(journeyId, sort, transfer)
           pending = document.querySelectorAll(pendingStatusSelector)
           break
         }
@@ -343,7 +396,7 @@ function initStatusPolling(sort) {
       return
     }
     try {
-      await refreshResults(journeyId, sort)
+      await refreshResults(journeyId, sort, transfer)
       pending = document.querySelectorAll(pendingStatusSelector)
     } catch (error) {
       console.warn('Could not refresh supporting document status', error)
@@ -358,7 +411,8 @@ function initStatusPolling(sort) {
 
 export function initUploadDocuments() {
   const sort = {}
-  initUploadOnSelection()
+  const transfer = {}
+  initUploadOnSelection(transfer)
   initSorting(sort)
-  initStatusPolling(sort)
+  initStatusPolling(sort, transfer)
 }

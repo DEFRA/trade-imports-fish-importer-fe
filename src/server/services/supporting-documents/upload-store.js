@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+
 import { createLogger } from '#/server/common/helpers/logging/logger.js'
 
 const maxAttempts = 5
@@ -94,7 +96,13 @@ export function createUploadStore(ttl, redisClient) {
     legacy: `${legacySegment}:${encodeURIComponent(draftId)}`
   })
   const stateValue = (item, origin) =>
-    JSON.stringify({ item, stored: Date.now(), ttl, ...(origin && { origin }) })
+    JSON.stringify({
+      item,
+      revision: randomUUID(),
+      stored: Date.now(),
+      ttl,
+      ...(origin && { origin })
+    })
 
   // Returns the current state once no live older record sits beside it.
   async function settle(draftId) {
