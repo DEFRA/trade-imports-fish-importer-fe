@@ -32,8 +32,23 @@ function setup({ canSubmit = true } = {}) {
       }
     }
   }
+  const continueForm = new FakeElement()
+  continueForm.dataset.uploadWaitMessage =
+    'Wait for all files to finish uploading before continuing'
+  const previousInline = { remove: vi.fn() }
+  const errors = new FakeElement()
+  const heading = Object.assign(new FakeElement(), {
+    after: vi.fn((element) => {
+      element.remove = vi.fn()
+      elements['#supporting-documents-error'] = element
+    })
+  })
   const elements = {
     '[data-module="govuk-file-upload"]': upload,
+    '[data-upload-wait-message]': continueForm,
+    '#supporting-documents-error': previousInline,
+    '#upload-errors': errors,
+    '#supporting-documents': heading,
     '[data-upload-submit]': submitButton,
     '[data-upload-started-at]': startedAtField,
     '[data-upload-progress]': progress,
@@ -42,10 +57,15 @@ function setup({ canSubmit = true } = {}) {
   }
   stubDocument((selector) => elements[selector])
   document.querySelectorAll = () => []
+  document.title = 'Supporting documents'
   initUploadDocuments()
 
   return {
     form,
+    continueForm,
+    errors,
+    heading,
+    previousInline,
     input,
     startedAtField,
     submitButton,
@@ -114,6 +134,52 @@ test('does not upload when the selection is cleared', () => {
   expect(page.startedAtField.value).toBe('')
   expect(page.displayedRows()).toEqual([])
   expect(page.input.disabled).toBe(false)
+})
+
+test('keeps the user on the page with the wait error while selected files are still uploading', () => {
+  const wait = 'Wait for all files to finish uploading before continuing'
+  const page = setup()
+  page.select(new File(['one'], 'catch.pdf'))
+
+  const submit = page.continueForm.trigger('submit')
+
+  expect(submit.preventDefault).toHaveBeenCalledOnce()
+  expect(page.form.requestSubmit).toHaveBeenCalledOnce()
+  const [summary] = page.errors.children
+  const [alert] = summary.children
+  const [title, body] = alert.children
+  const link = body.children[0].children[0].children[0]
+  expect(summary.className).toBe('govuk-error-summary')
+  expect(alert.attributes.get('role')).toBe('alert')
+  expect(title.textContent).toBe('There is a problem')
+  expect([link.textContent, link.href]).toEqual([
+    wait,
+    '#supporting-documents-error'
+  ])
+  expect(summary.focus).toHaveBeenCalledOnce()
+  expect(page.previousInline.remove).toHaveBeenCalledOnce()
+  const [inline] = page.heading.after.mock.calls[0]
+  expect(inline.id).toBe('supporting-documents-error')
+  expect(inline.className).toBe('govuk-error-message')
+  expect(inline.children[0].textContent).toBe('Error:')
+  expect(inline.children[1]).toBe(` ${wait}`)
+  expect(document.title).toBe('Error: Supporting documents')
+
+  page.continueForm.trigger('submit')
+
+  expect(inline.remove).toHaveBeenCalledOnce()
+  expect(page.heading.after).toHaveBeenCalledTimes(2)
+  expect(document.title).toBe('Error: Supporting documents')
+})
+
+test('lets Save and continue submit when no files are uploading from this page', () => {
+  const page = setup()
+
+  const submit = page.continueForm.trigger('submit')
+
+  expect(submit.preventDefault).not.toHaveBeenCalled()
+  expect(page.errors.children).toEqual([])
+  expect(document.title).toBe('Supporting documents')
 })
 
 test('updates the file list and announces each status change and the count without navigating', async () => {

@@ -23,6 +23,52 @@ function formatUploadDate(date) {
   return `${part.day}/${part.month}/${part.year} ${part.hour}:${part.minute}`
 }
 
+function createElement(tag, className, text) {
+  const node = document.createElement(tag)
+  node.className = className
+  if (text) {
+    node.textContent = text
+  }
+  return node
+}
+
+// Mirrors the server-rendered summary and inline error for the same message.
+function showUploadingError(message) {
+  const link = createElement('a', '', message)
+  link.href = '#supporting-documents-error'
+  const item = createElement('li', '')
+  item.append(link)
+  const list = createElement('ul', 'govuk-list govuk-error-summary__list')
+  list.append(item)
+  const body = createElement('div', 'govuk-error-summary__body')
+  body.append(list)
+  const alert = createElement('div', '')
+  alert.setAttribute('role', 'alert')
+  alert.append(
+    createElement('h2', 'govuk-error-summary__title', 'There is a problem'),
+    body
+  )
+  const summary = createElement('div', 'govuk-error-summary')
+  summary.append(alert)
+
+  const inline = createElement('p', 'govuk-error-message')
+  inline.id = 'supporting-documents-error'
+  inline.tabIndex = -1
+  inline.append(
+    createElement('span', 'govuk-visually-hidden', 'Error:'),
+    ` ${message}`
+  )
+
+  document.querySelector('#supporting-documents-error')?.remove()
+  document.querySelector('#supporting-documents').after(inline)
+  document.querySelector('#upload-errors').replaceChildren(summary)
+  if (!document.title.startsWith('Error: ')) {
+    document.title = `Error: ${document.title}`
+  }
+  summary.tabIndex = -1
+  summary.focus()
+}
+
 function initUploadOnSelection() {
   const upload = document.querySelector('[data-module="govuk-file-upload"]')
   const input = upload?.querySelector('input[type="file"]')
@@ -41,6 +87,16 @@ function initUploadOnSelection() {
   }
 
   submitButton.hidden = true
+  let submitting = false
+
+  // Leaving the page now would cancel the transfer before the server knows about it.
+  const continueForm = document.querySelector('[data-upload-wait-message]')
+  continueForm?.addEventListener('submit', (event) => {
+    if (submitting) {
+      event.preventDefault()
+      showUploadingError(continueForm.dataset.uploadWaitMessage)
+    }
+  })
 
   input.addEventListener('change', () => {
     const files = Array.from(input.files)
@@ -66,6 +122,7 @@ function initUploadOnSelection() {
     form.requestSubmit()
     // The form data is captured on submit; block a second selection replacing it mid-navigation.
     input.disabled = true
+    submitting = true
   })
 }
 

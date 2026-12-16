@@ -433,6 +433,7 @@ function renderUploadPage(
     uploadUrl: openUploadUrl,
     uploadHint: `Upload files in ${acceptedFileTypes()} format. Maximum file size: ${maximumFileSize()} per file. Select no more than ${config.get('uploadMaxFilesPerSelection')} files at a time.`,
     uploadedCount: uploadedCount(records),
+    uploadingMessage,
     fileSelectorError,
     tableError,
     errorList
