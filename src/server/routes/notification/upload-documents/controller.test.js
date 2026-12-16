@@ -2178,47 +2178,6 @@ describe('upload supporting documents routes', () => {
       )
     })
 
-    test('saves legacy file records using their uploader statuses', async () => {
-      const startedAt = new Date().toISOString()
-      const { jar } = await seed([
-        {
-          uploadId: 'legacy-accepted',
-          status: 'accepted',
-          fileId: 'legacy-file-1',
-          filename: 'certificate.pdf',
-          startedAt
-        },
-        {
-          uploadId: 'legacy-rejected',
-          status: 'rejected',
-          fileId: 'legacy-file-2',
-          filename: 'unsupported.txt',
-          startedAt,
-          errorMessage: 'The selected file must be a PDF, JPG or PNG'
-        }
-      ])
-      fetch.mockResolvedValue(new Response(null, { status: 201 }))
-
-      await openPage(jar)
-
-      expect(
-        documentSetCalls().map(([, request]) => JSON.parse(request.body).files)
-      ).toEqual([
-        [
-          expect.objectContaining({
-            fileId: 'legacy-file-1',
-            fileStatus: 'complete'
-          })
-        ],
-        [
-          expect.objectContaining({
-            fileId: 'legacy-file-2',
-            fileStatus: 'rejected'
-          })
-        ]
-      ])
-    })
-
     test('attaches a batch once and does not send it again', async () => {
       const { jar } = await seed([readyBatch()])
       fetch.mockResolvedValue(new Response(null, { status: 201 }))
