@@ -40,9 +40,9 @@ import {
 const maxRemovalPasses = 3
 const jsonContentType = 'application/json'
 
-const initiationFailureMessage = 'We could not start the upload. Try again.'
-
-const initiationFailure = { error: initiationFailureMessage }
+const initiationFailure = {
+  error: 'We could not start the upload. Try again.'
+}
 
 const noUploadsMessage =
   'Upload at least one document successfully before continuing'
@@ -81,7 +81,7 @@ function retryableOnContention(controller, { json = false } = {}) {
           { err: error },
           'Supporting document uploads kept changing during an update'
         )
-        if (json || request.headers.accept?.includes(jsonContentType)) {
+        if (json) {
           return h
             .response({ message: saveFailureMessage })
             .type(jsonContentType)
@@ -140,37 +140,12 @@ export const uploadDocumentsController = retryableOnContention({
   }
 })
 
-export const initiateUploadController = retryableOnContention({
-  async handler(request, h) {
-    if (!request.headers.accept?.includes(jsonContentType)) {
-      // The redirected page allocates its own picker; don't allocate one that no form will use.
-      return h.redirect(pagePath).code(statusCodes.seeOther)
-    }
-    const { records, restoreFailure } = await loadUploads(request)
-    if (restoreFailure) {
-      return h
-        .response({ message: restoreFailure.error })
-        .type(jsonContentType)
-        .code(restoreFailure.statusCode)
-    }
-    let batch
-    try {
-      batch = await newUpload(request)
-    } catch (error) {
-      request.logger.error(
-        { err: error },
-        'Failed to initiate supporting document upload'
-      )
-      return h
-        .response({ message: initiationFailureMessage })
-        .type(jsonContentType)
-        .code(statusCodes.internalServerError)
-    }
-    await refreshPickers(request, records)
-    await addInitiatedUpload(request, batch)
-    return h.response({ uploadUrl: batch.uploadUrl }).code(statusCodes.ok)
+// Without JavaScript, Choose files posts here; the page then allocates its own picker.
+export const initiateUploadController = {
+  handler(_request, h) {
+    return h.redirect(pagePath).code(statusCodes.seeOther)
   }
-})
+}
 
 function statusResult(record) {
   const attaching =
