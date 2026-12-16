@@ -311,12 +311,12 @@ export const saveUploadsController = retryableOnContention({
     }
     if (records.some(inProgress)) {
       return renderUploadPage(h, request, records, {
-        tableError: uploadingMessage
+        fileSelectorError: uploadingMessage
       }).code(statusCodes.badRequest)
     }
     if (records.some(listsFailedFile)) {
       return renderUploadPage(h, request, records, {
-        tableError: failedFilesMessage
+        fileSelectorError: failedFilesMessage
       }).code(statusCodes.badRequest)
     }
     if (!hasAttached) {

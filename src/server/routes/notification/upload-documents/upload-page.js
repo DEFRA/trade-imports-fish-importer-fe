@@ -97,22 +97,20 @@ function displayFileStatus(record, file) {
   return record.status === 'ready' ? 'uploaded' : file.status
 }
 
+// Validation errors link to whichever file control is on the page: the picker or the Choose files fallback.
 function summaryLink({
   fileSelectorError,
-  tableError,
   openUpload,
   errorHref = '#supporting-documents'
 }) {
-  // Link the summary to whichever file control is on the page (Decision 17),
-  // or to the inline error above the table (Decision 14).
   if (fileSelectorError) {
     return openUpload?.uploadUrl ? '#supporting-document' : '#choose-files'
   }
-  return tableError ? '#supporting-documents-error' : errorHref
+  return errorHref
 }
 
 function pageErrors(records, options) {
-  const error = options.fileSelectorError ?? options.tableError ?? options.error
+  const error = options.fileSelectorError ?? options.error
   const errors = error ? [{ text: error, href: summaryLink(options) }] : []
   if (records.some(blocksSave) && error !== saveFailureMessage) {
     errors.push({ text: saveFailureMessage, href: '#supporting-documents' })
@@ -123,7 +121,6 @@ function pageErrors(records, options) {
 export function renderUploadPage(h, request, records, options = {}) {
   const {
     fileSelectorError,
-    tableError,
     openUpload,
     restoreFailed = false,
     showPendingRemovals = false
@@ -172,7 +169,6 @@ export function renderUploadPage(h, request, records, options = {}) {
     uploadedCount: uploadedCount(records),
     uploadingMessage,
     fileSelectorError,
-    tableError,
     errorList
   })
 }
