@@ -101,6 +101,7 @@ const noUploadsMessage =
   'Upload at least one document successfully before continuing'
 const uploadingMessage =
   'Wait for all files to finish uploading before continuing'
+const rejectedFilesMessage = 'Remove the rejected files before continuing'
 
 function maximumFileSize() {
   const bytes = config.get('cdpUploaderMaxFileSize')
@@ -826,6 +827,19 @@ export const saveUploadsController = {
     if (records.some(inProgress)) {
       return renderUploadPage(h, request, records, {
         tableError: uploadingMessage
+      }).code(statusCodes.badRequest)
+    }
+    if (
+      records.some(
+        (record) =>
+          record.status === 'ready' &&
+          visibleFiles(record).some(
+            (file) => file.status === FileStatus.rejected
+          )
+      )
+    ) {
+      return renderUploadPage(h, request, records, {
+        tableError: rejectedFilesMessage
       }).code(statusCodes.badRequest)
     }
     if (!hasAttached) {

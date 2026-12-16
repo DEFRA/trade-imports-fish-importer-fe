@@ -1621,7 +1621,7 @@ describe('upload supporting documents routes', () => {
       return { jar, journeyId }
     }
 
-    test('attaches a batch when CDP reports ready and only then shows it as uploaded', async () => {
+    test('attaches a mixed batch but blocks continuing until the rejected file is removed', async () => {
       const jar = {}
       const journeyId = await saveTransportAndCommodity(jar)
       await openPage(jar)
@@ -1636,6 +1636,7 @@ describe('upload supporting documents routes', () => {
       }
       const rejected = {
         ...invoice,
+        filename: 'empty.pdf',
         fileStatus: 'rejected',
         errorCode: 'EMPTY',
         errorParams: { empty: true },
@@ -1674,12 +1675,61 @@ describe('upload supporting documents routes', () => {
       expect(page.count()).toBe('1 document uploaded')
 
       fetch.mockClear()
-      const response = await saveAndContinue(jar, journeyId, page.crumb)
+      const blocked = await saveAndContinue(jar, journeyId, page.crumb)
+      const message = 'Remove the rejected files before continuing'
+      expect(blocked.statusCode).toBe(400)
+      expectUploadPageWithError(blocked, message)
+      const errorPage = load(blocked.payload)
+      expect(errorPage('.govuk-error-summary__list a').attr('href')).toBe(
+        '#supporting-documents-error'
+      )
+      expect(errorPage('#supporting-documents-error').text().trim()).toBe(
+        `Error: ${message}`
+      )
+      expect(errorPage('[data-file-status="Rejected"]').text().trim()).toBe(
+        rejected.filename
+      )
+      expect(fetch).not.toHaveBeenCalled()
+
+      fetch.mockResolvedValueOnce(new Response(null, { status: 204 }))
+      const removal = await remove(
+        jar,
+        journeyId,
+        page.crumb,
+        'upload-1/file-2'
+      )
+      expect(removal.statusCode).toBe(303)
+      expect(fetch).toHaveBeenCalledTimes(1)
+      const [[removeUrl, removeRequest]] = fetch.mock.calls
+      expect(removeUrl.pathname).toBe(
+        '/document-uploads/upload-1/document-sets/files/file-2'
+      )
+      expect(removeRequest.method).toBe('DELETE')
+
+      const afterRemoval = await openPage(jar, removal.headers.location)
+      expect(afterRemoval.statuses()).toEqual(['Uploaded'])
+      expect(afterRemoval.$('tbody th').text().trim()).toBe(
+        catchCertificate.filename
+      )
+      const response = await saveAndContinue(jar, journeyId, afterRemoval.crumb)
       expect(response.statusCode).toBe(303)
       expect(response.headers.location).toBe(
         '/notification/review-extracted-information'
       )
-      expect(fetch).not.toHaveBeenCalled()
+    })
+
+    test('does not block continuing for a removed rejection in an unsaved batch', async () => {
+      const { jar, journeyId } = await seed([
+        readyBatch('upload-1', { saved: true }),
+        readyBatch('upload-2', {
+          files: [{ ...invoice, status: 'rejected' }],
+          removedFileIds: [invoice.fileId]
+        })
+      ])
+      const page = await openPage(jar)
+
+      const response = await saveAndContinue(jar, journeyId, page.crumb)
+      expect(response.statusCode).toBe(303)
     })
 
     test('attaches legacy file records using their uploader statuses', async () => {
