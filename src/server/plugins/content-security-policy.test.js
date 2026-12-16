@@ -1,4 +1,5 @@
 import { config } from '#/config/config.js'
+import { getUploadFormCspOptions } from '#/server/plugins/content-security-policy.js'
 import { createServer } from '#/server/server.js'
 
 describe('#contentSecurityPolicy', () => {
@@ -25,6 +26,32 @@ describe('#contentSecurityPolicy', () => {
 
     expect(resp.headers['content-security-policy'].split(';')).toContain(
       "form-action 'self'"
+    )
+  })
+
+  describe('upload form policy', () => {
+    const originalEnvironment = config.get('cdpEnvironment')
+
+    afterEach(() => {
+      config.set('cdpEnvironment', originalEnvironment)
+    })
+
+    test('allows forms to post to the local uploader origin', () => {
+      config.set('cdpEnvironment', 'local')
+
+      expect(getUploadFormCspOptions().formAction).toEqual([
+        'self',
+        'https://uploader.example.test'
+      ])
+    })
+
+    test.each(['dev', 'test', 'perf-test', 'prod'])(
+      'keeps forms on the same origin in %s, where CDP routes uploads through this host',
+      (environment) => {
+        config.set('cdpEnvironment', environment)
+
+        expect(getUploadFormCspOptions().formAction).toEqual(['self'])
+      }
     )
   })
 })

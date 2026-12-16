@@ -37,8 +37,12 @@ const contentSecurityPolicy = {
   }
 }
 
+// Deployed environments route /upload-and-scan through this host, so only the local uploader needs its own origin.
 function getUploadFormCspOptions() {
   const { options } = contentSecurityPolicy
+  if (config.get('cdpEnvironment') !== 'local') {
+    return options
+  }
   const uploader = URL.parse(config.get('cdpUploaderUrl'))
   if (
     !uploader ||
