@@ -57,12 +57,17 @@
   }
 }
 
-// Remove must POST, so it is a button that only drops the browser's button chrome; govuk-link styles it.
+// Remove must POST, so it is a button styled as the designs' link. govuk-link colours only :link and :visited.
 .app-upload-remove {
   min-height: 24px;
   padding: 0;
   border: 0;
   background: none;
+  color: govuk-frontend.govuk-functional-colour("link");
   font: inherit;
   cursor: pointer;
+
+  &:hover {
+    color: govuk-frontend.govuk-functional-colour("link-hover");
+  }
 }
