@@ -1946,7 +1946,10 @@ describe('upload supporting documents routes', () => {
       expect(errorPage('[data-file-status="Rejected"]').text().trim()).toBe(
         rejected.filename
       )
-      expect(fetch).not.toHaveBeenCalled()
+      expect(
+        fetch.mock.calls.map(([, options]) => options?.method ?? 'GET')
+      ).toEqual(['GET'])
+      fetch.mockClear()
 
       fetch.mockResolvedValueOnce(new Response(null, { status: 204 }))
       const removal = await remove(
@@ -2100,7 +2103,9 @@ describe('upload supporting documents routes', () => {
 
       const response = await saveAndContinue(jar, journeyId, page.crumb)
 
-      expect(fetch).not.toHaveBeenCalled()
+      expect(
+        fetch.mock.calls.map(([, options]) => options?.method ?? 'GET')
+      ).toEqual(['GET'])
       if (message) {
         expect(response.statusCode).toBe(400)
         expectUploadPageWithError(response, message)
@@ -2368,17 +2373,125 @@ describe('upload supporting documents routes', () => {
       expect(dates(retried)).toEqual(['02/07/2026 10:10', '02/07/2026 10:10'])
     })
 
-    const noScriptStatus = (uploadStatus) =>
+    const noScriptStatus = (uploadStatus, file = catchCertificate) =>
       Response.json({
         uploadStatus,
         form: {
           uploadStartedAt: '',
           file: {
-            ...catchCertificate,
+            ...file,
             fileStatus: uploadStatus === 'ready' ? 'complete' : 'pending'
           }
         }
       })
+
+    test('blocks Continue while an upload from another picker is scanning after a missed redirect', async () => {
+      const { jar, journeyId } = await seed([
+        readyBatch('upload-0', { saved: true })
+      ])
+      await openPage(jar)
+      const page = await openPage(jar)
+      const respond = fetch.getMockImplementation()
+      fetch.mockImplementation((input, init) =>
+        new URL(input).pathname === '/uploads/upload-2/poll'
+          ? noScriptStatus('pending', invoice)
+          : respond(input, init)
+      )
+
+      const response = await saveAndContinue(jar, journeyId, page.crumb)
+
+      expect(response.statusCode).toBe(400)
+      expectUploadPageWithError(
+        response,
+        'Wait for all files to finish uploading before continuing'
+      )
+      expect(documentSetCalls()).toHaveLength(0)
+    })
+
+    test.each([
+      ['attaches before continuing', 201, 303, null],
+      [
+        'blocks Continue after a failed attachment',
+        500,
+        400,
+        'Wait for all files to finish uploading before continuing'
+      ],
+      [
+        'blocks Continue after an attachment conflict',
+        409,
+        503,
+        'We could not save your supporting documents. Try again later.'
+      ]
+    ])(
+      '%s for a ready batch after a missed redirect',
+      async (_label, attachStatus, expectedStatus, error) => {
+        const { jar, journeyId } = await seed([
+          readyBatch('upload-0', { saved: true })
+        ])
+        const page = await openPage(jar)
+        const respond = fetch.getMockImplementation()
+        fetch.mockImplementation((input, init) => {
+          if (new URL(input).pathname === '/uploads/upload-2/poll') {
+            return noScriptStatus('ready', invoice)
+          }
+          if (String(input) === documentSetsUrl('upload-2')) {
+            return new Response(null, { status: attachStatus })
+          }
+          return respond(input, init)
+        })
+
+        const response = await saveAndContinue(jar, journeyId, page.crumb)
+
+        expect(response.statusCode).toBe(expectedStatus)
+        const calls = documentSetCalls()
+        expect(calls).toHaveLength(1)
+        const [[input, { body }]] = calls
+        expect(String(input)).toBe(documentSetsUrl('upload-2'))
+        expect(JSON.parse(body).files).toEqual([
+          expect.objectContaining({
+            fileId: invoice.fileId,
+            fileStatus: 'complete'
+          })
+        ])
+        if (error) {
+          expectUploadPageWithError(response, error)
+        } else {
+          expect(response.headers.location).toBe(
+            '/notification/review-extracted-information'
+          )
+        }
+      }
+    )
+
+    test('recovers the first attachment on Continue after a temporary status failure', async () => {
+      const jar = {}
+      const journeyId = await saveTransportAndCommodity(jar)
+      const page = await openPage(jar)
+      mockSetResponses(201)
+      const respond = fetch.getMockImplementation()
+      const check = vi
+        .fn()
+        .mockReturnValueOnce(new Response(null, { status: 503 }))
+        .mockReturnValueOnce(noScriptStatus('ready'))
+      fetch.mockImplementation((input, init) =>
+        String(input).endsWith(statusPath) ? check() : respond(input, init)
+      )
+
+      const blocked = await saveAndContinue(jar, journeyId, page.crumb)
+      expect(blocked.statusCode).toBe(400)
+      expectUploadPageWithError(
+        blocked,
+        'Upload at least one document successfully before continuing'
+      )
+      expect(documentSetCalls()).toHaveLength(0)
+
+      const continued = await saveAndContinue(jar, journeyId, page.crumb)
+      expect(continued.statusCode).toBe(303)
+      expect(continued.headers.location).toBe(
+        '/notification/review-extracted-information'
+      )
+      expect(documentSetCalls()).toHaveLength(1)
+    })
 
     test.each(['pending', 'ready'])(
       'recovers a %s batch on reload after a missed redirect',
@@ -2893,6 +3006,8 @@ describe('upload supporting documents routes', () => {
           {
             ...uploaderSession,
             uploadId: 'unused',
+            uploadUrl: `${uploaderBaseUrl}/upload-and-scan/unused`,
+            statusUrl: `${uploaderBaseUrl}/uploads/unused/poll?version=2`,
             status: 'initiated',
             startedAt: new Date().toISOString()
           },
@@ -2976,9 +3091,13 @@ describe('upload supporting documents routes', () => {
 
       test('sends removed: true before continuing when CDP is ready', async () => {
         const { jar, journeyId, crumb } = await removeAll()
-        fetch
-          .mockResolvedValueOnce(cdpStatus('complete'))
-          .mockResolvedValueOnce(new Response(null, { status: 201 }))
+        mockSetResponses(201)
+        const respond = fetch.getMockImplementation()
+        fetch.mockImplementation((input, init) =>
+          String(input).endsWith(statusPath)
+            ? cdpStatus('complete')
+            : respond(input, init)
+        )
 
         const response = await saveAndContinue(jar, journeyId, crumb)
 
