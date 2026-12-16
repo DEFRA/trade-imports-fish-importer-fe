@@ -92,11 +92,7 @@ export async function updateUploads(request, change) {
 }
 
 export function needsAttachment({ status, saved, files }) {
-  return (
-    status === 'ready' &&
-    !saved &&
-    (files ?? []).some((file) => file.status === FileStatus.accepted)
-  )
+  return status === 'ready' && !saved && (files?.length ?? 0) > 0
 }
 
 // A fully removed batch has no visible row or error, so only a conflict stops its retries.
