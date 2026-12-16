@@ -147,20 +147,14 @@ function selectionTime(value) {
     : null
 }
 
-export function classifyUploadStatus(
-  { uploadStatus, form },
-  returnedAt = null
-) {
+export function classifyUploadStatus({ uploadStatus, form }) {
   if (uploadStatus === 'lost' || uploadStatus === 'initiated') {
     return { status: uploadStatus }
   }
   if (uploadStatus !== 'pending' && uploadStatus !== 'ready') {
     throw new Error('CDP Uploader returned an unknown upload status')
   }
-  const uploadStartedAt =
-    form?.uploadStartedAt === ''
-      ? returnedAt
-      : selectionTime(form?.uploadStartedAt)
+  const uploadStartedAt = selectionTime(form?.uploadStartedAt)
   const files = Object.values(form ?? {})
     .flat()
     .filter((field) => typeof field?.fileId === 'string')

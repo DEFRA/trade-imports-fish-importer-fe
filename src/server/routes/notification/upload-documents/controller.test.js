@@ -1197,9 +1197,9 @@ describe('upload supporting documents routes', () => {
     }
   )
 
-  test('opens a new selector on return and gives JSON initiation a different session', async () => {
+  test('opens a new selector with its own session on return', async () => {
     const jar = {}
-    const journeyId = await startJourney(jar)
+    await startJourney(jar)
     const page = await server.inject({
       method: 'GET',
       url,
@@ -1207,7 +1207,6 @@ describe('upload supporting documents routes', () => {
       headers: { cookie: cookieHeader(jar) }
     })
     receiveCookies(jar, page)
-    const $ = load(page.payload)
     fetch.mockResolvedValueOnce(
       Response.json({ uploadStatus: 'ready', form: {} })
     )
@@ -1227,46 +1226,6 @@ describe('upload supporting documents routes', () => {
       uploadUrl
     )
     expect(returned.payload).not.toContain(statusUrl)
-    const jsonUploadUrl = `${uploaderBaseUrl}/upload-and-scan/json-upload`
-    fetch.mockResolvedValueOnce(
-      Response.json({
-        uploadId: 'json-upload',
-        uploadUrl: jsonUploadUrl,
-        statusUrl
-      })
-    )
-    const initiated = await server.inject({
-      method: 'POST',
-      url: `${url}/initiate`,
-      auth,
-      headers: { cookie: cookieHeader(jar), accept: 'application/json' },
-      payload: {
-        crumb: $('form input[name="crumb"]').val(),
-        journeyId
-      }
-    })
-
-    expect(initiated.statusCode).toBe(200)
-    expect(initiated.result).toEqual({ uploadUrl: jsonUploadUrl })
-    const initiatePayload = JSON.parse(initiateCall()[1].body)
-    expect(initiatePayload.s3Bucket).toBe(documentsBucket)
-    expect(fetch.mock.lastCall[0].pathname).toBe(
-      `/notifications/${journeyId}/document-uploads`
-    )
-    expect(JSON.parse(fetch.mock.lastCall[1].body)).toEqual({
-      organisationId: auth.credentials.organisationId,
-      uploadId: 'json-upload'
-    })
-    fetch.mockResolvedValueOnce(Response.json({ uploadStatus: 'pending' }))
-    const status = await server.inject({
-      method: 'GET',
-      url: `${url}/status/json-upload`,
-      auth,
-      headers: { cookie: cookieHeader(jar) }
-    })
-
-    expect(status.statusCode).toBe(200)
-    expect(fetch.mock.lastCall[0]).toBe(statusUrl)
   })
 
   test('redirects browser initiation to the page when an upload is already open', async () => {
@@ -1314,15 +1273,6 @@ describe('upload supporting documents routes', () => {
         }
       ]
       await server.app.supportingDocumentUploads.set(journeyId, readyUploads)
-      fetch.mockRejectedValueOnce(new Error('Automatic initiation failed'))
-      const page = await server.inject({
-        method: 'GET',
-        url,
-        auth,
-        headers: { cookie: cookieHeader(jar) }
-      })
-      receiveCookies(jar, page)
-      const $ = load(page.payload)
       if (failure === 'CDP initiation') {
         fetch.mockRejectedValueOnce(new Error('Uploader unavailable'))
       } else {
@@ -1332,20 +1282,18 @@ describe('upload supporting documents routes', () => {
       }
 
       const response = await server.inject({
-        method: 'POST',
-        url: `${url}/initiate`,
+        method: 'GET',
+        url,
         auth,
-        headers: { cookie: cookieHeader(jar), accept: 'application/json' },
-        payload: {
-          crumb: $('form input[name="crumb"]').val(),
-          journeyId
-        }
+        headers: { cookie: cookieHeader(jar) }
       })
 
-      expect(response.statusCode).toBe(500)
-      expect(response.result).toEqual({
-        message: 'We could not start the upload. Try again.'
-      })
+      expect(response.statusCode).toBe(503)
+      expectUploadPageWithServiceError(
+        response,
+        'We could not start the upload. Try again.'
+      )
+      expect(load(response.payload)('form[enctype]')).toHaveLength(0)
       expect(await server.app.supportingDocumentUploads.get(journeyId)).toEqual(
         readyUploads
       )
@@ -2788,21 +2736,15 @@ describe('upload supporting documents routes', () => {
         return defaultFetch(input, init)
       })
 
-      const initiated = await server.inject({
-        method: 'POST',
-        url: `${url}/initiate`,
-        auth,
-        headers: { cookie: cookieHeader(jar), accept: 'application/json' },
-        payload: { crumb: page.crumb, journeyId }
-      })
+      const initiated = await openPage(jar)
 
       expect(removal.statusCode).toBe(303)
-      expect(initiated.statusCode).toBe(200)
+      expect(initiated.response.statusCode).toBe(200)
       const updated = await openPage(jar)
       expect(updated.$('tbody th').text().trim()).toBe(invoice.filename)
       expect(updated.count()).toBe('1 document uploaded')
       expect(updated.$('form[enctype]').attr('action')).not.toBe(
-        initiated.result.uploadUrl
+        initiated.$('form[enctype]').attr('action')
       )
     })
 
