@@ -4,6 +4,7 @@ import {
   Checkboxes,
   ErrorSummary,
   FileUpload,
+  NotificationBanner,
   Radios,
   SkipLink
 } from 'govuk-frontend'
@@ -19,8 +20,12 @@ createAll(Button)
 createAll(Checkboxes)
 createAll(ErrorSummary)
 // The enhanced file picker copies the input's description when it is created.
-initUploadDocuments((scope) => createAll(FileUpload, undefined, { scope }))
+initUploadDocuments(
+  (scope) => createAll(FileUpload, undefined, { scope }),
+  (summary) => new ErrorSummary(summary)
+)
 createAll(FileUpload)
+createAll(NotificationBanner)
 createAll(Radios)
 createAll(SkipLink)
 initCommodityDetails()

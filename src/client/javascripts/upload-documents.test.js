@@ -55,6 +55,20 @@ function setup({ canSubmit = true, initialize = true } = {}) {
       }
     }
   }
+  const summaryLink = { textContent: '' }
+  const summaryTemplate = {
+    content: {
+      firstElementChild: {
+        cloneNode: () =>
+          Object.assign(new FakeElement(), {
+            link: summaryLink,
+            querySelector: (selector) =>
+              selector === '.govuk-error-summary__list a' ? summaryLink : null
+          })
+      }
+    }
+  }
+  const initErrorSummary = vi.fn()
   const continueForm = new FakeElement()
   continueForm.dataset.uploadWaitMessage =
     'Wait for all files to finish uploading before continuing'
@@ -80,18 +94,20 @@ function setup({ canSubmit = true, initialize = true } = {}) {
     '[data-upload-progress]': progress,
     '[data-upload-table]': table,
     '[data-uploaded-documents]': uploadedDocuments,
-    '[data-upload-preview]': template
+    '[data-upload-preview]': template,
+    '[data-upload-error-summary]': summaryTemplate
   }
   stubDocument((selector) => elements[selector])
   document.querySelectorAll = () => []
   document.title = 'Supporting documents'
   if (initialize) {
-    initUploadDocuments()
+    initUploadDocuments(undefined, initErrorSummary)
   }
 
   return {
     form,
     formGroup,
+    initErrorSummary,
     upload,
     continueForm,
     errors,
@@ -261,7 +277,7 @@ test('preserves transferring previews and blocks refreshed removal forms during 
     }
   )
 
-  initUploadDocuments()
+  initUploadDocuments(undefined, vi.fn())
   select(...filenames.map((name) => new File(['file'], name)))
   expect(initial.filenames()).toEqual(filenames)
 
@@ -418,15 +434,10 @@ test('keeps the user on the page with the wait error while selected files are st
 
   expect(submit.preventDefault).toHaveBeenCalledOnce()
   expect(page.form.requestSubmit).toHaveBeenCalledOnce()
+  // The summary is cloned from the server-rendered govukErrorSummary and started as a GOV.UK component.
   const [summary] = page.errors.children
-  const [alert] = summary.children
-  const [title, body] = alert.children
-  const link = body.children[0].children[0].children[0]
-  expect(summary.className).toBe('govuk-error-summary')
-  expect(alert.attributes.get('role')).toBe('alert')
-  expect(title.textContent).toBe('There is a problem')
-  expect([link.textContent, link.href]).toEqual([wait, '#supporting-document'])
-  expect(summary.focus).toHaveBeenCalledOnce()
+  expect(summary.link.textContent).toBe(wait)
+  expect(page.initErrorSummary).toHaveBeenCalledExactlyOnceWith(summary)
   expect(page.previousInline.remove).toHaveBeenCalledOnce()
   const [inline] = page.upload.before.mock.calls[0]
   expect(inline.id).toBe('supporting-document-error')
@@ -486,7 +497,7 @@ test.each([
   expect(page.submit(form).preventDefault).toHaveBeenCalledOnce()
 
   const [summary] = page.errors.children
-  expect(summary.focus).toHaveBeenCalledOnce()
+  expect(page.initErrorSummary).toHaveBeenCalledExactlyOnceWith(summary)
   const [inline] = page.upload.before.mock.calls[0]
   expect(inline.children[1]).toBe(
     ' Wait for all files to finish uploading before removing a file'

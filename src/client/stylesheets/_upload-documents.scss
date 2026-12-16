@@ -57,20 +57,12 @@
   }
 }
 
+// Remove must POST, so it is a button that only drops the browser's button chrome; govuk-link styles it.
 .app-upload-remove {
   min-height: 24px;
   padding: 0;
   border: 0;
   background: none;
-  color: govuk-frontend.govuk-functional-colour('error');
   font: inherit;
   cursor: pointer;
-
-  &:hover {
-    text-decoration: underline;
-  }
-
-  &:focus-visible {
-    @include govuk-frontend.govuk-focused-text;
-  }
 }

@@ -311,6 +311,15 @@ describe('upload supporting documents routes', () => {
       'The Port Health Authority may ask for additional information if further evidence is needed.'
     )
     expect($.text()).not.toContain('Prototype only')
+    const summaryTemplate = load(
+      $('template[data-upload-error-summary]').html()
+    )
+    expect(summaryTemplate('[data-module="govuk-error-summary"]')).toHaveLength(
+      1
+    )
+    expect(summaryTemplate('.govuk-error-summary__list a').attr('href')).toBe(
+      '#supporting-document'
+    )
     const initiatePayload = JSON.parse(initiateCall()[1].body)
     expect(initiatePayload).not.toHaveProperty('metadata')
     expect(initiatePayload.s3Path).toBe('notifications/GBN-FIS-26-AXN04')
