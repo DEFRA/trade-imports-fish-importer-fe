@@ -26,7 +26,7 @@ function savedNotificationRedirect(
   request,
   h,
   notification,
-  { allowSubmitted, requiresSaved, requiresConsignment }
+  { allowSubmitted, requiresSaved, requiresConsignment, requiresCommodities }
 ) {
   if (notification?.status === 'SUBMITTED' && !allowSubmitted) {
     return h
@@ -51,6 +51,13 @@ function savedNotificationRedirect(
       .code(statusCodes.seeOther)
       .takeover()
   }
+  if (requiresCommodities && !notification.commodities?.length) {
+    request.logger.info('Redirecting request without saved commodities')
+    return h
+      .redirect('/notification/commodity-details')
+      .code(statusCodes.seeOther)
+      .takeover()
+  }
   return null
 }
 
@@ -68,6 +75,7 @@ function withoutDraft(request, h, validateWithoutDraft) {
 export function notificationJourneyGuard({
   requiresTransport = false,
   requiresConsignment = false,
+  requiresCommodities = false,
   validateWithoutDraft = false,
   readSaved = false,
   allowSubmitted = false,
@@ -80,7 +88,8 @@ export function notificationJourneyGuard({
       if (!draft) {
         return withoutDraft(request, h, validateWithoutDraft)
       }
-      const requiresSaved = requiresTransport || requiresConsignment
+      const requiresSaved =
+        requiresTransport || requiresConsignment || requiresCommodities
       if (requiresSaved || readSaved) {
         const notification = await loadSavedDraft(request, draft, {
           allowSubmitted: true
@@ -88,7 +97,8 @@ export function notificationJourneyGuard({
         const redirect = savedNotificationRedirect(request, h, notification, {
           allowSubmitted,
           requiresSaved,
-          requiresConsignment
+          requiresConsignment,
+          requiresCommodities
         })
         if (redirect) {
           return redirect

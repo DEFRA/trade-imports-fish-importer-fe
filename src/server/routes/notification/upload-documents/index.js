@@ -9,9 +9,9 @@ import {
 import { pagePath } from './upload-page.js'
 import { notificationJourneyGuard } from '../guard.js'
 
-const guard = notificationJourneyGuard({ requiresTransport: true })
+const guard = notificationJourneyGuard({ requiresCommodities: true })
 const actionGuard = notificationJourneyGuard({
-  requiresTransport: true,
+  requiresCommodities: true,
   staleFormRedirect: pagePath
 })
 
