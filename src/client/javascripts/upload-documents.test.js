@@ -445,7 +445,7 @@ function removalForm(path) {
 
 test.each([
   ['Remove', '/remove/upload-1/file-1'],
-  ['Discard', '/remove/upload-1']
+  ['Remove for an upload without file details', '/remove/upload-1']
 ])('blocks %s only while a browser transfer is active', (_action, path) => {
   const page = setup()
   const form = removalForm(path)
@@ -464,7 +464,7 @@ test.each([
   expect(summary.focus).toHaveBeenCalledOnce()
   const [inline] = page.heading.after.mock.calls[0]
   expect(inline.children[1]).toBe(
-    ' Wait for all files to finish uploading before removing a file or discarding an upload'
+    ' Wait for all files to finish uploading before removing a file'
   )
 })
 

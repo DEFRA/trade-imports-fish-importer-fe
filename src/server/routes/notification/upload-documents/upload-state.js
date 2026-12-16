@@ -91,6 +91,23 @@ export async function updateUploads(request, change) {
   )
 }
 
+// A no-JavaScript upload submitted without choosing a file returns ready with no files.
+export function emptyUpload({ status, files }) {
+  return status === 'ready' && !files?.length
+}
+
+export async function discardEmptyUploads(request, records) {
+  if (!records.some(emptyUpload)) {
+    return { records, discarded: false }
+  }
+  return {
+    records: await updateUploads(request, (latest) =>
+      latest.filter((record) => !emptyUpload(record))
+    ),
+    discarded: true
+  }
+}
+
 export function needsAttachment({ status, saved, files }) {
   return status === 'ready' && !saved && (files?.length ?? 0) > 0
 }

@@ -8,6 +8,7 @@ import {
   awaitingRemovalWrite,
   blocksSave,
   bySelectionTime,
+  emptyUpload,
   fileStatuses,
   inProgress,
   removalPending,
@@ -66,6 +67,8 @@ function uploadedCount(records) {
 
 export const removalFailureMessage =
   'We could not remove the document. Try again later.'
+
+export const noFilesSelectedMessage = 'Select at least one document to upload'
 
 export const uploadingMessage =
   'Wait for all files to finish uploading before continuing'
@@ -135,7 +138,7 @@ export function renderUploadPage(h, request, records, options = {}) {
     restoreFailed,
     uploads: records
       .filter(({ status }) => status !== 'initiated')
-      .filter((record) => !allRemoved(record))
+      .filter((record) => !allRemoved(record) && !emptyUpload(record))
       .sort(bySelectionTime)
       .map((record) => ({
         ...record,

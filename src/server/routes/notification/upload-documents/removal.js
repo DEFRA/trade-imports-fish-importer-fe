@@ -118,7 +118,7 @@ async function discardPending(request, h, uploadId) {
     : { response: h.redirect(pagePath).code(statusCodes.seeOther) }
 }
 
-// Discard must not forget a batch whose files may be attached in the BE.
+// Removing a whole upload must not forget a batch whose files may be attached in the BE.
 async function discardUpload(request, h, batch, uploadId) {
   if (batch?.saved) {
     const fileIds = [
@@ -193,7 +193,7 @@ async function removeFile(request, h, batch, uploadId, fileId) {
     : { response: h.redirect(pagePath).code(statusCodes.seeOther) }
 }
 
-// A pending batch with no file IDs keeps the existing Discard behaviour.
+// A pending batch with no file IDs is removed as a whole upload.
 function hasPendingFiles(batch) {
   return batch?.status === 'pending' && batch.files?.length
 }

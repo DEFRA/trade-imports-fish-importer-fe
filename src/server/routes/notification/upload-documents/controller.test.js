@@ -455,7 +455,7 @@ describe('upload supporting documents routes', () => {
     }
   )
 
-  test('marks returned and pending batches ready when no upload was completed', async () => {
+  test('drops returned and checked batches that come back without files and asks for a file', async () => {
     const jar = {}
     const journeyId = await saveTransportAndCommodity(jar)
     await server.app.supportingDocumentUploads.set(journeyId, [
@@ -481,11 +481,13 @@ describe('upload supporting documents routes', () => {
       auth,
       headers: { cookie: cookieHeader(jar) }
     })
-    expect(returned.statusCode).toBe(200)
+    expect(returned.statusCode).toBe(400)
+    expect(load(returned.payload)('.govuk-error-summary').text()).toContain(
+      'Select at least one document to upload'
+    )
     expect(
       await server.app.supportingDocumentUploads.get(journeyId)
     ).toMatchObject([
-      { uploadId: 'returned-upload', status: 'ready', files: [] },
       { uploadId: 'pending-upload', status: 'pending' },
       { status: 'initiated' }
     ])
@@ -497,12 +499,10 @@ describe('upload supporting documents routes', () => {
       auth,
       headers: { cookie: cookieHeader(jar) }
     })
-    expect(checked.statusCode).toBe(200)
+    expect(checked.statusCode).toBe(400)
     expect(
       await server.app.supportingDocumentUploads.get(journeyId)
     ).toMatchObject([
-      { uploadId: 'returned-upload', status: 'ready', files: [] },
-      { uploadId: 'pending-upload', status: 'ready', files: [] },
       { uploadId: 'upload-1', status: 'initiated' },
       { uploadId: 'upload-2', status: 'initiated' }
     ])
@@ -1321,7 +1321,12 @@ describe('upload supporting documents routes', () => {
     const jar = {}
     const journeyId = await saveTransportAndCommodity(jar)
     await server.app.supportingDocumentUploads.set(journeyId, [
-      { uploadId: 'ready-upload', status: 'ready', files: [] }
+      {
+        uploadId: 'ready-upload',
+        status: 'ready',
+        saved: true,
+        files: [{ ...catchCertificate, status: 'accepted' }]
+      }
     ])
     fetch.mockRejectedValueOnce(new Error('Automatic initiation failed'))
     const page = await server.inject({
@@ -1362,7 +1367,12 @@ describe('upload supporting documents routes', () => {
     const jar = {}
     const journeyId = await saveTransportAndCommodity(jar)
     const readyRecords = [
-      { uploadId: 'ready-upload', status: 'ready', files: [] },
+      {
+        uploadId: 'ready-upload',
+        status: 'ready',
+        saved: true,
+        files: [{ ...catchCertificate, status: 'accepted' }]
+      },
       {
         ...uploaderSession,
         status: 'initiated',
@@ -2951,6 +2961,93 @@ describe('upload supporting documents routes', () => {
       ...extra
     })
 
+    test('gives every row its own Remove, named after its file or upload, instead of Discard buttons', async () => {
+      const { jar } = await seed([
+        pendingBatch([catchCertificate, invoice]),
+        {
+          uploadId: 'upload-2',
+          status: 'pending',
+          statusUrl: statusPath,
+          statusFailure: true,
+          startedAt: '2026-07-02T09:11:00.000Z',
+          uploadedAt: '2026-07-02T09:11:00.000Z',
+          files: []
+        },
+        { uploadId: 'upload-3', status: 'lost', files: [] }
+      ])
+      fetch.mockResolvedValue(
+        Response.json({ uploadStatus: 'pending', form: {} })
+      )
+
+      const { $ } = await openPage(jar)
+
+      expect($.text()).not.toContain('Discard upload')
+      const rows = $('table tbody tr').toArray()
+      expect(rows).toHaveLength(4)
+      const removes = rows.map((row) => ({
+        action: $(row).find('form[data-upload-removal]').attr('action'),
+        name: $(row).find('form[data-upload-removal] button').text().trim()
+      }))
+      expect(removes).toEqual([
+        {
+          action: `${url}/remove/upload-1/file-1`,
+          name: 'Remove catch-certificate.pdf'
+        },
+        {
+          action: `${url}/remove/upload-1/file-2`,
+          name: 'Remove invoice.png'
+        },
+        {
+          action: `${url}/remove/upload-2`,
+          name: 'Remove upload 2 (file details unavailable)'
+        },
+        {
+          action: `${url}/remove/upload-3`,
+          name: 'Remove upload 3 (file details unavailable)'
+        }
+      ])
+      expect($(rows[2]).find('td').eq(0).text()).toContain(
+        'We could not check the upload status. Try again shortly.'
+      )
+      expect($('form[data-upload-removal]')).toHaveLength(4)
+    })
+
+    test('shows an error on the file selector when a no-JavaScript upload is sent without files', async () => {
+      const { jar, journeyId } = await seed([
+        {
+          uploadId: 'upload-1',
+          returnId: 'return-1',
+          status: 'initiated',
+          statusUrl: statusPath,
+          startedAt: new Date().toISOString()
+        }
+      ])
+      fetch.mockResolvedValueOnce(
+        Response.json({ uploadStatus: 'ready', form: { uploadStartedAt: '' } })
+      )
+
+      const { response, $ } = await openPage(
+        jar,
+        `${url}?draftId=${journeyId}&returnId=return-1`
+      )
+
+      expect(response.statusCode).toBe(400)
+      expect($('title').text().trim()).toMatch(/^Error: Supporting documents/)
+      expect($('table tbody tr')).toHaveLength(0)
+      expect($.text()).not.toContain('No files were uploaded')
+      const link = $('.govuk-error-summary__list a')
+      expect(link.text().trim()).toBe('Select at least one document to upload')
+      expect(link.attr('href')).toBe('#supporting-document')
+      expect($('#supporting-document-error').text()).toContain(
+        'Select at least one document to upload'
+      )
+      expect(
+        (await server.app.supportingDocumentUploads.get(journeyId)).map(
+          ({ uploadId }) => uploadId
+        )
+      ).toEqual(['upload-2'])
+    })
+
     test('sends removed: true for a file removed while uploading and attaches the others', async () => {
       const { jar, journeyId } = await seed([
         pendingBatch([catchCertificate, invoice])
@@ -3382,7 +3479,6 @@ describe('upload supporting documents routes', () => {
       })
       const sameTimeAsTabA = '2026-07-02T09:10:30Z'
       const batches = [
-        ['empty', []],
         ['undated', [file('undated.pdf')]],
         [
           'tab-a',
@@ -3411,7 +3507,6 @@ describe('upload supporting documents routes', () => {
         'a-catch.pdf',
         'a-appendix.pdf',
         'tie.pdf',
-        'File details unavailable',
         'undated.pdf',
         'invalid-date.pdf'
       ])
@@ -3691,8 +3786,8 @@ describe('upload supporting documents routes', () => {
           pendingBatch([catchCertificate, invoice])
         ])
         const page = await openPage(jar)
-        const discardForm = page.$(`form[action="${url}/remove/upload-1"]`)
-        expect(discardForm.find('button').text().trim()).toBe('Discard upload')
+        // Discard forms are no longer rendered, but one already on screen can still be submitted.
+        expect(page.$(`form[action="${url}/remove/upload-1"]`)).toHaveLength(0)
 
         let committed
         let recovered = false
@@ -3729,12 +3824,7 @@ describe('upload supporting documents routes', () => {
         expect(documentSetCalls()).toHaveLength(2)
         fetch.mockClear()
 
-        const response = await remove(
-          jar,
-          discardForm.find('input[name="journeyId"]').val(),
-          discardForm.find('input[name="crumb"]').val(),
-          'upload-1'
-        )
+        const response = await remove(jar, journeyId, page.crumb, 'upload-1')
 
         expect(response.statusCode).toBe(303)
         expect(backendCalls()).toEqual([
