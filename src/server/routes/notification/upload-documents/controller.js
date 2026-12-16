@@ -31,6 +31,7 @@ import {
   fileStatuses,
   inProgress,
   loadUploads,
+  removalPending,
   uploads,
   visibleFiles
 } from './upload-state.js'
@@ -298,7 +299,9 @@ export const saveUploadsController = retryableOnContention({
         (record) =>
           record.status === 'ready' &&
           visibleFiles(record).some(
-            (file) => file.status === FileStatus.rejected
+            (file) =>
+              file.status === FileStatus.rejected &&
+              !removalPending(record, file.fileId)
           )
       )
     ) {
