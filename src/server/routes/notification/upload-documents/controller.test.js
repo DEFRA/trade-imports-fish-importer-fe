@@ -2947,11 +2947,16 @@ describe('upload supporting documents routes', () => {
         ).toEqual([])
       })
 
-      test('replays an uncertain set write unchanged before detaching its files', async () => {
+      test('replays an exhausted attachment unchanged before detaching files from a stale Discard form', async () => {
         const { jar, journeyId } = await seed([
-          readyBatch('upload-1', { files: attachedFiles })
+          pendingBatch([catchCertificate, invoice])
         ])
+        const page = await openPage(jar)
+        const discardForm = page.$(`form[action="${url}/remove/upload-1"]`)
+        expect(discardForm.find('button').text().trim()).toBe('Discard upload')
+
         let committed
+        let recovered = false
         routeFetch((path, init) => {
           if (init.method === 'DELETE') {
             return () => new Response(null, { status: 204 })
@@ -2962,18 +2967,35 @@ describe('upload supporting documents routes', () => {
           return () => {
             if (committed) {
               return new Response(null, {
-                status: committed === init.body ? 200 : 409
+                status: committed !== init.body ? 409 : recovered ? 200 : 503
               })
             }
             committed = init.body
             throw new Error('Connection lost after commit')
           }
         })
-        const page = await openPage(jar)
-        expect(page.statuses()).toEqual(['Uploading', 'Uploading'])
+        fetch.mockResolvedValueOnce(
+          Response.json({
+            uploadStatus: 'ready',
+            form: { file: attachedFiles }
+          })
+        )
+        await openPage(jar, `${url}?uploadId=upload-1`)
+        const exhausted = await openPage(jar)
+        expect(exhausted.error()).toBe(
+          'We could not save your supporting documents. Try again later.'
+        )
+        recovered = true
+        await openPage(jar)
+        expect(documentSetCalls()).toHaveLength(2)
         fetch.mockClear()
 
-        const response = await remove(jar, journeyId, page.crumb, 'upload-1')
+        const response = await remove(
+          jar,
+          discardForm.find('input[name="journeyId"]').val(),
+          discardForm.find('input[name="crumb"]').val(),
+          'upload-1'
+        )
 
         expect(response.statusCode).toBe(303)
         expect(backendCalls()).toEqual([
@@ -2985,6 +3007,27 @@ describe('upload supporting documents routes', () => {
         expect(
           await server.app.supportingDocumentUploads.get(journeyId)
         ).not.toContainEqual(expect.objectContaining({ uploadId: 'upload-1' }))
+      })
+
+      test('does not retry or discard a batch after an attachment conflict', async () => {
+        const batch = readyBatch('upload-1', {
+          files: attachedFiles,
+          attachFailures: 2,
+          attachConflict: true
+        })
+        const { journeyId, discard } = await stalePage([batch])
+
+        const response = await discard()
+
+        expect(response.statusCode).toBe(503)
+        expectUploadPageWithError(
+          response,
+          'We could not save your supporting documents. Try again later.'
+        )
+        expect(backendCalls()).toEqual([])
+        expect(
+          await server.app.supportingDocumentUploads.get(journeyId)
+        ).toEqual([batch])
       })
 
       test('keeps the batch and shows an error when the set write cannot be confirmed', async () => {
