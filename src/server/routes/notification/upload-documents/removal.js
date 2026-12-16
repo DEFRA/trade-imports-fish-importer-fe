@@ -1,11 +1,8 @@
 import { UploadStatus } from '#/server/common/constants/upload-status.js'
 import { removeSavedDocument } from '#/server/services/supporting-documents/client.js'
 import { attachUploads } from './upload-lifecycle.js'
-import {
-  redirectToPage,
-  removalFailurePage,
-  saveFailurePage
-} from './upload-page.js'
+import { removalFailurePage, saveFailurePage } from './picker.js'
+import { redirectToPage } from './upload-page.js'
 import {
   attachedFiles,
   needsAttachment,
@@ -127,7 +124,7 @@ async function discardUpload(request, h, batch, uploadId) {
       const result = await removeSavedFile(request, uploadId, fileId)
       if (result.removalFailed) {
         return {
-          response: removalFailurePage(h, request, result.records)
+          response: await removalFailurePage(h, request, result.records)
         }
       }
     }
@@ -161,7 +158,7 @@ async function removeFile(request, h, batch, uploadId, fileId) {
       const result = await removeSavedFile(request, uploadId, fileId)
       if (result.removalFailed) {
         return {
-          response: removalFailurePage(h, request, result.records)
+          response: await removalFailurePage(h, request, result.records)
         }
       }
     }
@@ -211,7 +208,7 @@ export async function removeUpload(request, h, records) {
     batch = confirmed.find((record) => record.uploadId === uploadId)
     if (batch && !batch.saved) {
       return {
-        response: saveFailurePage(h, request, confirmed)
+        response: await saveFailurePage(h, request, confirmed)
       }
     }
   }

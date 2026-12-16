@@ -299,7 +299,7 @@ test('preserves transferring previews and blocks refreshed removal forms during 
   expect(selector.replaceWith).not.toHaveBeenCalled()
 })
 
-test('replaces an expired picker with the fallback and enhances a recovered picker once', async () => {
+test('swaps in the disabled selector while uploads are unavailable and enhances a recovered picker once', async () => {
   vi.useFakeTimers()
   vi.stubGlobal('window', { setTimeout })
   const recovered = setup({ initialize: false })
@@ -316,35 +316,44 @@ test('replaces an expired picker with the fallback and enhances a recovered pick
     '[data-upload-started-at]',
     '[data-upload-preview]'
   ]
+  const heading = Object.assign(new FakeElement(), { hidden: false })
+  elements['#documents-to-upload'] = heading
   const enhancedPicker = Object.assign(new FakeElement(), { hidden: false })
+  // Uploads are unavailable: the same selector, disabled and outside any form.
+  const disabledInput = Object.assign(new FakeElement(), {
+    disabled: true,
+    form: null
+  })
+  const disabledButton = Object.assign(new FakeElement(), { disabled: true })
   function selector(picker) {
-    const chooseFiles =
-      !picker && Object.assign(new FakeElement(), { hidden: false })
     return {
-      input: picker?.input,
-      chooseFiles,
-      contains: (element) => [picker?.input, chooseFiles].includes(element),
+      input: picker.input,
+      contains: (element) => element === picker.input,
       querySelector: (field) =>
         ({
-          [inputSelector]: picker?.input,
-          '#choose-files': chooseFiles,
-          '.govuk-file-upload-button': picker?.enhanced
+          [inputSelector]: picker.input,
+          '.govuk-file-upload-button': picker.enhanced
         })[field],
       replaceWith(next) {
         elements['#upload-selector'] = next
         elements[inputSelector] = next.input
         for (const field of selectorFields) {
-          elements[field] = next.input && recovered.elements[field]
+          elements[field] = next.input?.form && recovered.elements[field]
         }
       }
     }
   }
-  const fallback = selector()
+  const unavailable = selector({
+    input: disabledInput,
+    enhanced: disabledButton
+  })
   const picker = selector(recovered)
-  const initFileUpload = vi.fn(() => {
-    expect(recovered.instruction.hidden).toBe(false)
-    recovered.input.hidden = true
-    recovered.enhanced = enhancedPicker
+  const initFileUpload = vi.fn((enhanced) => {
+    if (enhanced === picker) {
+      expect(recovered.instruction.hidden).toBe(false)
+      recovered.input.hidden = true
+      recovered.enhanced = enhancedPicker
+    }
   })
   const results = {
     contains: () => false,
@@ -359,7 +368,7 @@ test('replaces an expired picker with the fallback and enhances a recovered pick
   document.querySelectorAll = () => [
     { dataset: { uploadStatusId: 'earlier', fileStatuses: 'pending' } }
   ]
-  const refreshes = [fallback, picker, selector(recovered)]
+  const refreshes = [unavailable, picker, selector(recovered)]
   vi.stubGlobal(
     'DOMParser',
     class {
@@ -383,7 +392,7 @@ test('replaces an expired picker with the fallback and enhances a recovered pick
       url.includes('/status/')
         ? Response.json({ status: 'ready', fileStatuses: ['accepted'] })
         : new Response('<html></html>', {
-            status: refreshes[0] === fallback ? 503 : 200
+            status: refreshes[0] === unavailable ? 503 : 200
           })
     )
   )
@@ -391,21 +400,16 @@ test('replaces an expired picker with the fallback and enhances a recovered pick
   document.activeElement = initial.input
 
   await vi.advanceTimersByTimeAsync(3000)
-  expect(elements['#upload-selector'].chooseFiles).toBe(fallback.chooseFiles)
-  expect(elements[inputSelector]).toBeUndefined()
-  expect(initFileUpload).not.toHaveBeenCalled()
-  expect(fallback.chooseFiles.focus).toHaveBeenCalledWith({
-    preventScroll: true
-  })
-  document.activeElement = fallback.chooseFiles
+  expect(elements['#upload-selector']).toBe(unavailable)
+  expect(initFileUpload).toHaveBeenCalledExactlyOnceWith(unavailable)
+  expect(disabledButton.focus).not.toHaveBeenCalled()
+  expect(heading.focus).toHaveBeenCalledWith({ preventScroll: true })
+  document.activeElement = heading
 
   await vi.advanceTimersByTimeAsync(6000)
   expect(elements[inputSelector]).toBe(recovered.input)
-  expect(initFileUpload).toHaveBeenCalledExactlyOnceWith(picker)
-  expect(enhancedPicker.focus).toHaveBeenCalledExactlyOnceWith({
-    preventScroll: true
-  })
-  expect(recovered.input.focus).not.toHaveBeenCalled()
+  expect(initFileUpload).toHaveBeenLastCalledWith(picker)
+  expect(initFileUpload).toHaveBeenCalledTimes(2)
   expect(recovered.form.setAttribute).toHaveBeenCalledWith(
     'action',
     '/upload-and-scan/recovered'
@@ -980,8 +984,7 @@ function errorRegion(summary, link, markup) {
 test.each([
   ['summary', '#supporting-document', 'summary'],
   ['link', '#supporting-document', 'link'],
-  ['link', '#choose-files', 'link'],
-  ['link', '#choose-files', 'summary', { hidden: true }],
+  ['link', '#supporting-document', 'summary', { hidden: true }],
   ['link', null, 'heading'],
   ['outside', '#supporting-document', 'outside'],
   ['link', '#supporting-document', 'unchanged']
