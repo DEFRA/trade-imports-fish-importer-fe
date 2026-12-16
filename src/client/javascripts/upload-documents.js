@@ -38,23 +38,11 @@ function createElement(tag, className, text) {
 const fileSelectorErrorId = 'supporting-document-error'
 
 // Mirrors the server-rendered summary and the file upload component's inline error.
-function showUploadingError(message) {
-  const link = createElement('a', '', message)
-  link.href = '#supporting-document'
-  const item = createElement('li', '')
-  item.append(link)
-  const list = createElement('ul', 'govuk-list govuk-error-summary__list')
-  list.append(item)
-  const body = createElement('div', 'govuk-error-summary__body')
-  body.append(list)
-  const alert = createElement('div', '')
-  alert.setAttribute('role', 'alert')
-  alert.append(
-    createElement('h2', 'govuk-error-summary__title', 'There is a problem'),
-    body
-  )
-  const summary = createElement('div', 'govuk-error-summary')
-  summary.append(alert)
+function showUploadingError(message, initErrorSummary) {
+  const summary = document
+    .querySelector('[data-upload-error-summary]')
+    .content.firstElementChild.cloneNode(true)
+  summary.querySelector('.govuk-error-summary__list a').textContent = message
 
   const inline = createElement('p', 'govuk-error-message')
   inline.id = fileSelectorErrorId
@@ -81,8 +69,8 @@ function showUploadingError(message) {
   if (!document.title.startsWith('Error: ')) {
     document.title = `Error: ${document.title}`
   }
-  summary.tabIndex = -1
-  summary.focus()
+  // The GOV.UK component focuses the summary and moves focus to the field when its link is used.
+  initErrorSummary(summary)
 }
 
 function showTable(root, table) {
@@ -443,7 +431,7 @@ function applyResults({ page, errors, next }, sort, transfer, initFileUpload) {
   announceChanges(changes, errors, next)
 }
 
-export function initUploadDocuments(initFileUpload) {
+export function initUploadDocuments(initFileUpload, initErrorSummary) {
   const sort = {}
   const transfer = {}
   // Leaving the page now would cancel the transfer before the server knows about it.
@@ -460,7 +448,7 @@ export function initUploadDocuments(initFileUpload) {
           : 'Wait for all files to finish uploading before removing a file'
       if (message) {
         event.preventDefault()
-        showUploadingError(message)
+        showUploadingError(message, initErrorSummary)
       }
     })
   initUploadOnSelection(transfer)

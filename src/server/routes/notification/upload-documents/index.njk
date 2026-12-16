@@ -91,6 +91,12 @@
           <input type="hidden" name="uploadStartedAt" value="" data-upload-started-at>
           {{ govukButton({ text: "Upload documents", attributes: { "data-upload-submit": "" } }) }}
         </form>
+        <template data-upload-error-summary>
+          {{ govukErrorSummary({
+            titleText: "There is a problem",
+            errorList: [{ text: "", href: "#supporting-document" }]
+          }) }}
+        </template>
         <template data-upload-preview>
           <tr class="govuk-table__row" data-selected-file>
             <th scope="row" class="govuk-table__header app-upload-file-name"></th>
@@ -133,7 +139,7 @@
             <form method="post" action="/notification/upload-documents/remove/{{ upload.uploadId | urlencode }}{% if file.fileId %}/{{ file.fileId | urlencode }}{% endif %}" data-upload-removal>
               <input type="hidden" name="crumb" value="{{ crumb }}">
               <input type="hidden" name="journeyId" value="{{ journeyId }}">
-              <button type="submit" class="app-upload-remove">Remove<span class="govuk-visually-hidden"> {{ file.filename if file.fileId else "upload " + uploadNumber + " (file details unavailable)" }}</span></button>
+              <button type="submit" class="govuk-link app-upload-remove">Remove<span class="govuk-visually-hidden"> {{ file.filename if file.fileId else "upload " + uploadNumber + " (file details unavailable)" }}</span></button>
             </form>
           {% endset %}
           {% set statusCell %}
