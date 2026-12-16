@@ -17,11 +17,13 @@ import {
 import {
   noFilesSelectedMessage,
   pagePath,
+  redirectToPage,
   removalFailureMessage,
   removalFailurePage,
   renderUploadPage,
   restoreFailurePage,
   saveFailureMessage,
+  saveFailurePage,
   uploadingMessage
 } from './upload-page.js'
 import {
@@ -89,9 +91,7 @@ function retryableOnContention(controller, { json = false } = {}) {
             .type(jsonContentType)
             .code(statusCodes.serviceUnavailable)
         }
-        return renderUploadPage(h, request, await uploads(request), {
-          error: saveFailureMessage
-        }).code(statusCodes.serviceUnavailable)
+        return saveFailurePage(h, request, await uploads(request))
       }
     }
   }
@@ -149,7 +149,7 @@ export const uploadDocumentsController = retryableOnContention({
 // Without JavaScript, Choose files posts here; the page then allocates its own picker.
 export const initiateUploadController = {
   handler(_request, h) {
-    return h.redirect(pagePath).code(statusCodes.seeOther)
+    return redirectToPage(h)
   }
 }
 
@@ -217,9 +217,7 @@ export const removeUploadController = retryableOnContention({
       }
       records = result.records
     }
-    return renderUploadPage(h, request, records, {
-      error: saveFailureMessage
-    }).code(statusCodes.serviceUnavailable)
+    return saveFailurePage(h, request, records)
   }
 })
 
@@ -252,9 +250,7 @@ export const saveUploadsController = retryableOnContention({
     )
 
     if (records.some(blocksSave)) {
-      return renderUploadPage(h, request, records, {
-        error: saveFailureMessage
-      }).code(statusCodes.serviceUnavailable)
+      return saveFailurePage(h, request, records)
     }
     if (records.some(inProgress)) {
       return renderUploadPage(h, request, records, {

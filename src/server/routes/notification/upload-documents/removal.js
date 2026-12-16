@@ -1,12 +1,10 @@
-import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { UploadStatus } from '#/server/common/constants/upload-status.js'
 import { removeSavedDocument } from '#/server/services/supporting-documents/client.js'
 import { attachUploads } from './upload-lifecycle.js'
 import {
-  pagePath,
+  redirectToPage,
   removalFailurePage,
-  renderUploadPage,
-  saveFailureMessage
+  saveFailurePage
 } from './upload-page.js'
 import {
   attachedFiles,
@@ -115,9 +113,7 @@ async function discardPending(request, h, uploadId) {
     (record) =>
       record.uploadId === uploadId && record.status !== UploadStatus.pending
   )
-  return moved
-    ? { records }
-    : { response: h.redirect(pagePath).code(statusCodes.seeOther) }
+  return moved ? { records } : { response: redirectToPage(h) }
 }
 
 // Removing a whole upload must not forget a batch whose files may be attached in the BE.
@@ -156,9 +152,7 @@ async function discardUpload(request, h, batch, uploadId) {
       return []
     })
   })
-  return moved
-    ? { records: updated }
-    : { response: h.redirect(pagePath).code(statusCodes.seeOther) }
+  return moved ? { records: updated } : { response: redirectToPage(h) }
 }
 
 async function removeFile(request, h, batch, uploadId, fileId) {
@@ -171,7 +165,7 @@ async function removeFile(request, h, batch, uploadId, fileId) {
         }
       }
     }
-    return { response: h.redirect(pagePath).code(statusCodes.seeOther) }
+    return { response: redirectToPage(h) }
   }
   // A marker is only safe while no set can have been sent; otherwise the next pass confirms and deletes.
   let moved
@@ -191,9 +185,7 @@ async function removeFile(request, h, batch, uploadId, fileId) {
         : record
     })
   })
-  return moved
-    ? { records: updated }
-    : { response: h.redirect(pagePath).code(statusCodes.seeOther) }
+  return moved ? { records: updated } : { response: redirectToPage(h) }
 }
 
 // A pending batch with no file IDs is removed as a whole upload.
@@ -219,9 +211,7 @@ export async function removeUpload(request, h, records) {
     batch = confirmed.find((record) => record.uploadId === uploadId)
     if (batch && !batch.saved) {
       return {
-        response: renderUploadPage(h, request, confirmed, {
-          error: saveFailureMessage
-        }).code(statusCodes.serviceUnavailable)
+        response: saveFailurePage(h, request, confirmed)
       }
     }
   }

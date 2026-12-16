@@ -1,5 +1,6 @@
 import Blankie from 'blankie'
 import { config } from '#/config/config.js'
+import { isCredentialFreeHttpUrl } from '#/server/common/helpers/is-credential-free-http-url.js'
 
 /**
  * Manage content security policies.
@@ -44,12 +45,7 @@ function getUploadFormCspOptions() {
     return options
   }
   const uploader = URL.parse(config.get('cdpUploaderUrl'))
-  if (
-    !uploader ||
-    !['http:', 'https:'].includes(uploader.protocol) ||
-    uploader.username ||
-    uploader.password
-  ) {
+  if (!isCredentialFreeHttpUrl(uploader)) {
     return options
   }
   return {
