@@ -3,7 +3,6 @@ import { config } from '#/config/config.js'
 import { FileStatus } from '#/server/common/constants/file-status.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 
-const acceptedExtensions = ['.pdf', '.jpg', '.jpeg', '.png']
 export const acceptedMimeTypes = ['application/pdf', 'image/jpeg', 'image/png']
 const requestTimeoutMs = 10000
 
@@ -95,6 +94,7 @@ export async function getUploadStatus(statusUrl) {
   return response.json()
 }
 
+// CDP applies the accepted types and size limit sent on initiate, so its file status is final.
 function classifyFile(file) {
   const {
     fileId,
@@ -104,17 +104,11 @@ function classifyFile(file) {
     contentLength,
     checksumSha256,
     detectedContentType,
+    s3Key,
+    s3Bucket,
     errorCode,
     errorMessage
   } = file
-  const invalidFormat =
-    fileStatus === FileStatus.complete &&
-    !acceptedMimeTypes.includes(detectedContentType) &&
-    !acceptedExtensions.some((extension) =>
-      filename?.toLowerCase().endsWith(extension)
-    )
-  // Never forward storage details when we reject a completed file locally.
-  const { s3Key, s3Bucket } = invalidFormat ? {} : file
   const uploadFile = {
     fileId,
     filename,
@@ -130,26 +124,13 @@ function classifyFile(file) {
   }
   const details = { fileId, filename, uploadFile }
   if (fileStatus === FileStatus.complete) {
-    if (!invalidFormat) {
-      return { ...details, status: FileStatus.accepted }
-    }
-    const formatError = 'The selected file must be a PDF, JPG or PNG'
-    return {
-      ...details,
-      uploadFile: {
-        ...uploadFile,
-        fileStatus: FileStatus.rejected,
-        errorMessage: formatError
-      },
-      status: FileStatus.rejected,
-      errorMessage: formatError
-    }
+    return { ...details, status: FileStatus.accepted }
   }
   if (fileStatus === FileStatus.rejected) {
     return {
       ...details,
       status: FileStatus.rejected,
-      errorMessage: file.errorMessage ?? 'This file was rejected'
+      ...(errorMessage && { errorMessage })
     }
   }
   return { ...details, status: FileStatus.pending }

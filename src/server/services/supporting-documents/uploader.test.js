@@ -44,7 +44,7 @@ describe('classifyUploadStatus', () => {
     )
   })
 
-  test('classifies complete, rejected and pending files', () => {
+  test('takes each file status from CDP without re-checking its format', () => {
     const result = classifyUploadStatus({
       uploadStatus: 'pending',
       form: {
@@ -62,9 +62,9 @@ describe('classifyUploadStatus', () => {
             detectedContentType: 'application/octet-stream'
           },
           {
-            fileId: 'invalid-format',
+            fileId: 'unexpected-type',
             fileStatus: 'complete',
-            s3Key: 'notifications/invalid-format',
+            s3Key: 'notifications/unexpected-type',
             s3Bucket: 'test-bucket',
             detectedContentType: 'text/plain'
           },
@@ -96,19 +96,16 @@ describe('classifyUploadStatus', () => {
     expect(result.files.map(({ fileId, status }) => [fileId, status])).toEqual([
       ['mime-match', 'accepted'],
       ['extension-match', 'accepted'],
-      ['invalid-format', 'rejected'],
+      ['unexpected-type', 'accepted'],
       ['rejected-with-reason', 'rejected'],
       ['rejected-without-reason', 'rejected'],
       ['still-pending', 'pending']
     ])
-    expect(result.files[2].errorMessage).toBe(
-      'The selected file must be a PDF, JPG or PNG'
-    )
+    expect(result.files[2]).not.toHaveProperty('errorMessage')
     expect(result.files[2].uploadFile).toMatchObject({
-      fileStatus: 'rejected',
-      s3Key: undefined,
-      s3Bucket: undefined,
-      errorMessage: 'The selected file must be a PDF, JPG or PNG'
+      fileStatus: 'complete',
+      s3Key: 'notifications/unexpected-type',
+      s3Bucket: 'test-bucket'
     })
     expect(result.files[3].errorMessage).toBe('The file is empty')
     expect(result.files[3].uploadFile).toMatchObject({
@@ -116,7 +113,7 @@ describe('classifyUploadStatus', () => {
       errorMessage: 'The file is empty'
     })
     expect(result.files[3].uploadFile).not.toHaveProperty('errorParams')
-    expect(result.files[4].errorMessage).toBe('This file was rejected')
+    expect(result.files[4].errorMessage).toBeUndefined()
   })
 
   test('marks a ready upload ready only when every file is no longer pending', () => {
