@@ -3548,6 +3548,78 @@ describe('upload supporting documents routes', () => {
       }
     )
 
+    test('keeps a rejection when an older pending status arrives later, without auditing it again', async () => {
+      const virusMessage =
+        'This file could not be uploaded. Try a different file, or contact us if this keeps happening'
+      const { jar, open } = await seedInVisit([
+        {
+          ...pendingBatch([invoice]),
+          files: [
+            {
+              ...catchCertificate,
+              status: 'rejected',
+              errorCode: 'FILE_VIRUS',
+              errorMessage: virusMessage,
+              uploadStartedAt: '2026-07-02T09:10:00.000Z'
+            },
+            {
+              ...invoice,
+              status: 'pending',
+              uploadStartedAt: '2026-07-02T09:10:00.000Z'
+            }
+          ]
+        }
+      ])
+      const checkStatus = () =>
+        server.inject({
+          method: 'GET',
+          url: `${url}/status/upload-1`,
+          auth,
+          headers: { cookie: cookieHeader(jar) }
+        })
+      // A status request that started before CDP rejected the file returns last.
+      fetch.mockResolvedValueOnce(
+        Response.json({
+          uploadStatus: 'pending',
+          form: {
+            file: [
+              { ...catchCertificate, fileStatus: 'pending' },
+              { ...invoice, fileStatus: 'pending' }
+            ]
+          }
+        })
+      )
+      await checkStatus()
+
+      const page = await open()
+      expect(page.statuses()).toEqual(['Failed', 'Uploading'])
+      expect(
+        page.$('tbody tr').first().find('td').first().find('p').text()
+      ).toBe(virusMessage)
+
+      fetch
+        .mockResolvedValueOnce(
+          Response.json({
+            uploadStatus: 'ready',
+            form: {
+              file: [
+                {
+                  ...catchCertificate,
+                  fileStatus: 'rejected',
+                  errorCode: 'FILE_VIRUS',
+                  errorMessage: 'The selected file contains a virus'
+                },
+                { ...invoice, fileStatus: 'complete' }
+              ]
+            }
+          })
+        )
+        .mockResolvedValueOnce(new Response(null, { status: 201 }))
+      await checkStatus()
+
+      expect(audit).not.toHaveBeenCalled()
+    })
+
     test('shows only Uploading, Uploaded and Failed, with the reason beneath Failed', async () => {
       const { open } = await seedInVisit([
         readyBatch('upload-1', {
