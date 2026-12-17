@@ -704,13 +704,21 @@ test.each([
 )
 
 test.each([
-  ['a matching upload page', 503, 'draft-1', true, true],
-  ['a different journey', 503, 'draft-2', true, false],
-  ['a page without upload results', 503, 'draft-1', false, false],
-  ['another HTTP error', 500, 'draft-1', true, false]
+  ['a matching upload page', 503, 'draft-1', true, true, false],
+  // Another tab moved on to a different draft, so this tab's uploads are no longer on it.
+  ['a different journey', 503, 'draft-2', true, false, true],
+  ['a page without upload results', 503, 'draft-1', false, false, false],
+  ['another HTTP error', 500, 'draft-1', true, false, false]
 ])(
   'refreshes after a polling error only for a matching 503 upload page: %s',
-  async (_label, status, responseJourneyId, hasResults, shouldRefresh) => {
+  async (
+    _label,
+    status,
+    responseJourneyId,
+    hasResults,
+    shouldRefresh,
+    stopsPolling
+  ) => {
     vi.useFakeTimers()
     vi.stubGlobal('window', { setTimeout })
     vi.stubGlobal(
@@ -784,6 +792,8 @@ test.each([
     expect(progress.textContent).toBe(
       shouldRefresh ? `catch.pdf: Uploaded. ${message}` : undefined
     )
+    expect(vi.getTimerCount()).toBe(stopsPolling ? 0 : 1)
+    vi.clearAllTimers()
   }
 )
 

@@ -408,6 +408,9 @@ async function refreshResults(journeyId, sort, transfer, initFileUpload) {
   if (!results) {
     return
   }
+  if (results.draftChanged) {
+    return { stop: true }
+  }
   if (results.restoreFailed) {
     showRestoreFailure(results, initFileUpload)
     return

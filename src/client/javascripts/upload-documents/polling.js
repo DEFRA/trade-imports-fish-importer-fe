@@ -24,10 +24,13 @@ function readResults(page, response, journeyId) {
   if (response.status === internalServerErrorStatus) {
     return null
   }
+  const pageJourneyId = page.querySelector(journeyField)?.value
+  // Another tab moved this browser on to a different draft, so this page's uploads are no longer on it.
+  if (pageJourneyId && journeyId && pageJourneyId !== journeyId) {
+    return { draftChanged: true }
+  }
   const next = page.querySelector('#upload-results')
-  return next && page.querySelector(journeyField)?.value === journeyId
-    ? { page, errors, next }
-    : null
+  return next && pageJourneyId === journeyId ? { page, errors, next } : null
 }
 
 export async function loadResults(journeyId, active, pickerId) {
@@ -86,8 +89,10 @@ export function initStatusPolling(refreshResults) {
   let checks = 0
 
   async function refresh() {
-    await refreshResults(journeyId)
-    pending = document.querySelectorAll(pendingStatusSelector)
+    const outcome = await refreshResults(journeyId)
+    pending = outcome?.stop
+      ? []
+      : document.querySelectorAll(pendingStatusSelector)
   }
 
   async function checkStatuses() {
