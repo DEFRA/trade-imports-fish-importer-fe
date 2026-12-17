@@ -176,8 +176,12 @@ async function removeFile(request, h, batch, uploadId, fileId) {
         moved = true
         return record
       }
-      return record.status === UploadStatus.pending ||
-        record.status === UploadStatus.ready
+      // A lost upload never gets a set write, so hiding its file is enough.
+      return [
+        UploadStatus.pending,
+        UploadStatus.ready,
+        UploadStatus.lost
+      ].includes(record.status)
         ? withRemovedFileIds(record, [fileId])
         : record
     })

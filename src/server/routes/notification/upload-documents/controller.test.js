@@ -2096,6 +2096,40 @@ describe('upload supporting documents routes', () => {
       )
     })
 
+    test('removes each file of a lost upload and then allows Continue', async () => {
+      const { jar, journeyId } = await seed([
+        readyBatch('upload-1', { saved: true }),
+        {
+          uploadId: 'upload-2',
+          status: 'lost',
+          files: [
+            { ...catchCertificate, fileId: 'lost-1', status: 'pending' },
+            { ...invoice, fileId: 'lost-2', status: 'pending' }
+          ]
+        }
+      ])
+      const page = await openPage(jar)
+      expect(page.statuses()).toEqual(['Uploaded', 'Failed', 'Failed'])
+
+      fetch.mockClear()
+      const first = await remove(jar, journeyId, page.crumb, 'upload-2/lost-1')
+      expect(first.statusCode).toBe(303)
+      const afterFirst = await openPage(jar)
+      expect(afterFirst.statuses()).toEqual(['Uploaded', 'Failed'])
+      expect(afterFirst.$('[data-file-status="Failed"]').text().trim()).toBe(
+        invoice.filename
+      )
+
+      await remove(jar, journeyId, afterFirst.crumb, 'upload-2/lost-2')
+      const afterBoth = await openPage(jar)
+      expect(afterBoth.statuses()).toEqual(['Uploaded'])
+      // CDP no longer has the upload and no set was written, so nothing is deleted from the BE.
+      expect(documentSetCalls()).toHaveLength(0)
+
+      const response = await saveAndContinue(jar, journeyId, afterBoth.crumb)
+      expect(response.statusCode).toBe(303)
+    })
+
     test('attaches a batch once and does not send it again', async () => {
       const { jar } = await seed([readyBatch()])
       fetch.mockResolvedValue(new Response(null, { status: 201 }))
