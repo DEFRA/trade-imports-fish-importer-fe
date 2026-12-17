@@ -2269,6 +2269,12 @@ describe('upload supporting documents routes', () => {
       })
       const afterRemoval = await openPage(jar, response.headers.location)
       expect(afterRemoval.$('tbody th').text()).not.toContain(rejected.filename)
+
+      // Page loads and Continue settle saved removals, but a cleared rejection was never attached.
+      await saveAndContinue(jar, journeyId, afterRemoval.crumb)
+      expect(
+        fetch.mock.calls.filter(([, init]) => init?.method === 'DELETE')
+      ).toEqual([])
     })
 
     test('records an already removed rejection without blocking Continue', async () => {
