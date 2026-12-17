@@ -260,9 +260,8 @@ function statusChanges(before, after) {
         ? before.get(key).status !== status
         : status !== 'Uploading'
     )
-    .map(
-      ([, { name, status, reason }]) =>
-        `${name}: ${status}.${reason ? ` ${reason}.` : ''}`
+    .map(([, { name, status, reason }]) =>
+      [`${name}: ${status}.`, reason && `${reason}.`].filter(Boolean).join(' ')
     )
 }
 
