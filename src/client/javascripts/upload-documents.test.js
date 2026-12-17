@@ -1034,21 +1034,35 @@ test('does not steal focus from outside the refreshed results', async () => {
   expect(page.newContainer.focus).not.toHaveBeenCalled()
 })
 
+// Like the DOM, a summary moved into another region (with its link) leaves the old one.
+const errorRegions = []
 function errorRegion(summary, link, markup) {
   const region = {
     summary,
+    link,
     innerHTML: markup,
-    contains: (element) => element === region.summary || element === link,
+    contains: (element) =>
+      Boolean(element) &&
+      (element === region.summary || element === region.link),
     querySelector: (selector) =>
       ({
         '.govuk-error-summary': region.summary,
-        li: link
+        li: region.link
       })[selector],
     prepend: vi.fn((node) => {
+      const source = errorRegions.find(
+        (other) => other !== region && other.summary === node
+      )
       region.summary = node
+      if (source) {
+        region.link = source.link
+        source.summary = null
+        source.link = null
+      }
     }),
     replaceWith: vi.fn()
   }
+  errorRegions.push(region)
   return region
 }
 

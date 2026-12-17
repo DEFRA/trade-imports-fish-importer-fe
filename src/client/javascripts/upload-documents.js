@@ -312,11 +312,12 @@ function keepValidationError(current, errors, title) {
 
 function refreshErrors(errors, title, focused) {
   const current = document.querySelector(errorsSelector)
+  // Check focus first: keeping the summary moves it out of the page, which drops focus.
+  const restoreFocus = focused && current.contains(focused)
   document.title = keepValidationError(current, errors, title)
   if (current.innerHTML === errors.innerHTML) {
     return
   }
-  const restoreFocus = focused && current.contains(focused)
   current.replaceWith(errors)
   if (restoreFocus) {
     const message = errorMessage(errors)
