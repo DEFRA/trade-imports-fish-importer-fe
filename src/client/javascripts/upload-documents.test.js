@@ -921,9 +921,10 @@ test.each([
       'input[name="journeyId"]': { value: 'draft-1' }
     }
     stubDocument((selector) => fields[selector])
-    document.querySelectorAll = () => [
-      { dataset: { uploadStatusId: 'upload-1', fileStatuses: 'pending' } }
-    ]
+    document.querySelectorAll = (selector) =>
+      selector === '[data-upload-status-id]'
+        ? [{ dataset: { uploadStatusId: 'upload-1', fileStatuses: 'pending' } }]
+        : []
 
     const updated = {
       querySelectorAll: () => [fileCell('file-1', 'catch.pdf', 'Uploaded')]
@@ -1209,6 +1210,63 @@ test.each(['disabled', 'missing'])(
 
     expect(page.heading.focus).toHaveBeenCalledWith({ preventScroll: true })
     expect(page.button.focus).not.toHaveBeenCalled()
+  }
+)
+
+test.each([
+  ['still on the page', true, true, false, '#remove-upload-1-file-1'],
+  [
+    'removed, with another Failed row',
+    false,
+    true,
+    false,
+    '#remove-upload-2-file-9'
+  ],
+  [
+    'removed, with no Failed rows left',
+    false,
+    false,
+    false,
+    '#supporting-document'
+  ],
+  [
+    'removed, while uploads are unavailable',
+    false,
+    false,
+    true,
+    '#documents-to-upload'
+  ]
+])(
+  'retargets a kept failed-file error link whose Remove button is %s',
+  async (_label, targetExists, failedRowLeft, inputDisabled, href) => {
+    setupResultsRefresh({ focus: 'outside' })
+    const attributes = new Map([['href', '#remove-upload-1-file-1']])
+    const link = {
+      getAttribute: (name) => attributes.get(name),
+      setAttribute: (name, value) => attributes.set(name, value)
+    }
+    const remainingRemove = { id: 'remove-upload-2-file-9' }
+    const failedCell = {
+      closest: (selector) =>
+        selector === 'tr' ? { querySelector: () => remainingRemove } : null
+    }
+    const findAll = document.querySelectorAll
+    const find = document.querySelector
+    document.querySelectorAll = (selector) =>
+      selector.includes('#remove-') ? [link] : findAll(selector)
+    document.querySelector = (selector) =>
+      ({
+        '[data-file-status="Failed"]': failedRowLeft ? failedCell : null,
+        '[data-module="govuk-file-upload"] input[type="file"]': {
+          disabled: inputDisabled
+        }
+      })[selector] ?? find(selector)
+    document.getElementById = (id) =>
+      targetExists && id === 'remove-upload-1-file-1' ? {} : null
+
+    await vi.advanceTimersByTimeAsync(3000)
+
+    expect(link.getAttribute('href')).toBe(href)
   }
 )
 
