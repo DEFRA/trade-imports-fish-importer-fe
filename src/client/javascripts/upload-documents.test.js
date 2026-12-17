@@ -1071,6 +1071,59 @@ test('keeps checking a slow scan without asking for a reload', async () => {
   vi.clearAllTimers()
 })
 
+test('refreshes once when a status check starts failing and again when it recovers', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('window', { setTimeout, location: { replace: vi.fn() } })
+  const pagePath = '/notification/upload-documents'
+  const checks = [503, 503, 503, 200]
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url) => {
+      if (url === pagePath) {
+        return new Response('', { status: 500 })
+      }
+      const status = checks.shift() ?? 200
+      return Response.json(
+        status === 503
+          ? { status: 'pending', statusFailure: true }
+          : { status: 'pending', fileStatuses: ['pending'] },
+        { status }
+      )
+    })
+  )
+  const pageLoads = () => fetch.mock.calls.filter(([url]) => url === pagePath)
+  vi.stubGlobal(
+    'DOMParser',
+    class {
+      parseFromString() {
+        return { querySelector: () => null }
+      }
+    }
+  )
+  stubDocument(() => null)
+  // The server marks a batch whose last check failed; the page shows that until the next refresh.
+  document.querySelectorAll = () => [
+    {
+      dataset: {
+        uploadStatusId: 'upload-1',
+        fileStatuses: 'pending',
+        ...(pageLoads().length % 2 === 1 && { statusFailure: 'true' })
+      }
+    }
+  ]
+  initUploadDocuments()
+
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(pageLoads()).toHaveLength(1)
+
+  await vi.advanceTimersByTimeAsync(3000 * 2)
+  expect(pageLoads()).toHaveLength(1)
+
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(pageLoads()).toHaveLength(2)
+  vi.clearAllTimers()
+})
+
 test('sorts by name, status and actual time, starting in selection order', () => {
   const headers = ['Document name', 'Status', 'Date uploaded'].map(
     (textContent, cellIndex) =>

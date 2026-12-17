@@ -184,7 +184,7 @@
       {% endfor %}
       {% for upload in uploads %}
         {% if upload.inProgress %}
-          <span hidden data-upload-status-id="{{ upload.uploadId }}" data-file-statuses="{{ upload.fileStatuses }}"></span>
+          <span hidden data-upload-status-id="{{ upload.uploadId }}" data-file-statuses="{{ upload.fileStatuses }}"{% if upload.statusFailure %} data-status-failure="true"{% endif %}></span>
         {% endif %}
       {% endfor %}
 

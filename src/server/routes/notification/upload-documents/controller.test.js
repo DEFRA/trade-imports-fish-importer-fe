@@ -950,6 +950,12 @@ describe('upload supporting documents routes', () => {
     expect(response.payload).toContain(
       'We could not check the upload status. Try again shortly.'
     )
+    // Polling refreshes again only when this failure clears.
+    expect(
+      load(response.payload)('[data-upload-status-id="returned-upload"]').attr(
+        'data-status-failure'
+      )
+    ).toBe('true')
     expect(
       await server.app.supportingDocumentUploads.get(journeyId)
     ).toMatchObject([

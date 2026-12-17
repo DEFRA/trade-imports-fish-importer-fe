@@ -58,11 +58,18 @@ async function statusChanged(item) {
     `${uploadPath}/status/${encodeURIComponent(uploadId)}`,
     { headers: { accept: 'application/json' } }
   )
+  // The row shows a failed check; refresh only when that starts or stops, not on every retry.
+  const shownFailure = item.dataset.statusFailure === 'true'
+  if (response.status === serviceUnavailableStatus) {
+    const result = await response.json().catch(() => ({}))
+    return result.statusFailure === true && !shownFailure
+  }
   if (!response.ok && response.status !== notFoundStatus) {
     return false
   }
   const result = await response.json()
   return (
+    shownFailure ||
     response.status === notFoundStatus ||
     !['pending', 'attaching'].includes(result.status) ||
     result.fileStatuses.join(',') !== item.dataset.fileStatuses
