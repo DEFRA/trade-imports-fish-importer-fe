@@ -108,7 +108,7 @@ export function inProgress(record) {
 // A lost upload and a rejected file still listed (not pending removal) both show as Failed.
 export function listsFailedFile(record) {
   return (
-    record.status === UploadStatus.lost ||
+    (record.status === UploadStatus.lost && !allRemoved(record)) ||
     (record.status === UploadStatus.ready &&
       visibleFiles(record).some(
         (file) =>
