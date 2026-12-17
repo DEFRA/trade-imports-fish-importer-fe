@@ -10,7 +10,7 @@ import {
 import { uploadLimits } from '#/server/services/supporting-documents/limits.js'
 import {
   attachedFiles,
-  awaitingRemovalWrite,
+  awaitingHiddenWrite,
   blocksSave,
   bySelectionTime,
   emptyUpload,
@@ -169,7 +169,7 @@ export function renderUploadPage(h, request, records, options = {}) {
     returnedUploadId,
     uploads,
     removalChecks: records
-      .filter(awaitingRemovalWrite)
+      .filter((record) => awaitingHiddenWrite(record, visitId))
       .map(({ uploadId }) => uploadId),
     hasPending,
     uploadUrl: openUpload?.uploadUrl,

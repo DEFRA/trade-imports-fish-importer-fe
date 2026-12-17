@@ -10,21 +10,24 @@ import {
   getUploadStatus
 } from '#/server/services/supporting-documents/uploader.js'
 import {
-  allRemoved,
+  shownInVisit,
   attachStuck,
   needsAttachment,
   toUploaderFileStatus,
   updateUploads,
   uploads
 } from './upload-state.js'
-import { joinUploadVisit } from './visit.js'
+import { currentUploadVisit, joinUploadVisit } from './visit.js'
 
 // Unused pickers older than this are pruned once CDP says the session is missing.
 const pickerStaleMs = 10 * 60 * 1000
 
-export async function refreshRemovedBatches(request, records) {
+// No row polls a batch hidden from this visit, so page loads and Continue check it instead.
+export async function refreshHiddenBatches(request, records) {
+  const visitId = currentUploadVisit(request)
   const batches = records.filter(
-    (record) => allRemoved(record) && record.status === UploadStatus.pending
+    (record) =>
+      record.status === UploadStatus.pending && !shownInVisit(record, visitId)
   )
   return batches.length ? refreshUploads(request, batches) : records
 }
@@ -382,7 +385,7 @@ async function checkReturnedUploads(request, records) {
 
 export async function refreshPageUploads(request, records) {
   const checked = await checkReturnedUploads(request, records)
-  const refreshed = await refreshRemovedBatches(request, checked)
+  const refreshed = await refreshHiddenBatches(request, checked)
   const { returnId, uploadId, check } = request.query
   const recover =
     !returnId &&

@@ -16,7 +16,7 @@ import {
   newlyReturnedUploadId,
   recoverPickers,
   refreshPageUploads,
-  refreshRemovedBatches,
+  refreshHiddenBatches,
   refreshUpload
 } from './upload-lifecycle.js'
 import {
@@ -29,7 +29,6 @@ import {
   uploadingMessage
 } from './upload-page.js'
 import {
-  allRemoved,
   attachStuck,
   attachedFiles,
   awaitingRemovalWrite,
@@ -39,6 +38,7 @@ import {
   inProgress,
   listsFailedFile,
   recordsShownInVisit,
+  shownInVisit,
   loadUploads,
   uploads
 } from './upload-state.js'
@@ -205,7 +205,8 @@ export const saveUploadsController = retryableOnContention({
     if (resumed.removalFailed) {
       return removalFailurePage(h, request, resumed.records)
     }
-    const refreshed = await refreshRemovedBatches(request, resumed.records)
+    const visitId = currentUploadVisit(request)
+    const refreshed = await refreshHiddenBatches(request, resumed.records)
     const pickerIds = new Set(
       refreshed
         .filter(({ status }) => status === UploadStatus.initiated)
@@ -219,7 +220,7 @@ export const saveUploadsController = retryableOnContention({
       (record) =>
         !record.attachConflict &&
         (pickerIds.has(record.uploadId) ||
-          allRemoved(record) ||
+          !shownInVisit(record, visitId) ||
           attachStuck(record)),
       { allowExhausted: true }
     )
@@ -234,7 +235,6 @@ export const saveUploadsController = retryableOnContention({
         record.status === UploadStatus.ready && attachedFiles(record).length
     )
 
-    const visitId = currentUploadVisit(request)
     const displayed = recordsShownInVisit(records, visitId)
     if (recovered.unverified || displayed.some(blocksSave)) {
       return saveFailurePage(h, request, records)

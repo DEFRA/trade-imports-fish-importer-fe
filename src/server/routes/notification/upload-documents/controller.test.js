@@ -3620,6 +3620,76 @@ describe('upload supporting documents routes', () => {
       expect(audit).not.toHaveBeenCalled()
     })
 
+    test('keeps checking and saves a rejection-only batch from an earlier visit that is still scanning', async () => {
+      const rejectedEarlier = {
+        ...pendingBatch([]),
+        visitId: '00000000-0000-4000-8000-000000000001',
+        files: [
+          {
+            ...invoice,
+            status: 'rejected',
+            errorCode: 'FILE_EMPTY',
+            errorMessage: 'The selected file is empty',
+            uploadFile: {
+              ...invoice,
+              fileStatus: 'rejected',
+              errorCode: 'FILE_EMPTY',
+              errorMessage: 'The selected file is empty'
+            }
+          }
+        ]
+      }
+      const { jar, journeyId } = await seed([
+        rejectedEarlier,
+        readyBatch('upload-2', { saved: true })
+      ])
+      let uploadStatus = 'pending'
+      const respond = fetch.getMockImplementation()
+      fetch.mockImplementation((input, init) =>
+        String(input).endsWith(statusPath)
+          ? Response.json({
+              uploadStatus,
+              form: {
+                file: {
+                  ...invoice,
+                  fileStatus: 'rejected',
+                  errorCode: 'FILE_EMPTY',
+                  errorMessage: 'The file is empty'
+                }
+              }
+            })
+          : respond(input, init)
+      )
+
+      // A new visit lists no row for it, but the page must keep checking it.
+      const page = await openPage(jar)
+      expect(page.statuses()).toEqual(['Uploaded'])
+      expect(page.$('[data-upload-status-id="upload-1"]')).toHaveLength(1)
+
+      // Without JavaScript, Save and continue checks it and writes its rejection record.
+      uploadStatus = 'ready'
+      fetch.mockClear()
+      const response = await saveAndContinue(
+        jar,
+        journeyId,
+        page.crumb,
+        page.visitId
+      )
+
+      expect(response.statusCode).toBe(303)
+      const writes = documentSetCalls().filter(([input]) =>
+        String(input).includes('/upload-1/')
+      )
+      expect(writes).toHaveLength(1)
+      expect(JSON.parse(writes[0][1].body).files).toEqual([
+        expect.objectContaining({
+          fileId: invoice.fileId,
+          fileStatus: 'rejected',
+          errorCode: 'FILE_EMPTY'
+        })
+      ])
+    })
+
     test('shows only Uploading, Uploaded and Failed, with the reason beneath Failed', async () => {
       const { open } = await seedInVisit([
         readyBatch('upload-1', {
