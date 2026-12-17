@@ -435,9 +435,11 @@ function applyResults({ page, errors, next }, sort, transfer, initFileUpload) {
     nextContainer.scrollLeft = scrollLeft
   }
   if (restoreFocus) {
+    // The Uploaded documents heading is hidden with its section once no rows remain.
     focusFirst(
       matchingResultsControl(next, focused, container, nextContainer),
-      next.querySelector('#supporting-documents')
+      next.querySelector('#supporting-documents'),
+      document.querySelector('#documents-to-upload')
     )
   }
   if (errors) {

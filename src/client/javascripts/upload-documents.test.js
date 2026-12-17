@@ -897,7 +897,12 @@ function setupResultsRefresh({
     querySelector: () => button
   }
   const sortButton = { focus: vi.fn(), closest: () => null }
-  const heading = { focus: vi.fn() }
+  // With no rows the server hides the whole Uploaded documents section, heading included.
+  const heading = {
+    focus: vi.fn(),
+    closest: (selector) => (empty && selector.includes('[hidden]') ? {} : null)
+  }
+  const documentsHeading = { focus: vi.fn() }
   const pageHeading = { focus: vi.fn() }
   const active = {
     container: oldContainer,
@@ -932,6 +937,7 @@ function setupResultsRefresh({
     '#upload-results': results,
     '#upload-errors': oldErrors,
     '#supporting-documents-heading': pageHeading,
+    '#documents-to-upload': documentsHeading,
     '[data-upload-progress]': new FakeElement(),
     'input[name="journeyId"]': { value: 'draft-1' }
   }
@@ -957,7 +963,14 @@ function setupResultsRefresh({
     }
   )
   initUploadDocuments()
-  return { newContainer, button, sortButton, heading, pageHeading }
+  return {
+    newContainer,
+    button,
+    sortButton,
+    heading,
+    documentsHeading,
+    pageHeading
+  }
 }
 
 test.each([
@@ -977,13 +990,16 @@ test.each([
 )
 
 test.each(['container', 'remove', 'sort'])(
-  'focuses the heading when the table becomes empty while %s is focused',
+  'focuses the Documents to upload heading when the table becomes empty while %s is focused',
   async (focus) => {
     const page = setupResultsRefresh({ focus, empty: true })
 
     await vi.advanceTimersByTimeAsync(3000)
 
-    expect(page.heading.focus).toHaveBeenCalledWith({ preventScroll: true })
+    expect(page.documentsHeading.focus).toHaveBeenCalledWith({
+      preventScroll: true
+    })
+    expect(page.heading.focus).not.toHaveBeenCalled()
     expect(page.newContainer.focus).not.toHaveBeenCalled()
     expect(page.sortButton.focus).not.toHaveBeenCalled()
   }
