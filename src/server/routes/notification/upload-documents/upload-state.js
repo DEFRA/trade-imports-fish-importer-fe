@@ -127,6 +127,16 @@ export function shownInVisit(record, visitId) {
   return !record.files?.length || filesShownInVisit(record, visitId).length > 0
 }
 
+// A batch with no row in this visit (every file removed, or only an earlier visit's failures) still needs its result and set write.
+export function awaitingHiddenWrite(record, visitId) {
+  return (
+    !shownInVisit(record, visitId) &&
+    !record.saved &&
+    !record.attachConflict &&
+    (record.status === UploadStatus.pending || needsAttachment(record))
+  )
+}
+
 export function recordsShownInVisit(records, visitId) {
   return records.filter((record) => shownInVisit(record, visitId))
 }
