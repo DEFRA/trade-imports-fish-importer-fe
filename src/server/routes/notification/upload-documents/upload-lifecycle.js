@@ -114,34 +114,37 @@ function rejectedFileIds(record) {
 }
 
 // FISB-79 records each rejection once, and FILE_VIRUS raises a security event.
+// CDP keeps only allowed ECS fields, so the file name and organisation go in the message.
+function logRejection(request, record, file) {
+  const virus = file.errorCode === 'FILE_VIRUS'
+  request.logger[virus ? 'warn' : 'info'](
+    {
+      event: {
+        action: 'supporting-document-rejected',
+        category: virus ? 'malware' : 'file',
+        kind: virus ? 'alert' : 'event',
+        outcome: 'failure',
+        reason: file.errorCode
+      },
+      error: { code: file.errorCode, message: file.errorMessage },
+      user: { id: request.auth.credentials.userId },
+      'cdp-uploader': { uploadId: record.uploadId, fileId: file.fileId }
+    },
+    `Supporting document ${file.filename} rejected for organisation ${request.auth.credentials.organisationId}`
+  )
+}
+
 function logRejections(request, previous, refreshed) {
   const before = new Map(previous.map((record) => [record.uploadId, record]))
-  const { userId, organisationId } = request.auth.credentials
   for (const record of refreshed) {
     const alreadyRejected = rejectedFileIds(before.get(record.uploadId))
     for (const file of record.files ?? []) {
       if (
-        file.status !== FileStatus.rejected ||
-        alreadyRejected.has(file.fileId)
+        file.status === FileStatus.rejected &&
+        !alreadyRejected.has(file.fileId)
       ) {
-        continue
+        logRejection(request, record, file)
       }
-      request.log(
-        file.errorCode === 'FILE_VIRUS'
-          ? ['warn', 'security', 'supporting-document-rejected']
-          : ['info', 'supporting-document-rejected'],
-        {
-          uploadId: record.uploadId,
-          fileId: file.fileId,
-          filename: file.filename,
-          status: file.status,
-          errorCode: file.errorCode,
-          errorMessage: file.errorMessage,
-          userId,
-          organisationId,
-          rejectedAt: new Date(request.info.received).toISOString()
-        }
-      )
     }
   }
 }
