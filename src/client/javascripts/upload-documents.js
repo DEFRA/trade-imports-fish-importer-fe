@@ -51,7 +51,7 @@ function describeWithError(control) {
 
 // A disabled selector cannot take focus, so its error links to the section heading instead.
 function selectorErrorHref(input) {
-  return input.disabled ? documentsToUploadSelector : fileSelectorHref
+  return !input || input.disabled ? documentsToUploadSelector : fileSelectorHref
 }
 
 // Matches the file upload component's own inline error on the selector inside root.

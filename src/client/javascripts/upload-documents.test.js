@@ -1235,6 +1235,13 @@ test.each([
     false,
     true,
     '#documents-to-upload'
+  ],
+  [
+    'removed, with no file selector on the page',
+    false,
+    false,
+    null,
+    '#documents-to-upload'
   ]
 ])(
   'retargets a kept failed-file error link whose Remove button is %s',
@@ -1257,9 +1264,8 @@ test.each([
     document.querySelector = (selector) =>
       ({
         '[data-file-status="Failed"]': failedRowLeft ? failedCell : null,
-        '[data-module="govuk-file-upload"] input[type="file"]': {
-          disabled: inputDisabled
-        }
+        '[data-module="govuk-file-upload"] input[type="file"]':
+          inputDisabled === null ? null : { disabled: inputDisabled }
       })[selector] ?? find(selector)
     document.getElementById = (id) =>
       targetExists && id === 'remove-upload-1-file-1' ? {} : null
