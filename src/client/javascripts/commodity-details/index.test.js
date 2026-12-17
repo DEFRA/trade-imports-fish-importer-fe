@@ -56,6 +56,7 @@ function createForm(saved = []) {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
@@ -220,4 +221,73 @@ test('keeps entered rows and focuses the error summary after a failed save', asy
   expect(saveRequest).toHaveBeenCalledOnce()
   expect(elements['[data-rows]'].children).toHaveLength(1)
   expect(assign).not.toHaveBeenCalled()
+})
+
+test('does nothing on pages without the commodity details form', () => {
+  stubDocument()
+
+  expect(() => initCommodityDetails()).not.toThrow()
+})
+
+test('shows an error without saving when continuing with no commodities added', () => {
+  const { form, elements } = createForm()
+  const saveRequest = vi.fn()
+  vi.stubGlobal('fetch', saveRequest)
+
+  const event = new Event('submit', { cancelable: true })
+  form.dispatchEvent(event)
+
+  expect(event.defaultPrevented).toBe(true)
+  expect(saveRequest).not.toHaveBeenCalled()
+  const [summary] = elements['[data-errors]'].children
+  expect(textOf(summary)).toContain(
+    'Add at least one commodity before continuing.'
+  )
+  expect(summary.focus).toHaveBeenCalledOnce()
+  expect(elements['[data-commodities]'].value).toBe('')
+})
+
+test('shows a save failure and allows another attempt when the request cannot be sent', async () => {
+  const { form, elements } = createForm([savedCod])
+  const formData = new FormData()
+  vi.stubGlobal('FormData', function () {
+    return formData
+  })
+  const logError = vi.spyOn(console, 'error').mockImplementation(() => {})
+  const saveRequest = vi.fn().mockRejectedValue(new TypeError('offline'))
+  vi.stubGlobal('fetch', saveRequest)
+
+  form.dispatchEvent(new Event('submit', { cancelable: true }))
+
+  await vi.waitFor(() =>
+    expect(textOf(elements['[data-errors]'])).toContain(
+      'We could not confirm that your commodity details were saved. Try again later.'
+    )
+  )
+  expect(elements['[data-rows]'].children).toHaveLength(1)
+
+  form.dispatchEvent(new Event('submit', { cancelable: true }))
+  expect(saveRequest).toHaveBeenCalledTimes(2)
+  await vi.waitFor(() => expect(logError).toHaveBeenCalledTimes(2))
+})
+
+test('shows errors and keeps the entered weight when adding an incomplete commodity', () => {
+  const { elements } = createForm()
+  elements['#weight'].value = 'heavy'
+
+  elements['[data-add-commodity]'].trigger('click')
+
+  const [summary] = elements['[data-errors]'].children
+  const links = summary.children[1].children[0].children.map(
+    (item) => item.children[0]
+  )
+  expect(links.map((link) => [link.href, link.textContent])).toEqual([
+    ['#commodityCode', 'Select a commodity code'],
+    ['#species', 'Select a species'],
+    ['#weight', 'Enter a valid weight in kilograms']
+  ])
+  expect(summary.focus).toHaveBeenCalledOnce()
+  expect(elements['#weight'].value).toBe('heavy')
+  expect(elements['[data-rows]'].children).toEqual([])
+  expect(elements['[data-commodity-summary]'].hidden).toBe(true)
 })

@@ -189,6 +189,20 @@ describe('upload store', () => {
       expect(competitorWrites).toBe(5)
       expect(await store.get('draft-1')).toEqual([{ uploadId: 'competitor-5' }])
     })
+
+    test('treats an unreadable stored value as no records and replaces it on update', async () => {
+      const client = fakeRedis()
+      const store = createUploadStore(ttl, () => client)
+      client.values.set(stateKey('draft-1'), 'not json')
+
+      expect(await store.get('draft-1')).toBeNull()
+      await store.update('draft-1', (records) => [
+        ...(records ?? []),
+        { uploadId: 'upload-1' }
+      ])
+
+      expect(await store.get('draft-1')).toEqual([{ uploadId: 'upload-1' }])
+    })
   })
 
   // Needs a real Redis server, for example REDIS_TEST_HOST=127.0.0.1.

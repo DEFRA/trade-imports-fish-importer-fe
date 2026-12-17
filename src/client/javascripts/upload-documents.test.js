@@ -564,13 +564,16 @@ test('updates the file list and announces each status change and the count witho
   }
   const progress = new FakeElement()
   const updated = new FakeElement()
+  // Rows new to the list are announced only once they have a result.
   updated.querySelectorAll = () => [
     fileCell('upload-1/file-1', 'catch.pdf', 'Uploaded'),
-    fileCell('upload-1/file-2', 'statement.pdf', 'Uploaded')
+    fileCell('upload-1/file-2', 'statement.pdf', 'Uploaded'),
+    fileCell('upload-2/file-1', 'invoice.pdf', 'Failed'),
+    fileCell('upload-3/file-1', 'permit.pdf', 'Uploading')
   ]
   updated.querySelector = (selector) =>
     selector === '#uploaded-documents-count'
-      ? { textContent: '1 document uploaded' }
+      ? { textContent: '2 documents uploaded' }
       : null
   const fields = {
     '#upload-results': results,
@@ -604,7 +607,9 @@ test('updates the file list and announces each status change and the count witho
   await vi.advanceTimersByTimeAsync(3000)
   expect(replace).not.toHaveBeenCalled()
   expect(results.replaceWith).toHaveBeenCalledWith(updated)
-  expect(progress.textContent).toBe('catch.pdf: Uploaded. 1 document uploaded')
+  expect(progress.textContent).toBe(
+    'catch.pdf: Uploaded. invoice.pdf: Failed. 2 documents uploaded'
+  )
   expect(vi.getTimerCount()).toBe(0)
 })
 
@@ -708,7 +713,9 @@ test.each([
   // Another tab moved on to a different draft, so this tab's uploads are no longer on it.
   ['a different journey', 503, 'draft-2', true, false, true],
   ['a page without upload results', 503, 'draft-1', false, false, false],
-  ['another HTTP error', 500, 'draft-1', true, false, false]
+  ['another HTTP error', 500, 'draft-1', true, false, false],
+  // The server rejects the refresh when it discarded an empty upload; the next check tries again.
+  ['a rejected refresh', 400, 'draft-1', true, false, false]
 ])(
   'refreshes after a polling error only for a matching 503 upload page: %s',
   async (
@@ -916,6 +923,7 @@ function setupResultsRefresh({
   const sortButton = { focus: vi.fn(), closest: () => null }
   // With no rows the server hides the whole Uploaded documents section, heading included.
   const heading = {
+    id: 'supporting-documents',
     focus: vi.fn(),
     closest: (selector) => (empty && selector.includes('[hidden]') ? {} : null)
   }
@@ -925,6 +933,7 @@ function setupResultsRefresh({
     container: oldContainer,
     remove: { form: oldForm, closest: () => null },
     sort: { closest: () => ({ cellIndex: 1 }) },
+    heading: { id: 'supporting-documents', closest: () => null },
     outside: { closest: () => null }
   }[focus]
   const results = {
@@ -947,7 +956,8 @@ function setupResultsRefresh({
       ({
         '[data-file-key]': [],
         form: empty || missing ? [] : [newForm],
-        '.app-upload-sort': [null, sortButton]
+        '.app-upload-sort': [null, sortButton],
+        '[id]': [heading]
       })[selector] ?? []
   }
   const fields = {
@@ -993,7 +1003,9 @@ function setupResultsRefresh({
 test.each([
   ['container', 'newContainer'],
   ['remove', 'button'],
-  ['sort', 'sortButton']
+  ['sort', 'sortButton'],
+  // A previous refresh may have moved focus to the Uploaded documents heading.
+  ['heading', 'heading']
 ])(
   'preserves scroll and restores %s focus after refresh',
   async (focus, target) => {
@@ -1230,6 +1242,58 @@ test('refreshes once when a status check starts failing and again when it recove
 })
 
 test.each([
+  ['fails with a server error', () => new Response('', { status: 500 }), false],
+  // A gateway can answer for the service with its own page rather than JSON.
+  [
+    'is unavailable without details',
+    () => new Response('<html></html>', { status: 503 }),
+    false
+  ],
+  [
+    'cannot reach the service',
+    () => Promise.reject(new TypeError('Failed to fetch')),
+    true
+  ]
+])(
+  'keeps checking without refreshing the page when a status check %s',
+  async (_label, statusResponse, warns) => {
+    vi.useFakeTimers()
+    vi.stubGlobal('window', { setTimeout })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const pagePath = '/notification/upload-documents'
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) =>
+        url === pagePath ? new Response('<html></html>') : statusResponse()
+      )
+    )
+    stubDocument(() => null)
+    document.querySelectorAll = () => [
+      { dataset: { uploadStatusId: 'upload-1', fileStatuses: 'pending' } }
+    ]
+    initUploadDocuments()
+
+    await vi.advanceTimersByTimeAsync(3000 * 2)
+
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      `${pagePath}/status/upload-1`,
+      `${pagePath}/status/upload-1`
+    ])
+    expect(vi.getTimerCount()).toBe(1)
+    expect(warn.mock.calls).toEqual(
+      warns
+        ? Array.from({ length: 2 }, () => [
+            'Could not refresh supporting document status',
+            expect.any(TypeError)
+          ])
+        : []
+    )
+    warn.mockRestore()
+    vi.clearAllTimers()
+  }
+)
+
+test.each([
   [
     'Document name',
     0,
@@ -1277,6 +1341,100 @@ test.each([
     expect(headers[column].attributes.get('aria-sort')).toBe('descending')
   }
 )
+
+test('keeps the chosen sort order when the refreshed list replaces the table', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('window', { setTimeout })
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({ status: 'ready', fileStatuses: ['accepted'] })
+      )
+      .mockResolvedValueOnce(new Response('<html></html>'))
+  )
+  const sortableTable = (...names) => {
+    const headers = ['Document name', 'Status', 'Date uploaded'].map(
+      (textContent, cellIndex) =>
+        Object.assign(new FakeElement(), { textContent, cellIndex })
+    )
+    const body = new FakeElement()
+    body.append(
+      ...names.map((textContent) => ({
+        cells: [
+          Object.assign(new FakeElement(), {
+            textContent,
+            querySelector: () => null
+          })
+        ]
+      }))
+    )
+    return {
+      headers,
+      tBodies: [body],
+      querySelectorAll: () => headers,
+      names: () => body.children.map((r) => r.cells[0].textContent)
+    }
+  }
+  const table = sortableTable('a.pdf', 'b.pdf')
+  const refreshedTable = sortableTable('a.pdf', 'c.pdf', 'b.pdf')
+  const fields = {
+    '[data-upload-table]': table,
+    '[data-upload-progress]': new FakeElement(),
+    'input[name="journeyId"]': { value: 'draft-1' }
+  }
+  const refreshed = {
+    querySelector: (selector) =>
+      ({
+        '[data-upload-table]': refreshedTable,
+        '#uploaded-documents-count': { textContent: '3 documents uploaded' }
+      })[selector],
+    querySelectorAll: () => []
+  }
+  fields['#upload-results'] = {
+    contains: () => false,
+    querySelectorAll: () => [],
+    replaceWith(next) {
+      fields['#upload-results'] = next
+      fields['[data-upload-table]'] = refreshedTable
+    }
+  }
+  stubDocument((selector) => fields[selector])
+  document.querySelectorAll = () =>
+    fields['#upload-results'] === refreshed
+      ? []
+      : [{ dataset: { uploadStatusId: 'upload-1', fileStatuses: 'pending' } }]
+  vi.stubGlobal(
+    'DOMParser',
+    class {
+      parseFromString() {
+        return {
+          querySelector: (selector) =>
+            ({
+              '#upload-results': refreshed,
+              'input[name="journeyId"]': { value: 'draft-1' }
+            })[selector]
+        }
+      }
+    }
+  )
+  initUploadDocuments()
+  const nameSort = table.headers[0].children[0]
+  nameSort.trigger('click')
+  nameSort.trigger('click')
+  expect(table.names()).toEqual(['b.pdf', 'a.pdf'])
+
+  await vi.advanceTimersByTimeAsync(3000)
+
+  expect(refreshedTable.names()).toEqual(['c.pdf', 'b.pdf', 'a.pdf'])
+  expect(refreshedTable.headers[0].attributes.get('aria-sort')).toBe(
+    'descending'
+  )
+  expect(refreshedTable.headers[0].children[0].textContent).toBe(
+    'Document name'
+  )
+})
 
 test('sorts by name, status and actual time, starting in selection order', () => {
   const headers = ['Document name', 'Status', 'Date uploaded'].map(
@@ -1340,6 +1498,23 @@ test('sorts by name, status and actual time, starting in selection order', () =>
     'z.pdf',
     'b.pdf',
     'a.pdf',
+    'preview-z.pdf',
+    'preview-a.pdf'
+  ])
+  // Rows without a date stay last whichever way the dates are sorted.
+  headers[2].children[0].trigger('click')
+  expect(names()).toEqual([
+    'b.pdf',
+    'z.pdf',
+    'a.pdf',
+    'preview-z.pdf',
+    'preview-a.pdf'
+  ])
+  headers[2].children[0].trigger('click')
+  expect(names()).toEqual([
+    'a.pdf',
+    'z.pdf',
+    'b.pdf',
     'preview-z.pdf',
     'preview-a.pdf'
   ])
