@@ -4503,6 +4503,50 @@ describe('upload supporting documents routes', () => {
         expect(backend.attached()).toEqual(['upload-1/file-3'])
       })
 
+      test('reports a saved file removal that failed while Continue was checking an upload picker', async () => {
+        const files = [catchCertificate, invoice]
+        fakeBackend({ 'upload-1': files })
+        const { jar, journeyId } = await seed([savedUpload('upload-1', files)])
+        const page = await openPage(jar)
+        const backendFetch = fetch.getMockImplementation()
+        const checking = deferred()
+        const resume = deferred()
+        let holdCheck = true
+        fetch.mockImplementation(async (input, init = {}) => {
+          if (holdCheck && new URL(input).pathname.endsWith('/poll')) {
+            holdCheck = false
+            checking.resolve()
+            await resume.promise
+          }
+          if (init.method === 'DELETE') {
+            return new Response(null, { status: 503 })
+          }
+          return backendFetch(input, init)
+        })
+        const deletes = () =>
+          fetch.mock.calls.filter(([, init]) => init?.method === 'DELETE')
+
+        const continuing = saveAndContinue(jar, journeyId, page.crumb)
+        await checking.promise
+        const removed = await remove(
+          jar,
+          journeyId,
+          page.crumb,
+          'upload-1/file-1'
+        )
+        expect(removed.statusCode).toBe(503)
+        expect(deletes()).toHaveLength(1)
+        resume.resolve()
+        const response = await continuing
+
+        expect(response.statusCode).toBe(503)
+        expectUploadPageWithServiceError(
+          response,
+          'We could not remove the document. Try again later.'
+        )
+        expect(deletes()).toHaveLength(2)
+      })
+
       test('blocks Save and continue after the last documents are removed together', async () => {
         const files = [catchCertificate, invoice]
         const backend = fakeBackend({ 'upload-1': files })
