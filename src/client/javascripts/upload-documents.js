@@ -300,9 +300,19 @@ function errorMessage(errors) {
   )
 }
 
+// A results refresh carries no validation error, so keep the current one until the user resubmits.
+function keepValidationError(current, errors, title) {
+  const summary = current.querySelector(summarySelector)
+  if (!summary || errors.querySelector(summarySelector)) {
+    return title
+  }
+  errors.prepend(summary)
+  return title.startsWith('Error: ') ? title : `Error: ${title}`
+}
+
 function refreshErrors(errors, title, focused) {
   const current = document.querySelector(errorsSelector)
-  document.title = title
+  document.title = keepValidationError(current, errors, title)
   if (current.innerHTML === errors.innerHTML) {
     return
   }
