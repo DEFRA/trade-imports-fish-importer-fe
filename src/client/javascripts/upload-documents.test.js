@@ -501,9 +501,12 @@ test('lets Save and continue submit when no files are uploading from this page',
 })
 
 function removalForm(path) {
+  const row = { hidden: false }
   return {
+    row,
     action: `/notification/upload-documents${path}`,
-    dataset: { uploadRemoval: '' }
+    dataset: { uploadRemoval: '' },
+    closest: (selector) => (selector === 'tr' ? row : null)
   }
 }
 
@@ -516,6 +519,9 @@ test.each([
 
   expect(page.submit(form).preventDefault).not.toHaveBeenCalled()
   expect(page.errors.children).toEqual([])
+  // The row goes at once; the reloaded page shows it again if the removal fails.
+  expect(form.row.hidden).toBe(true)
+  form.row.hidden = false
 
   page.form.requestSubmit.mockImplementation(() => {
     expect(page.submit(page.form).preventDefault).not.toHaveBeenCalled()
@@ -523,6 +529,7 @@ test.each([
   page.select(new File(['file'], 'catch.pdf'))
   expect(page.form.requestSubmit).toHaveBeenCalledOnce()
   expect(page.submit(form).preventDefault).toHaveBeenCalledOnce()
+  expect(form.row.hidden).toBe(false)
 
   const [summary] = page.errors.children
   expect(page.initErrorSummary).toHaveBeenCalledExactlyOnceWith(summary)

@@ -456,6 +456,10 @@ export function initUploadDocuments(initFileUpload, initErrorSummary) {
     .querySelector('#upload-controls')
     ?.addEventListener('submit', (event) => {
       if (!transfer.active) {
+        // The row goes at once; the reloaded page shows it again with an error if the removal fails.
+        if (event.target.dataset.uploadRemoval !== undefined) {
+          event.target.closest('tr').hidden = true
+        }
         return
       }
       const { uploadWaitMessage, uploadRemoval } = event.target.dataset
