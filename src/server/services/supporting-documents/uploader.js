@@ -137,14 +137,20 @@ function classifyFile(file, limits) {
       ...(reason && { errorMessage: reason }),
       // A rejected file stays in quarantine, so its storage location is never saved.
       uploadFile: {
-        ...uploadFile,
-        s3Key: undefined,
-        s3Bucket: undefined,
+        ...withoutStorageLocation(uploadFile),
         errorMessage: reason
       }
     }
   }
   return { ...details, status: FileStatus.pending }
+}
+
+function withoutStorageLocation(file) {
+  return Object.fromEntries(
+    Object.entries(file).filter(
+      ([key]) => key !== 's3Key' && key !== 's3Bucket'
+    )
+  )
 }
 
 const isoTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/
