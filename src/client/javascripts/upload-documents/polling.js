@@ -1,4 +1,5 @@
 import { UploadRefreshHeader } from '#/common/upload-refresh-headers.js'
+import { progressSelector } from './announcements.js'
 
 const uploadPath = '/notification/upload-documents'
 const pendingStatusSelector = '[data-upload-status-id]'
@@ -39,8 +40,8 @@ function readResults(page, response, journeyId) {
 
 export async function loadResults(journeyId, active, pickerId) {
   // The server's refresh URL keeps the request in the current upload visit.
-  const refreshUrl = document.querySelector('[data-upload-progress]')?.dataset
-    ?.uploadRefreshUrl
+  const refreshUrl =
+    document.querySelector(progressSelector)?.dataset?.uploadRefreshUrl
   const response = await fetch(refreshUrl || uploadPath, {
     redirect: 'error',
     cache: 'no-store',

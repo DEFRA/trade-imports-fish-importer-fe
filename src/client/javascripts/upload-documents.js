@@ -1,4 +1,11 @@
 import { formatUkDateTime } from '#/common/uk-date-time.js'
+import {
+  announceChanges,
+  announceReturnedFailures,
+  displayedStatuses,
+  progressSelector,
+  statusChanges
+} from './upload-documents/announcements.js'
 import { initStatusPolling, loadResults } from './upload-documents/polling.js'
 
 const uploadTableSelector = '[data-upload-table]'
@@ -116,7 +123,7 @@ function initUploadOnSelection(transfer, initErrorSummary) {
   const submitButton = document.querySelector('[data-upload-submit]')
   const instruction = document.querySelector('#upload-on-selection-hint')
   const startedAtField = document.querySelector('[data-upload-started-at]')
-  const progress = document.querySelector('[data-upload-progress]')
+  const progress = document.querySelector(progressSelector)
   const template = document.querySelector('[data-upload-preview]')
   if (
     !input ||
@@ -237,50 +244,6 @@ function initSorting(sort) {
   })
   if (sort.column !== undefined) {
     applySort()
-  }
-}
-
-function displayedStatuses(container) {
-  return new Map(
-    [...container.querySelectorAll('[data-file-key]')].map((cell) => [
-      cell.dataset.fileKey,
-      {
-        name: cell.textContent.trim(),
-        status: cell.dataset.fileStatus,
-        reason: cell.dataset.fileFailureReason
-      }
-    ])
-  )
-}
-
-function statusChanges(before, after) {
-  return [...after]
-    .filter(([key, { status }]) =>
-      before.has(key)
-        ? before.get(key).status !== status
-        : status !== 'Uploading'
-    )
-    .map(([, { name, status, reason }]) =>
-      [`${name}: ${status}.`, reason && `${reason}.`].filter(Boolean).join(' ')
-    )
-}
-
-function announceReturnedFailures() {
-  const progress = document.querySelector('[data-upload-progress]')
-  const uploadId = progress?.dataset?.returnedUploadId
-  if (!uploadId) {
-    return
-  }
-  const failures = [
-    ...displayedStatuses(document.querySelector('#upload-results'))
-  ].filter(
-    ([key, { status }]) => status === 'Failed' && key.startsWith(`${uploadId}/`)
-  )
-  const announcement = statusChanges(new Map(), failures).join(' ')
-  if (announcement) {
-    window.setTimeout(() => {
-      progress.textContent = announcement
-    }, 0)
   }
 }
 
@@ -456,17 +419,6 @@ function preservePreviews(next, transfer) {
   const table = next.querySelector(uploadTableSelector)
   table.tBodies[0].append(...transfer.rows)
   showTable(next, table)
-}
-
-function announceChanges(changes, errors, next) {
-  document.querySelector('[data-upload-progress]').textContent = [
-    ...changes,
-    (
-      errors?.querySelector('li') ??
-      errors?.querySelector('.govuk-notification-banner__heading')
-    )?.textContent.trim() ??
-      next.querySelector('#uploaded-documents-count').textContent.trim()
-  ].join(' ')
 }
 
 async function refreshResults(journeyId, sort, transfer, components) {
