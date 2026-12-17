@@ -720,7 +720,11 @@ test.each([
       replaceWith: vi.fn(),
       querySelectorAll: () => [fileCell('file-1', 'catch.pdf', 'Uploading')]
     }
-    const errors = { innerHTML: '', replaceWith: vi.fn() }
+    const errors = {
+      innerHTML: '',
+      querySelector: () => null,
+      replaceWith: vi.fn()
+    }
     const progress = new FakeElement()
     const fields = {
       '#upload-results': results,
@@ -941,6 +945,7 @@ function setupResultsRefresh({
     class {
       parseFromString() {
         return {
+          title: 'Supporting documents',
           querySelector: (selector) =>
             ({
               '#upload-results': updated,
@@ -1007,23 +1012,29 @@ test('does not steal focus from outside the refreshed results', async () => {
 })
 
 function errorRegion(summary, link, markup) {
-  return {
+  const region = {
+    summary,
     innerHTML: markup,
-    contains: (element) => element === summary || element === link,
+    contains: (element) => element === region.summary || element === link,
     querySelector: (selector) =>
       ({
-        '.govuk-error-summary': summary,
+        '.govuk-error-summary': region.summary,
         li: link
       })[selector],
+    prepend: vi.fn((node) => {
+      region.summary = node
+    }),
     replaceWith: vi.fn()
   }
+  return region
 }
 
 test.each([
   ['summary', '#supporting-document', 'summary'],
   ['link', '#supporting-document', 'link'],
   ['link', '#supporting-document', 'summary', { hidden: true }],
-  ['link', null, 'heading'],
+  // A results refresh has no validation error of its own, so the existing summary stays until resubmission.
+  ['link', null, 'kept'],
   ['outside', '#supporting-document', 'outside'],
   ['link', '#supporting-document', 'unchanged']
 ])(
@@ -1031,6 +1042,7 @@ test.each([
   async (focus, href, target, linkState) => {
     const oldSummary = new FakeElement()
     const oldLink = Object.assign(new FakeElement(), {
+      hidden: false,
       textContent: 'Choose your files'
     })
     oldLink.setAttribute('href', '#supporting-document')
@@ -1042,6 +1054,7 @@ test.each([
       ...linkState
     })
     oldLink.getAttribute = (name) => oldLink.attributes.get(name)
+    oldSummary.querySelectorAll = () => [oldLink]
     summary.querySelectorAll = () => [link]
     const oldErrors = errorRegion(oldSummary, oldLink, 'before')
     const unchanged = target === 'unchanged'
@@ -1062,6 +1075,13 @@ test.each([
     expect(oldErrors.replaceWith.mock.calls).toEqual(
       unchanged ? [] : [[newErrors]]
     )
+    expect(newErrors.prepend.mock.calls).toEqual(
+      target === 'kept' ? [[oldSummary]] : []
+    )
+    expect(oldLink.focus).toHaveBeenCalledTimes(target === 'kept' ? 1 : 0)
+    if (target === 'kept') {
+      expect(document.title).toBe('Error: Supporting documents')
+    }
     expect(summary.focus).toHaveBeenCalledTimes(target === 'summary' ? 1 : 0)
     expect(link.focus).toHaveBeenCalledTimes(target === 'link' ? 1 : 0)
     expect(pageHeading.focus).toHaveBeenCalledTimes(
