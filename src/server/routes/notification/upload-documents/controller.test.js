@@ -84,6 +84,22 @@ function expectFileSelectorError(response, message) {
   expect($('#choose-files')).toHaveLength(0)
 }
 
+// GOV.UK error summaries link to what needs fixing, so a failed-file error links to the first failed row's Remove.
+function expectFailedFileError(response, removeId, buttonText) {
+  const message = 'Remove or replace each failed file before continuing'
+  expectUploadPageWithError(response, message)
+  const $ = load(response.payload)
+  expect($('#upload-errors .govuk-error-summary__list a').attr('href')).toBe(
+    `#${removeId}`
+  )
+  const button = $(`#${removeId}`)
+  expect(button.is('button')).toBe(true)
+  expect(button.text().replaceAll(/\s+/g, ' ').trim()).toBe(buttonText)
+  expect($('#supporting-document-error').text().trim()).toBe(
+    `Error: ${message}`
+  )
+}
+
 // Service failures are not validation errors, so they use a notification banner, not the error summary.
 function expectUploadPageWithServiceError(response, message, controls = true) {
   const $ = load(response.payload)
@@ -2227,10 +2243,12 @@ describe('upload supporting documents routes', () => {
         page.crumb,
         page.visitId
       )
-      const message = 'Remove or replace each failed file before continuing'
       expect(blocked.statusCode).toBe(400)
-      expectUploadPageWithError(blocked, message)
-      expectFileSelectorError(blocked, message)
+      expectFailedFileError(
+        blocked,
+        `remove-upload-1-${rejected.fileId}`,
+        'Remove empty.pdf'
+      )
       const errorPage = load(blocked.payload)
       expect(errorPage('[data-file-status="Failed"]').text().trim()).toBe(
         rejected.filename
@@ -2410,6 +2428,13 @@ describe('upload supporting documents routes', () => {
       if (message) {
         expect(response.statusCode).toBe(400)
         expectUploadPageWithError(response, message)
+        if (!pendingRemoval) {
+          expectFailedFileError(
+            response,
+            `remove-upload-1-${invoice.fileId}`,
+            `Remove ${invoice.filename}`
+          )
+        }
       } else {
         expect(response.statusCode).toBe(303)
         expect(response.headers.location).toBe(
@@ -2469,9 +2494,10 @@ describe('upload supporting documents routes', () => {
       )
 
       expect(response.statusCode).toBe(400)
-      expectUploadPageWithError(
+      expectFailedFileError(
         response,
-        'Remove or replace each failed file before continuing'
+        'remove-upload-2',
+        'Remove upload 2 (file details unavailable)'
       )
     })
 
@@ -3600,9 +3626,49 @@ describe('upload supporting documents routes', () => {
       expect(refreshed.statuses()).toEqual(['Uploaded', 'Failed'])
       expect(saveForm.find('input[name="visitId"]').val()).toBe(visitId)
       expect(blocked.statusCode).toBe(400)
-      expectUploadPageWithError(
+      expectFailedFileError(
         blocked,
-        'Remove or replace each failed file before continuing'
+        `remove-upload-2-${invoice.fileId}`,
+        `Remove ${invoice.filename}`
+      )
+    })
+
+    test('links the failed-file error to Remove while uploads are unavailable', async () => {
+      const { jar, journeyId, open } = await seedInVisit([
+        readyBatch('upload-1', {
+          saved: true,
+          files: [
+            {
+              ...invoice,
+              status: 'rejected',
+              errorMessage: 'The selected file is empty'
+            }
+          ]
+        })
+      ])
+      const page = await open()
+      const respond = fetch.getMockImplementation()
+      fetch.mockImplementation((input, init) =>
+        String(input).endsWith('/initiate')
+          ? Promise.reject(new Error('Uploader unavailable'))
+          : respond(input, init)
+      )
+
+      const response = await saveAndContinue(
+        jar,
+        journeyId,
+        page.crumb,
+        page.visitId
+      )
+
+      expect(response.statusCode).toBe(400)
+      expect(
+        load(response.payload)('#supporting-document').attr('disabled')
+      ).toBeDefined()
+      expectFailedFileError(
+        response,
+        `remove-upload-1-${invoice.fileId}`,
+        `Remove ${invoice.filename}`
       )
     })
 
