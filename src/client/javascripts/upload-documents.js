@@ -7,6 +7,9 @@ const errorsSelector = '#upload-errors'
 const summarySelector = '.govuk-error-summary'
 const bannerSelector = '.govuk-notification-banner'
 const pageHeadingSelector = '#supporting-documents-heading'
+const documentsToUploadSelector = '#documents-to-upload'
+const uploadControlsSelector = '#upload-controls'
+const describedByAttribute = 'aria-describedby'
 const unavailableFocusSelector =
   '[hidden], [inert], [aria-hidden="true"], [aria-disabled="true"], :disabled'
 
@@ -22,12 +25,12 @@ function createElement(tag, className, text) {
 const fileSelectorErrorId = 'supporting-document-error'
 
 function describeWithError(control) {
-  const describedBy = (control?.getAttribute('aria-describedby') ?? '')
+  const describedBy = (control?.getAttribute(describedByAttribute) ?? '')
     .split(' ')
     .filter(Boolean)
   if (control && !describedBy.includes(fileSelectorErrorId)) {
     control.setAttribute(
-      'aria-describedby',
+      describedByAttribute,
       [...describedBy, fileSelectorErrorId].join(' ')
     )
   }
@@ -52,7 +55,7 @@ function showUploadingError(message, initErrorSummary) {
   const input = upload.querySelector('input[type="file"]')
   // A disabled selector cannot take focus, so the link goes to its section heading.
   if (input.disabled) {
-    link.setAttribute('href', '#documents-to-upload')
+    link.setAttribute('href', documentsToUploadSelector)
   }
   document.querySelector(`#${fileSelectorErrorId}`)?.remove()
   upload.before(inline)
@@ -98,8 +101,8 @@ function initUploadOnSelection(transfer) {
 
   instruction.hidden = false
   input.setAttribute(
-    'aria-describedby',
-    [input.getAttribute('aria-describedby'), instruction.id]
+    describedByAttribute,
+    [input.getAttribute(describedByAttribute), instruction.id]
       .filter(Boolean)
       .join(' ')
   )
@@ -272,7 +275,7 @@ function replaceSelector(page, transfer, initFileUpload, focused, nextForm) {
     focusFirst(
       next.querySelector('.govuk-file-upload-button'),
       next.querySelector(fileInputSelector),
-      document.querySelector('#documents-to-upload')
+      document.querySelector(documentsToUploadSelector)
     )
   }
 }
@@ -332,8 +335,8 @@ function refreshErrors(errors, title, focused) {
 // The restore-failure page keeps the guidance and a disabled selector but no table or Save and continue.
 function showRestoreFailure({ errors, page }, initFileUpload) {
   const title = page.title
-  const controls = document.querySelector('#upload-controls')
-  const nextControls = page.querySelector('#upload-controls')
+  const controls = document.querySelector(uploadControlsSelector)
+  const nextControls = page.querySelector(uploadControlsSelector)
   const current = document.querySelector(errorsSelector)
   const focused = document.activeElement
   const restoreFocus =
@@ -405,17 +408,12 @@ async function refreshResults(journeyId, sort, transfer, initFileUpload) {
   const pickerId =
     document.querySelector(fileInputSelector)?.form?.dataset?.uploadBatchId
   const results = await loadResults(journeyId, transfer.active, pickerId)
-  if (!results) {
-    return
-  }
-  if (results.draftChanged) {
-    return { stop: true }
-  }
-  if (results.restoreFailed) {
+  if (results?.restoreFailed) {
     showRestoreFailure(results, initFileUpload)
-    return
+  } else if (results && !results.draftChanged) {
+    applyResults(results, sort, transfer, initFileUpload)
   }
-  applyResults(results, sort, transfer, initFileUpload)
+  return { stop: results?.draftChanged === true }
 }
 
 function applyResults({ page, errors, next }, sort, transfer, initFileUpload) {
@@ -443,7 +441,7 @@ function applyResults({ page, errors, next }, sort, transfer, initFileUpload) {
     focusFirst(
       matchingResultsControl(next, focused, container, nextContainer),
       next.querySelector('#supporting-documents'),
-      document.querySelector('#documents-to-upload')
+      document.querySelector(documentsToUploadSelector)
     )
   }
   if (errors) {
@@ -457,7 +455,7 @@ export function initUploadDocuments(initFileUpload, initErrorSummary) {
   const transfer = {}
   // Leaving the page now would cancel the transfer before the server knows about it.
   document
-    .querySelector('#upload-controls')
+    .querySelector(uploadControlsSelector)
     ?.addEventListener('submit', (event) => {
       if (!transfer.active) {
         // The row goes at once; the reloaded page shows it again with an error if the removal fails.

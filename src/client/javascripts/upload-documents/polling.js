@@ -10,15 +10,18 @@ const fastChecks = 20
 const fastCheckDelayMs = 3000
 const slowCheckDelayMs = 10000
 
+function isRestoreFailure(page, response, journeyId) {
+  return (
+    !response.ok &&
+    Boolean(journeyId) &&
+    page.querySelector('[data-upload-restore-failed]')?.dataset
+      .uploadRestoreFailed === journeyId
+  )
+}
+
 function readResults(page, response, journeyId) {
   const errors = page.querySelector('#upload-errors')
-  if (
-    !response.ok &&
-    journeyId &&
-    page.querySelector('[data-upload-restore-failed]')?.dataset
-      .uploadRestoreFailed === journeyId &&
-    errors
-  ) {
+  if (errors && isRestoreFailure(page, response, journeyId)) {
     return { page, errors, restoreFailed: true }
   }
   if (response.status === internalServerErrorStatus) {
@@ -64,8 +67,8 @@ async function statusChanged(item) {
   // The row shows a failed check; refresh only when that starts or stops, not on every retry.
   const shownFailure = item.dataset.statusFailure === 'true'
   if (response.status === serviceUnavailableStatus) {
-    const result = await response.json().catch(() => ({}))
-    return result.statusFailure === true && !shownFailure
+    const failure = await response.json().catch(() => ({}))
+    return failure.statusFailure === true && !shownFailure
   }
   if (!response.ok && response.status !== notFoundStatus) {
     return false

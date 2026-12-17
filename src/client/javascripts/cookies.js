@@ -37,6 +37,9 @@
 // All known Google Analytics cookie prefixes
 const GA_COOKIE_PREFIXES = ['_ga', '_gid', '_gat', '_dc_gtm_']
 
+const firstSuccessStatus = 200
+const firstRedirectStatus = 300
+
 // Build a list of all domain variants where GA might have set cookies.
 // For hostname "service.example.gov.uk", this produces:
 //   service.example.gov.uk
@@ -188,7 +191,10 @@ export default {
       xhr.setRequestHeader('Content-Type', 'application/json')
 
       xhr.onload = () => {
-        if (xhr.status >= 200 && xhr.status < 300) {
+        if (
+          xhr.status >= firstSuccessStatus &&
+          xhr.status < firstRedirectStatus
+        ) {
           onSuccess()
         } else {
           // Server rejected the request (e.g. stale CSRF token) — fall back
