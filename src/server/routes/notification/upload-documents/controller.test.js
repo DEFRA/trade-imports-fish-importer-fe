@@ -3823,6 +3823,35 @@ describe('upload supporting documents routes', () => {
       )
     })
 
+    test('announces failures once on return when another tab already checked the batch', async () => {
+      // Another tab's page load or Continue found the batch ready before its uploader redirect arrived.
+      const { jar, journeyId } = await seedInVisit([
+        readyBatch('upload-1', {
+          saved: true,
+          returnId: 'return-1',
+          files: [
+            {
+              ...invoice,
+              status: 'rejected',
+              errorMessage: 'The selected file is empty'
+            }
+          ]
+        })
+      ])
+      const returnUrl = `${url}?draftId=${journeyId}&returnId=return-1`
+
+      const returned = await openPage(jar, returnUrl)
+      const reloaded = await openPage(jar, returnUrl)
+
+      expect(returned.statuses()).toEqual(['Failed'])
+      expect(
+        returned.$('[data-upload-progress]').attr('data-returned-upload-id')
+      ).toBe('upload-1')
+      expect(
+        reloaded.$('[data-upload-progress]').attr('data-returned-upload-id')
+      ).toBeUndefined()
+    })
+
     test('shows and announces failures from an upload returning after another tab opened the draft', async () => {
       const jar = {}
       await saveTransportAndCommodity(jar)
