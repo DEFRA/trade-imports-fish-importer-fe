@@ -3729,6 +3729,61 @@ describe('upload supporting documents routes', () => {
       )
     })
 
+    test('shows the latest documents when initiation fails after another tab removed one', async () => {
+      const accepted = (file) => ({
+        ...file,
+        status: 'accepted',
+        fileStatus: 'complete'
+      })
+      const { journeyId, open } = await seedInVisit([
+        readyBatch('upload-1', {
+          saved: true,
+          files: [accepted(catchCertificate), accepted(invoice)]
+        })
+      ])
+      const respond = fetch.getMockImplementation()
+      fetch.mockImplementation(async (input, init) => {
+        if (!String(input).endsWith('/initiate')) {
+          return respond(input, init)
+        }
+        // Another tab removes the invoice while this page waits for CDP Uploader.
+        const [batch] =
+          await server.app.supportingDocumentUploads.get(journeyId)
+        await server.app.supportingDocumentUploads.set(journeyId, [
+          { ...batch, files: [batch.files[0]] }
+        ])
+        throw new Error('Uploader unavailable')
+      })
+
+      const page = await open()
+
+      expect(page.response.statusCode).toBe(503)
+      expect(page.$('tbody th').text().trim()).toBe(catchCertificate.filename)
+      expect(page.count()).toBe('1 document uploaded')
+    })
+
+    test('shows the documents it has when initiation fails and the upload store cannot be read', async () => {
+      const { open } = await seedInVisit([
+        readyBatch('upload-1', { saved: true })
+      ])
+      const store = server.app.supportingDocumentUploads
+      const respond = fetch.getMockImplementation()
+      fetch.mockImplementation(async (input, init) => {
+        if (!String(input).endsWith('/initiate')) {
+          return respond(input, init)
+        }
+        vi.spyOn(store, 'get').mockRejectedValueOnce(
+          new Error('Store unavailable')
+        )
+        throw new Error('Uploader unavailable')
+      })
+
+      const page = await open()
+
+      expect(page.response.statusCode).toBe(503)
+      expect(page.$('tbody th').text().trim()).toBe(catchCertificate.filename)
+    })
+
     test('links the failed-file error to Remove while uploads are unavailable', async () => {
       const { jar, journeyId, open } = await seedInVisit([
         readyBatch('upload-1', {
