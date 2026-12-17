@@ -210,7 +210,7 @@ export const saveUploadsController = retryableOnContention({
     )
     const recovered = await recoverPickers(request, refreshed)
     // Send due removal writes and let an explicit Continue retry a temporarily exhausted set.
-    const records = await attachUploads(
+    await attachUploads(
       request,
       recovered.records,
       (record) =>
@@ -220,6 +220,12 @@ export const saveUploadsController = retryableOnContention({
           attachStuck(record)),
       { allowExhausted: true }
     )
+    // Another tab can start a removal while Continue waits on CDP, so validate the latest uploads.
+    const settled = await resumeSavedRemovals(request, await uploads(request))
+    if (settled.removalFailed) {
+      return removalFailurePage(h, request, settled.records)
+    }
+    const records = settled.records
     const hasAttached = records.some(
       (record) =>
         record.status === UploadStatus.ready && attachedFiles(record).length
