@@ -1170,7 +1170,7 @@ test('keeps checking a slow scan without asking for a reload', async () => {
   expect(fetch).toHaveBeenCalledTimes(20)
   expect(fetch).toHaveBeenLastCalledWith(
     '/notification/upload-documents/status/upload-1',
-    { headers: { accept: 'application/json' } }
+    { headers: { accept: 'application/json' }, redirect: 'manual' }
   )
 
   await vi.advanceTimersByTimeAsync(9999)
@@ -1239,6 +1239,35 @@ test('refreshes once when a status check starts failing and again when it recove
   await vi.advanceTimersByTimeAsync(3000)
   expect(pageLoads()).toHaveLength(2)
   vi.clearAllTimers()
+})
+
+test('stops checking once the status check is redirected because another tab moved on to a different draft', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('window', { setTimeout })
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  // A manual redirect is exposed to the page as an opaque response with no status or body.
+  const redirected = { type: 'opaqueredirect', status: 0, ok: false }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => redirected)
+  )
+  stubDocument(() => null)
+  document.querySelectorAll = () => [
+    { dataset: { uploadStatusId: 'upload-1', fileStatuses: 'pending' } }
+  ]
+  initUploadDocuments()
+
+  await vi.advanceTimersByTimeAsync(3000)
+  await vi.advanceTimersByTimeAsync(60 * 1000)
+
+  expect(fetch).toHaveBeenCalledOnce()
+  expect(fetch).toHaveBeenCalledWith(
+    '/notification/upload-documents/status/upload-1',
+    expect.objectContaining({ redirect: 'manual' })
+  )
+  expect(vi.getTimerCount()).toBe(0)
+  expect(warn).not.toHaveBeenCalled()
+  warn.mockRestore()
 })
 
 test.each([

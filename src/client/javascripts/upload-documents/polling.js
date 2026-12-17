@@ -58,27 +58,41 @@ export async function loadResults(journeyId, active, pickerId) {
   return readResults(page, response, journeyId)
 }
 
-async function statusChanged(item) {
+const StatusCheck = Object.freeze({
+  unchanged: 'unchanged',
+  changed: 'changed',
+  stop: 'stop'
+})
+
+function statusOutcome(changed) {
+  return changed ? StatusCheck.changed : StatusCheck.unchanged
+}
+
+async function checkStatus(item) {
   const uploadId = item.dataset.uploadStatusId
   const response = await fetch(
     `${uploadPath}/status/${encodeURIComponent(uploadId)}`,
-    { headers: { accept: 'application/json' } }
+    { headers: { accept: 'application/json' }, redirect: 'manual' }
   )
+  // The journey guard redirects once this tab's draft is no longer the one being worked on.
+  if (response.type === 'opaqueredirect') {
+    return StatusCheck.stop
+  }
   // The row shows a failed check; refresh only when that starts or stops, not on every retry.
   const shownFailure = item.dataset.statusFailure === 'true'
   if (response.status === serviceUnavailableStatus) {
     const failure = await response.json().catch(() => ({}))
-    return failure.statusFailure === true && !shownFailure
+    return statusOutcome(failure.statusFailure === true && !shownFailure)
   }
   if (!response.ok && response.status !== notFoundStatus) {
-    return false
+    return StatusCheck.unchanged
   }
   const result = await response.json()
-  return (
+  return statusOutcome(
     shownFailure ||
-    response.status === notFoundStatus ||
-    !['pending', 'attaching'].includes(result.status) ||
-    result.fileStatuses.join(',') !== item.dataset.fileStatuses
+      response.status === notFoundStatus ||
+      !['pending', 'attaching'].includes(result.status) ||
+      result.fileStatuses.join(',') !== item.dataset.fileStatuses
   )
 }
 
@@ -102,7 +116,12 @@ export function initStatusPolling(refreshResults) {
     checks += 1
     for (const item of pending) {
       try {
-        if (await statusChanged(item)) {
+        const outcome = await checkStatus(item)
+        if (outcome === StatusCheck.stop) {
+          pending = []
+          break
+        }
+        if (outcome === StatusCheck.changed) {
           await refresh()
           break
         }
