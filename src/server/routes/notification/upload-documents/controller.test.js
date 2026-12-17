@@ -112,6 +112,7 @@ const initiateCall = () =>
 describe('upload supporting documents routes', () => {
   let server
   let nextUpload
+  let loggedRejections = []
   const originalUploaderUrl = config.get('cdpUploaderUrl')
   const originalDocumentsBucket = config.get('cdpDocumentsBucket')
 
@@ -165,6 +166,19 @@ describe('upload supporting documents routes', () => {
     config.set('cdpUploaderUrl', uploaderBaseUrl)
     config.set('cdpDocumentsBucket', documentsBucket)
     server = await createServer()
+    // hapi-pino gives each request its own child logger, so record rejection entries as they are written.
+    server.ext('onRequest', (request, h) => {
+      for (const level of ['info', 'warn']) {
+        const write = request.logger[level].bind(request.logger)
+        request.logger[level] = (fields, message) => {
+          if (fields?.event?.action === 'supporting-document-rejected') {
+            loggedRejections.push({ level, fields, message })
+          }
+          return write(fields, message)
+        }
+      }
+      return h.continue
+    })
     await server.initialize()
   })
 
@@ -181,6 +195,7 @@ describe('upload supporting documents routes', () => {
   beforeEach(() => {
     nextUpload = 1
     vi.resetAllMocks()
+    loggedRejections = []
     vi.stubGlobal(
       'fetch',
       vi.fn().mockImplementation(async (input) => {
@@ -2177,6 +2192,24 @@ describe('upload supporting documents routes', () => {
       expect(setRequest.body).not.toContain('uploadStartedAt')
       expect(setRequest.body).not.toContain('removed')
       expect(page.statuses()).toEqual(['Uploaded', 'Failed'])
+      expect(loggedRejections).toEqual([
+        {
+          level: 'info',
+          fields: {
+            event: {
+              action: 'supporting-document-rejected',
+              category: 'file',
+              kind: 'event',
+              outcome: 'failure',
+              reason: 'EMPTY'
+            },
+            error: { code: 'EMPTY', message: rejected.errorMessage },
+            user: { id: auth.credentials.userId },
+            'cdp-uploader': { uploadId: 'upload-1', fileId: rejected.fileId }
+          },
+          message: `Supporting document empty.pdf rejected for organisation ${auth.credentials.organisationId}`
+        }
+      ])
       expect(page.$('table tbody .govuk-tag').first().attr('class')).toContain(
         'govuk-tag--green'
       )
@@ -2446,13 +2479,6 @@ describe('upload supporting documents routes', () => {
       const jar = {}
       await saveTransportAndCommodity(jar)
       await openPage(jar)
-      const events = []
-      const trackRejections = (_request, event, tags) => {
-        if (tags['supporting-document-rejected']) {
-          events.push({ ...event.data, security: tags.security })
-        }
-      }
-      server.events.on('request', trackRejections)
       fetch.mockClear()
       const defaultFetch = fetch.getMockImplementation()
       let uploadStatus = 'pending'
@@ -2481,73 +2507,77 @@ describe('upload supporting documents routes', () => {
         return defaultFetch(input, init)
       })
 
-      try {
-        const page = await openPage(jar, `${url}?uploadId=upload-1`)
-        expect(documentSetCalls()).toHaveLength(0)
-        uploadStatus = 'ready'
-        const polled = await server.inject({
-          method: 'GET',
-          url: `${url}/status/upload-1`,
-          auth,
-          headers: { cookie: cookieHeader(jar) }
-        })
-        expect(polled.result).toEqual({
-          status: 'ready',
-          fileStatuses: ['rejected']
-        })
-        const reloaded = await openPage(jar, `${url}?uploadId=upload-1`)
+      const page = await openPage(jar, `${url}?uploadId=upload-1`)
+      expect(documentSetCalls()).toHaveLength(0)
+      uploadStatus = 'ready'
+      const polled = await server.inject({
+        method: 'GET',
+        url: `${url}/status/upload-1`,
+        auth,
+        headers: { cookie: cookieHeader(jar) }
+      })
+      expect(polled.result).toEqual({
+        status: 'ready',
+        fileStatuses: ['rejected']
+      })
+      const reloaded = await openPage(jar, `${url}?uploadId=upload-1`)
 
-        const safeMessage =
-          'This file could not be uploaded. Try a different file, or contact us if this keeps happening'
-        expect(page.count()).toBe('0 documents uploaded')
-        expect(
-          page.$('[data-upload-progress]').attr('data-returned-upload-id')
-        ).toBe('upload-1')
-        expect(
-          reloaded.$('[data-upload-progress]').attr('data-returned-upload-id')
-        ).toBeUndefined()
-        expect(page.response.payload).not.toContain('quarantine')
-        expect(page.response.payload).not.toContain(
-          'The selected file contains a virus'
-        )
-        expect(page.$('tbody .govuk-tag--red').text().trim()).toBe('Failed')
-        expect(
-          page
-            .$('tbody [data-file-failure-reason]')
-            .attr('data-file-failure-reason')
-        ).toBe(safeMessage)
-        expect(documentSetCalls()).toHaveLength(1)
-        const [[, setRequest]] = documentSetCalls()
-        expect(JSON.parse(setRequest.body)).toEqual({
-          organisationId: auth.credentials.organisationId,
-          uploadStatus: 'ready',
-          files: [
-            {
-              ...catchCertificate,
-              fileStatus: 'rejected',
-              errorCode: 'FILE_VIRUS',
-              errorMessage: safeMessage,
-              uploadStartedAt: '2026-12-11T09:05:00.000Z'
-            }
-          ]
-        })
-        expect(events).toEqual([
+      const safeMessage =
+        'This file could not be uploaded. Try a different file, or contact us if this keeps happening'
+      expect(page.count()).toBe('0 documents uploaded')
+      expect(
+        page.$('[data-upload-progress]').attr('data-returned-upload-id')
+      ).toBe('upload-1')
+      expect(
+        reloaded.$('[data-upload-progress]').attr('data-returned-upload-id')
+      ).toBeUndefined()
+      expect(page.response.payload).not.toContain('quarantine')
+      expect(page.response.payload).not.toContain(
+        'The selected file contains a virus'
+      )
+      expect(page.$('tbody .govuk-tag--red').text().trim()).toBe('Failed')
+      expect(
+        page
+          .$('tbody [data-file-failure-reason]')
+          .attr('data-file-failure-reason')
+      ).toBe(safeMessage)
+      expect(documentSetCalls()).toHaveLength(1)
+      const [[, setRequest]] = documentSetCalls()
+      expect(JSON.parse(setRequest.body)).toEqual({
+        organisationId: auth.credentials.organisationId,
+        uploadStatus: 'ready',
+        files: [
           {
-            uploadId: 'upload-1',
-            fileId: catchCertificate.fileId,
-            filename: catchCertificate.filename,
-            status: 'rejected',
+            ...catchCertificate,
+            fileStatus: 'rejected',
             errorCode: 'FILE_VIRUS',
             errorMessage: safeMessage,
-            userId: auth.credentials.userId,
-            organisationId: auth.credentials.organisationId,
-            rejectedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
-            security: true
+            uploadStartedAt: '2026-12-11T09:05:00.000Z'
           }
-        ])
-      } finally {
-        server.events.removeListener('request', trackRejections)
-      }
+        ]
+      })
+      // CDP keeps only allowed ECS fields, so the file name and organisation go in the message.
+      expect(loggedRejections).toEqual([
+        {
+          level: 'warn',
+          fields: {
+            event: {
+              action: 'supporting-document-rejected',
+              category: 'malware',
+              kind: 'alert',
+              outcome: 'failure',
+              reason: 'FILE_VIRUS'
+            },
+            error: { code: 'FILE_VIRUS', message: safeMessage },
+            user: { id: auth.credentials.userId },
+            'cdp-uploader': {
+              uploadId: 'upload-1',
+              fileId: catchCertificate.fileId
+            }
+          },
+          message: `Supporting document ${catchCertificate.filename} rejected for organisation ${auth.credentials.organisationId}`
+        }
+      ])
     })
 
     test('attaches a batch once and does not send it again', async () => {
