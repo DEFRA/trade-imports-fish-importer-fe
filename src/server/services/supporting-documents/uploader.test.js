@@ -106,6 +106,8 @@ describe('classifyUploadStatus', () => {
       expect(JSON.stringify(result.files[0].uploadFile)).not.toContain(
         'quarantine'
       )
+      expect(result.files[0].uploadFile).not.toHaveProperty('s3Key')
+      expect(result.files[0].uploadFile).not.toHaveProperty('s3Bucket')
     }
   )
 
