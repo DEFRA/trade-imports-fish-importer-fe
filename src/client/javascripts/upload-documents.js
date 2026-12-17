@@ -303,8 +303,11 @@ function refreshErrors(errors, title, focused) {
   }
 }
 
-function showRestoreFailure(errors, title) {
+// The restore-failure page keeps the guidance and a disabled selector but no table or Save and continue.
+function showRestoreFailure({ errors, page }, initFileUpload) {
+  const title = page.title
   const controls = document.querySelector('#upload-controls')
+  const nextControls = page.querySelector('#upload-controls')
   const current = document.querySelector(errorsSelector)
   const focused = document.activeElement
   const restoreFocus =
@@ -312,7 +315,8 @@ function showRestoreFailure(errors, title) {
     focused === document.body ||
     current.contains(focused) ||
     controls.contains(focused)
-  controls.remove()
+  controls.replaceWith(nextControls)
+  initFileUpload(nextControls)
   current.replaceWith(errors)
   document.title = title
   if (restoreFocus) {
@@ -379,7 +383,7 @@ async function refreshResults(journeyId, sort, transfer, initFileUpload) {
     return
   }
   if (results.restoreFailed) {
-    showRestoreFailure(results.errors, results.page.title)
+    showRestoreFailure(results, initFileUpload)
     return
   }
   applyResults(results, sort, transfer, initFileUpload)

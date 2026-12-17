@@ -3604,6 +3604,15 @@ describe('upload supporting documents routes', () => {
           /bad org|missing|org-b|boom|socket hang up|status \d/
         )
         expect(page.$('main table, main form')).toHaveLength(0)
+        // The guidance and the selector stay, as in the designs, but nothing can be uploaded or saved.
+        expect(page.$('#documents-to-upload').text()).toBe(
+          'Documents to upload'
+        )
+        expect(page.$('#supporting-document').attr('disabled')).toBeDefined()
+        expect(page.$('#supporting-document-hint').text()).toContain(
+          'Maximum file size'
+        )
+        expect(page.$('main').text()).toContain('After you upload')
         expect(
           page
             .$('[data-upload-restore-failed]')

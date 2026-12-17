@@ -49,11 +49,9 @@
       <span class="govuk-caption-l">Import notification</span>
       <h1 class="govuk-heading-l" id="supporting-documents-heading" tabindex="-1">Supporting documents</h1>
 
-      {% if not restoreFailed %}
-        <div id="upload-controls">
-          {{ documentControls() }}
-        </div>
-      {% endif %}
+      <div id="upload-controls">
+        {{ documentControls() }}
+      </div>
     </div>
   </div>
 {% endblock %}
@@ -115,6 +113,8 @@
       {% endif %}
       </div>
       <p class="govuk-visually-hidden" role="status" data-upload-progress></p>
+      {# Without the restored documents there is nothing to list or continue with. #}
+      {% if not restoreFailed %}
       <div id="upload-results" data-known-uploads="{{ knownUploadIds | dump }}">
       <p class="govuk-body" id="uploaded-documents-count">{{ uploadedCount }}</p>
 
@@ -189,13 +189,16 @@
       {% endfor %}
 
       </div>
+      {% endif %}
       <h2 class="govuk-heading-m">After you upload</h2>
       <p class="govuk-body">We'll analyse your documents and extract information where possible.</p>
       <p class="govuk-body">You'll be able to check and confirm the information used is correct before submitting your import notification.</p>
 
+      {% if not restoreFailed %}
       <form method="post" action="/notification/upload-documents" data-upload-wait-message="{{ uploadingMessage }}">
         <input type="hidden" name="crumb" value="{{ crumb }}">
         <input type="hidden" name="journeyId" value="{{ journeyId }}">
         {{ govukButton({ text: "Save and continue" }) }}
       </form>
+      {% endif %}
 {% endmacro %}
