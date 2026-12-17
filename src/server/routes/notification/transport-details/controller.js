@@ -1,14 +1,10 @@
-import {
-  loadDraft,
-  saveDraft
-} from '#/server/services/notifications/draft-session.js'
+import { saveDraft } from '#/server/services/notifications/draft-session.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { transportDetailsModel } from './model.js'
 
 export const getTransportDetailsController = {
-  async handler(request, h) {
-    const draft = request.app.notificationDraft
-    const notification = await loadDraft(request, draft)
+  handler(request, h) {
+    const { notificationDraft: draft, notification } = request.app
     return h.view(
       'notification/transport-details/index',
       transportDetailsModel(
@@ -33,7 +29,12 @@ export const postTransportDetailsController = {
         })
         .code(statusCodes.badRequest)
     }
-    await saveDraft(request, request.payload.transportMethod, draft)
+    await saveDraft(
+      request,
+      request.payload.transportMethod,
+      draft,
+      request.app.notification
+    )
     return h
       .redirect('/notification/consignment-details')
       .code(statusCodes.seeOther)

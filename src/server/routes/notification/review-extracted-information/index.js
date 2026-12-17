@@ -1,9 +1,8 @@
 import {
-  declarationPlaceholderController,
   documentPlaceholderController,
-  reviewExtractedInformationController,
-  submitReviewExtractedInformationController
+  reviewExtractedInformationController
 } from './controller.js'
+import { continueToDeclaration } from '../declaration/index.js'
 import { notificationJourneyGuard } from '../guard.js'
 
 export const reviewExtractedInformation = {
@@ -29,17 +28,7 @@ export const reviewExtractedInformation = {
               onPostAuth: notificationJourneyGuard({ requiresTransport: true })
             }
           },
-          ...submitReviewExtractedInformationController
-        },
-        {
-          method: 'GET',
-          path: '/notification/next-step',
-          options: {
-            ext: {
-              onPostAuth: notificationJourneyGuard({ requiresTransport: true })
-            }
-          },
-          ...declarationPlaceholderController
+          handler: continueToDeclaration
         },
         {
           method: 'GET',

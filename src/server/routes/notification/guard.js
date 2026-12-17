@@ -12,10 +12,54 @@ function hasSavedConsignmentDetails({ arrival, countryOfExport, ched }) {
   )
 }
 
+export const confirmationPath = '/notification/confirmation'
+
+export function confirmationUrl(id) {
+  return `${confirmationPath}/${id}`
+}
+
+function isStaleForm(request, draft) {
+  return request.method === 'post' && request.payload?.journeyId !== draft.id
+}
+
+function savedNotificationRedirect(
+  request,
+  h,
+  notification,
+  { allowSubmitted, requiresSaved, requiresConsignment }
+) {
+  if (notification?.status === 'SUBMITTED' && !allowSubmitted) {
+    return h
+      .redirect(confirmationUrl(notification.id))
+      .code(statusCodes.seeOther)
+      .takeover()
+  }
+  if (requiresSaved && !notification) {
+    request.logger.info('Redirecting request without saved transport details')
+    return h
+      .redirect('/notification/transport-details')
+      .code(statusCodes.seeOther)
+      .takeover()
+  }
+  if (
+    requiresConsignment &&
+    !hasSavedConsignmentDetails(notification.notification)
+  ) {
+    request.logger.info('Redirecting request without saved consignment details')
+    return h
+      .redirect('/notification/consignment-details')
+      .code(statusCodes.seeOther)
+      .takeover()
+  }
+  return null
+}
+
 export function notificationJourneyGuard({
   requiresTransport = false,
   requiresConsignment = false,
-  validateWithoutDraft = false
+  validateWithoutDraft = false,
+  readSaved = false,
+  allowSubmitted = false
 } = {}) {
   return {
     async method(request, h) {
@@ -33,35 +77,22 @@ export function notificationJourneyGuard({
           .code(statusCodes.seeOther)
           .takeover()
       }
-      if (requiresTransport || requiresConsignment) {
-        const notification = await loadSavedDraft(request, draft)
-        if (!notification) {
-          request.logger.info(
-            'Redirecting request without saved transport details'
-          )
-          return h
-            .redirect('/notification/transport-details')
-            .code(statusCodes.seeOther)
-            .takeover()
-        }
-        if (
-          requiresConsignment &&
-          !hasSavedConsignmentDetails(notification.notification)
-        ) {
-          request.logger.info(
-            'Redirecting request without saved consignment details'
-          )
-          return h
-            .redirect('/notification/consignment-details')
-            .code(statusCodes.seeOther)
-            .takeover()
+      const requiresSaved = requiresTransport || requiresConsignment
+      if (requiresSaved || readSaved) {
+        const notification = await loadSavedDraft(request, draft, {
+          allowSubmitted: true
+        })
+        const redirect = savedNotificationRedirect(request, h, notification, {
+          allowSubmitted,
+          requiresSaved,
+          requiresConsignment
+        })
+        if (redirect) {
+          return redirect
         }
         request.app.notification = notification
       }
-      if (
-        request.method === 'post' &&
-        request.payload?.journeyId !== draft.id
-      ) {
+      if (isStaleForm(request, draft)) {
         request.logger.warn('Rejecting form for an inactive notification')
         return h.redirect(request.path).code(statusCodes.seeOther).takeover()
       }

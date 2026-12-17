@@ -28,7 +28,9 @@ function renderCommodityDetailsForm(h, referenceData, notification, review) {
     journeyId: notification.id,
     review,
     referenceData: JSON.stringify(referenceData),
-    savedCommodities: JSON.stringify(notification.commodities ?? [])
+    savedCommodities: JSON.stringify(
+      notification.notification.commodities ?? []
+    )
   })
 }
 

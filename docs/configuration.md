@@ -43,6 +43,20 @@ These flags are computed from `NODE_ENV` at startup and determine service behavi
 
 Both must be set to load commodity data from the API. If either is empty, the service uses seeded data only when `ENVIRONMENT` is explicitly set to an approved value; otherwise the load fails at request time. See [Reference data](reference-data.md) for the allowlist.
 
+## Notification submission
+
+The importer declaration and submission routes are available in every
+environment without submission-specific settings. The frontend ships the
+FISB-67 draft wording and sends version `v1` and statement code
+`IMPORT_NOTIFICATION_DECLARATION`, which the backend validates. Update the
+version in both services when the declaration wording changes.
+
+The document summary still uses seeded data. Integrate real documents and
+obtain Policy and Content approval for the declaration and validation wording
+before releasing the journey to real users. Frontend instances must share the
+configured session secret so a form rendered by one instance can be submitted
+through another.
+
 ## Test user sign-in
 
 | Environment variable        | Default | Purpose                                                                                |

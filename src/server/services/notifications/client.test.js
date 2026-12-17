@@ -32,6 +32,53 @@ const notification = {
   updatedAt: '2026-11-16T16:00:00.123Z'
 }
 
+const declaration = {
+  optionVersion: 'test-v1',
+  statements: [
+    { code: 'TEST_COMPLETE', accepted: true },
+    { code: 'TEST_ACCURATE', accepted: true }
+  ]
+}
+const signedInRequest = {
+  ...request,
+  auth: {
+    credentials: {
+      organisationId: 'represented-importer',
+      userId: 'test-signer',
+      role: 'importer'
+    }
+  }
+}
+const submittedNotification = {
+  ...notification,
+  status: 'SUBMITTED',
+  concurrencyToken: 3,
+  submittedAt: '2026-11-16T17:00:00.123Z',
+  updatedAt: '2026-11-16T17:00:00.123Z',
+  notification: {
+    ...notification.notification,
+    arrival: {
+      ...arrivalPayload.notification.arrival,
+      expectedArrivalAt: '2027-06-15T08:05:00Z'
+    },
+    countryOfExport: 'IS',
+    exportRegion: 'REST_OF_WORLD',
+    ched: { reference: 'CHEDP.GB.2026.1234567' },
+    commodities: [
+      {
+        commodityCode: '03024400',
+        species: [{ speciesCode: 'MAC', netWeightKg: 12.5 }]
+      }
+    ],
+    declaration: {
+      ...declaration,
+      statements: [...declaration.statements].reverse(),
+      acceptedByUserId: 'test-signer',
+      acceptedAt: '2026-11-16T17:00:00.123Z'
+    }
+  }
+}
+
 describe('notificationsClient', () => {
   let fetchMock
 
@@ -42,6 +89,197 @@ describe('notificationsClient', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  test('submits the reviewed version as the signed-in user and reads the submitted record', async () => {
+    fetchMock.mockImplementation(async () =>
+      Response.json(submittedNotification)
+    )
+    await expect(
+      notificationsClient.submit(signedInRequest, id, {
+        concurrencyToken: 2,
+        declaration,
+        organisationId: 'not-the-signed-in-organisation',
+        acceptedByUserId: 'not-the-signed-in-user'
+      })
+    ).resolves.toEqual(submittedNotification)
+    const [url, options] = fetchMock.mock.calls[0]
+    expect(url.pathname).toBe(`/notifications/${id}/submit`)
+    expect(options.method).toBe('POST')
+    expect(options.headers).not.toHaveProperty('Idempotency-Key')
+    expect(JSON.parse(options.body)).toEqual({
+      organisationId: 'represented-importer',
+      acceptedByUserId: 'test-signer',
+      concurrencyToken: 2,
+      declaration
+    })
+    await expect(notificationsClient.find(request, id)).resolves.toEqual(
+      submittedNotification
+    )
+  })
+
+  test.each([
+    [
+      'a different organisation',
+      (response) => {
+        response.organisationId = 'another-importer'
+      }
+    ],
+    [
+      'a different signer',
+      (response) => {
+        response.notification.declaration.acceptedByUserId = 'another-signer'
+      }
+    ],
+    [
+      'an unexpected concurrency token',
+      (response) => {
+        response.concurrencyToken = 2
+      }
+    ],
+    [
+      'a different declaration version',
+      (response) => {
+        response.notification.declaration.optionVersion = 'test-v2'
+      }
+    ],
+    [
+      'a different statement code',
+      (response) => {
+        response.notification.declaration.statements[0].code = 'TEST_UNEXPECTED'
+      }
+    ]
+  ])(
+    'rejects a successful submission response with %s',
+    async (_label, change) => {
+      const response = structuredClone(submittedNotification)
+      change(response)
+      fetchMock.mockResolvedValue(Response.json(response))
+
+      await expect(
+        notificationsClient.submit(signedInRequest, id, {
+          concurrencyToken: 2,
+          declaration
+        })
+      ).rejects.toThrow(
+        'Notification API response does not match the submitted declaration'
+      )
+    }
+  )
+
+  test.each([
+    [409, { title: 'Resource Conflict' }],
+    [
+      422,
+      {
+        title: 'Validation Error',
+        errors: { '/notification/commodities': 'Required' }
+      }
+    ]
+  ])('preserves the submission problem on HTTP %s', async (status, details) => {
+    const problem = { status, ...details }
+    fetchMock.mockResolvedValue(
+      Response.json(problem, {
+        status,
+        headers: { 'content-type': 'application/problem+json' }
+      })
+    )
+    await expect(
+      notificationsClient.submit(signedInRequest, id, {
+        concurrencyToken: 2,
+        declaration
+      })
+    ).rejects.toMatchObject({ status, problem })
+  })
+
+  test('rejects a submission problem whose status differs from the HTTP status', async () => {
+    fetchMock.mockResolvedValue(
+      Response.json({ status: 409, title: 'Conflict' }, { status: 422 })
+    )
+
+    await expect(
+      notificationsClient.submit(signedInRequest, id, {
+        concurrencyToken: 2,
+        declaration
+      })
+    ).rejects.toThrow(
+      'Notification submission problem does not match the HTTP status'
+    )
+  })
+
+  test.each([
+    ['a different role', { role: 'other-role' }],
+    ['a missing user ID', { userId: undefined }],
+    ['a missing organisation', { organisationId: undefined }]
+  ])('does not send a submission with %s', async (_label, credentials) => {
+    const invalidRequest = {
+      ...signedInRequest,
+      auth: {
+        credentials: { ...signedInRequest.auth.credentials, ...credentials }
+      }
+    }
+
+    await expect(
+      notificationsClient.submit(invalidRequest, id, {
+        concurrencyToken: 2,
+        declaration
+      })
+    ).rejects.toThrow(
+      'Only a signed-in importer or agent can submit a notification'
+    )
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  test('does not send an agent submission without an agency name', async () => {
+    const agent = {
+      ...signedInRequest,
+      auth: {
+        credentials: {
+          ...signedInRequest.auth.credentials,
+          role: 'importer-agent'
+        }
+      }
+    }
+    await expect(
+      notificationsClient.submit(agent, id, {
+        concurrencyToken: 2,
+        declaration
+      })
+    ).rejects.toThrow('No signed-in importer agent organisation name')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  test('rejects a successful agent submission response naming a different agency', async () => {
+    const agencyRequest = {
+      ...signedInRequest,
+      auth: {
+        credentials: {
+          ...signedInRequest.auth.credentials,
+          role: 'importer-agent',
+          organisationName: 'Harbourgate Customs Services Ltd'
+        }
+      }
+    }
+    fetchMock.mockResolvedValue(
+      Response.json({
+        ...submittedNotification,
+        createdBy: { userId: 'original-agent', actingAs: 'AGENT' },
+        notification: {
+          ...submittedNotification.notification,
+          agent: { name: 'Another Agency' },
+          responsibleParty: 'AGENT'
+        }
+      })
+    )
+
+    await expect(
+      notificationsClient.submit(agencyRequest, id, {
+        concurrencyToken: 2,
+        declaration
+      })
+    ).rejects.toThrow(
+      'Notification API response does not match the submitting agency'
+    )
   })
 
   test('sends the minimal canonical transport body and creation key, with tracing and a timeout', async () => {

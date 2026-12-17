@@ -17,7 +17,7 @@ export const transportDetails = {
           method: 'GET',
           path,
           options: {
-            ext: { onPostAuth: notificationJourneyGuard() }
+            ext: { onPostAuth: notificationJourneyGuard({ readSaved: true }) }
           },
           ...getTransportDetailsController
         },
@@ -27,6 +27,7 @@ export const transportDetails = {
           options: {
             ext: {
               onPostAuth: notificationJourneyGuard({
+                readSaved: true,
                 validateWithoutDraft: true
               })
             },
