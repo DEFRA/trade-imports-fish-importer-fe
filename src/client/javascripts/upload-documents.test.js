@@ -1205,6 +1205,55 @@ test('refreshes once when a status check starts failing and again when it recove
   vi.clearAllTimers()
 })
 
+test.each([
+  [
+    'Document name',
+    0,
+    ['a.pdf', 'b.pdf', 'z.pdf'],
+    ['z.pdf', 'b.pdf', 'a.pdf']
+  ],
+  // Ties keep selection order in both directions.
+  ['Status', 1, ['z.pdf', 'b.pdf', 'a.pdf'], ['a.pdf', 'z.pdf', 'b.pdf']]
+])(
+  'sorts by %s and reverses the order when the heading is selected again',
+  (_column, column, ascending, descending) => {
+    const headers = ['Document name', 'Status', 'Date uploaded'].map(
+      (textContent, cellIndex) =>
+        Object.assign(new FakeElement(), { textContent, cellIndex })
+    )
+    const cell = (textContent) =>
+      Object.assign(new FakeElement(), {
+        textContent,
+        querySelector: () => null
+      })
+    const row = (name, status) => ({
+      cells: [cell(name), cell(status), { textContent: '', dataset: {} }]
+    })
+    const body = new FakeElement()
+    body.append(
+      row('z.pdf', 'Uploaded'),
+      row('a.pdf', 'Uploading'),
+      row('b.pdf', 'Uploaded')
+    )
+    const table = { tBodies: [body], querySelectorAll: () => headers }
+    stubDocument((selector) =>
+      selector === '[data-upload-table]' ? table : null
+    )
+    document.querySelectorAll = () => []
+    initUploadDocuments()
+    const names = () => body.children.map((r) => r.cells[0].textContent)
+    const sortButton = headers[column].children[0]
+
+    sortButton.trigger('click')
+    expect(names()).toEqual(ascending)
+    expect(headers[column].attributes.get('aria-sort')).toBe('ascending')
+
+    sortButton.trigger('click')
+    expect(names()).toEqual(descending)
+    expect(headers[column].attributes.get('aria-sort')).toBe('descending')
+  }
+)
+
 test('sorts by name, status and actual time, starting in selection order', () => {
   const headers = ['Document name', 'Status', 'Date uploaded'].map(
     (textContent, cellIndex) =>
