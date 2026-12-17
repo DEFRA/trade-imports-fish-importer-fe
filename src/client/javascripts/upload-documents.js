@@ -2,7 +2,8 @@ import { formatUkDateTime } from '#/common/uk-date-time.js'
 import { initStatusPolling, loadResults } from './upload-documents/polling.js'
 
 const uploadTableSelector = '[data-upload-table]'
-const fileInputSelector = '[data-module="govuk-file-upload"] input[type="file"]'
+const uploadSelector = '[data-module="govuk-file-upload"]'
+const fileInputSelector = `${uploadSelector} input[type="file"]`
 const errorsSelector = '#upload-errors'
 const summarySelector = '.govuk-error-summary'
 const bannerSelector = '.govuk-notification-banner'
@@ -23,6 +24,11 @@ function createElement(tag, className, text) {
 }
 
 const fileSelectorErrorId = 'supporting-document-error'
+const fileSelectorHref = '#supporting-document'
+const selectorErrorTargets = new Set([
+  fileSelectorHref,
+  documentsToUploadSelector
+])
 
 function describeWithError(control) {
   const describedBy = (control?.getAttribute(describedByAttribute) ?? '')
@@ -34,6 +40,28 @@ function describeWithError(control) {
       [...describedBy, fileSelectorErrorId].join(' ')
     )
   }
+}
+
+// A disabled selector cannot take focus, so its error links to the section heading instead.
+function selectorErrorHref(input) {
+  return input.disabled ? documentsToUploadSelector : fileSelectorHref
+}
+
+// Matches the file upload component's own inline error on the selector inside root.
+function markSelectorError(root, inline) {
+  const upload = root.querySelector(uploadSelector)
+  document.querySelector(`#${fileSelectorErrorId}`)?.remove()
+  upload.before(inline)
+  upload.closest('.govuk-form-group').classList.add('govuk-form-group--error')
+  const input = upload.querySelector('input[type="file"]')
+  // GOV.UK copied the input's description to its button at start-up, so describe both.
+  for (const control of [
+    input,
+    upload.querySelector('.govuk-file-upload-button')
+  ]) {
+    describeWithError(control)
+  }
+  return input
 }
 
 // Mirrors the server-rendered summary and the file upload component's inline error.
@@ -51,22 +79,8 @@ function showUploadingError(message, initErrorSummary) {
     ` ${message}`
   )
 
-  const upload = document.querySelector('[data-module="govuk-file-upload"]')
-  const input = upload.querySelector('input[type="file"]')
-  // A disabled selector cannot take focus, so the link goes to its section heading.
-  if (input.disabled) {
-    link.setAttribute('href', documentsToUploadSelector)
-  }
-  document.querySelector(`#${fileSelectorErrorId}`)?.remove()
-  upload.before(inline)
-  upload.closest('.govuk-form-group').classList.add('govuk-form-group--error')
-  // GOV.UK copied the input's description to its button at start-up, so describe both.
-  for (const control of [
-    input,
-    upload.querySelector('.govuk-file-upload-button')
-  ]) {
-    describeWithError(control)
-  }
+  const input = markSelectorError(document, inline)
+  link.setAttribute('href', selectorErrorHref(input))
   document.querySelector(errorsSelector).replaceChildren(summary)
   if (!document.title.startsWith('Error: ')) {
     document.title = `Error: ${document.title}`
@@ -75,13 +89,28 @@ function showUploadingError(message, initErrorSummary) {
   initErrorSummary(summary)
 }
 
+// The kept summary must keep matching the selector, so its error moves to the replacement.
+function keepSelectorError(next, inline) {
+  if (!inline || next.querySelector(`#${fileSelectorErrorId}`)) {
+    return
+  }
+  const href = selectorErrorHref(markSelectorError(next, inline))
+  for (const link of document.querySelectorAll(
+    `${errorsSelector} ${summarySelector} a[href]`
+  )) {
+    if (selectorErrorTargets.has(link.getAttribute('href'))) {
+      link.setAttribute('href', href)
+    }
+  }
+}
+
 function showTable(root, table) {
   table.hidden = false
   root.querySelector('[data-uploaded-documents]').hidden = false
 }
 
 function initUploadOnSelection(transfer) {
-  const upload = document.querySelector('[data-module="govuk-file-upload"]')
+  const upload = document.querySelector(uploadSelector)
   const input = upload?.querySelector('input[type="file"]')
   const form = input?.form
   const submitButton = document.querySelector('[data-upload-submit]')
@@ -263,6 +292,7 @@ function replaceSelector(page, transfer, initFileUpload, focused, nextForm) {
     return
   }
   const restoreFocus = focused && current.contains(focused)
+  const inlineError = current.querySelector(`#${fileSelectorErrorId}`)
   current.replaceWith(next)
   if (nextForm) {
     initUploadOnSelection(transfer)
@@ -270,6 +300,7 @@ function replaceSelector(page, transfer, initFileUpload, focused, nextForm) {
   // A selector without a form is the disabled one shown while uploads are unavailable.
   if (next.querySelector(fileInputSelector)) {
     initFileUpload(next)
+    keepSelectorError(next, inlineError)
   }
   if (restoreFocus) {
     focusFirst(

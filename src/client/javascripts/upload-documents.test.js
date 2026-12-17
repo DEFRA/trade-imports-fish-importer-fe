@@ -436,6 +436,125 @@ test('swaps in the disabled selector while uploads are unavailable and enhances 
   expect(recovered.form.requestSubmit).toHaveBeenCalledOnce()
 })
 
+test('keeps a validation error on the file selector when polling replaces the disabled selector with a live one', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('window', { setTimeout })
+  const inputSelector = '[data-module="govuk-file-upload"] input[type="file"]'
+  const describable = (properties) =>
+    Object.assign(new FakeElement(), {
+      getAttribute(name) {
+        return this.attributes.get(name)
+      },
+      ...properties
+    })
+  // The server rendered the error on the disabled selector, linked to the section heading.
+  const inlineError = { id: 'supporting-document-error' }
+  const disabledInput = { disabled: true, form: null }
+  const current = {
+    contains: () => false,
+    querySelector: (selector) =>
+      ({
+        '#supporting-document-error': inlineError,
+        [inputSelector]: disabledInput
+      })[selector],
+    replaceWith: vi.fn((replacement) => {
+      elements['#upload-selector'] = replacement
+      elements[inputSelector] = liveInput
+    })
+  }
+  const liveInput = describable({
+    disabled: false,
+    form: { dataset: { uploadBatchId: 'upload-3' } }
+  })
+  liveInput.setAttribute('aria-describedby', 'supporting-document-hint')
+  const fileButton = describable()
+  fileButton.setAttribute('aria-describedby', 'supporting-document-hint')
+  const formGroup = { classList: { add: vi.fn() } }
+  const upload = {
+    before: vi.fn(),
+    closest: (selector) =>
+      selector === '.govuk-form-group' ? formGroup : null,
+    querySelector: (selector) =>
+      ({
+        'input[type="file"]': liveInput,
+        '.govuk-file-upload-button': fileButton
+      })[selector]
+  }
+  const next = {
+    querySelector: (selector) =>
+      ({
+        '[data-module="govuk-file-upload"]': upload,
+        [inputSelector]: liveInput
+      })[selector]
+  }
+  const summaryLink = describable()
+  summaryLink.setAttribute('href', '#documents-to-upload')
+  const otherLink = describable()
+  otherLink.setAttribute('href', '#other-field')
+  const results = {
+    contains: () => false,
+    replaceWith: vi.fn(),
+    querySelectorAll: () => [],
+    querySelector: () => ({ textContent: '0 documents uploaded' })
+  }
+  const elements = {
+    '#upload-selector': current,
+    [inputSelector]: disabledInput,
+    '#upload-results': results,
+    '[data-upload-progress]': new FakeElement(),
+    'input[name="journeyId"]': { value: 'draft-1' }
+  }
+  stubDocument((selector) => elements[selector])
+  document.querySelectorAll = (selector) =>
+    selector === '#upload-errors .govuk-error-summary a[href]'
+      ? [summaryLink, otherLink]
+      : [{ dataset: { uploadStatusId: 'upload-1', fileStatuses: 'pending' } }]
+  vi.stubGlobal(
+    'DOMParser',
+    class {
+      parseFromString() {
+        return {
+          querySelector: (selector) =>
+            ({
+              [inputSelector]: liveInput,
+              'input[name="journeyId"]': { value: 'draft-1' },
+              '#upload-selector': next,
+              '#upload-results': results
+            })[selector]
+        }
+      }
+    }
+  )
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url) =>
+      url.includes('/status/')
+        ? Response.json({ status: 'ready', fileStatuses: ['accepted'] })
+        : new Response('<html></html>')
+    )
+  )
+  const initFileUpload = vi.fn()
+  initUploadDocuments(initFileUpload)
+
+  await vi.advanceTimersByTimeAsync(3000)
+
+  expect(current.replaceWith).toHaveBeenCalledExactlyOnceWith(next)
+  expect(initFileUpload).toHaveBeenCalledExactlyOnceWith(next)
+  expect(upload.before).toHaveBeenCalledExactlyOnceWith(inlineError)
+  expect(formGroup.classList.add).toHaveBeenCalledWith(
+    'govuk-form-group--error'
+  )
+  for (const control of [liveInput, fileButton]) {
+    expect(control.getAttribute('aria-describedby')).toBe(
+      'supporting-document-hint supporting-document-error'
+    )
+  }
+  // The selector can now take focus, so the summary links to it rather than the heading.
+  expect(summaryLink.getAttribute('href')).toBe('#supporting-document')
+  expect(otherLink.getAttribute('href')).toBe('#other-field')
+  vi.clearAllTimers()
+})
+
 test('does not upload when the selection is cleared', () => {
   const page = setup()
 
