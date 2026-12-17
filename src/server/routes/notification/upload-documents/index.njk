@@ -132,7 +132,7 @@
               <input type="hidden" name="crumb" value="{{ crumb }}">
               <input type="hidden" name="journeyId" value="{{ journeyId }}">
               <input type="hidden" name="visitId" value="{{ visitId }}">
-              <button type="submit" class="govuk-link app-upload-remove">Remove<span class="govuk-visually-hidden"> {{ file.filename if file.fileId else "upload " + uploadNumber + " (file details unavailable)" }}</span></button>
+              <button type="submit" class="govuk-link app-upload-remove" id="{{ upload.removeIds[loop.index0] }}">Remove<span class="govuk-visually-hidden"> {{ file.filename if file.fileId else "upload " + uploadNumber + " (file details unavailable)" }}</span></button>
             </form>
           {% endset %}
           {% set statusCell %}

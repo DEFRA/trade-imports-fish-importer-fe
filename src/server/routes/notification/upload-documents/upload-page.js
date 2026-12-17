@@ -66,12 +66,37 @@ function displayFileStatus(record, file) {
 }
 
 // Validation errors link to the file selector, or to its section heading while it is disabled and cannot take focus.
-function validationErrors({ fileSelectorError, openUpload }) {
+function validationErrors(
+  { fileSelectorError, openUpload, linkToFailedFile },
+  uploads
+) {
   if (!fileSelectorError) {
     return []
   }
+  // A failed-file error is fixed by removing the file, so it links to the first failed row's Remove.
+  const failedRemoveId = linkToFailedFile && firstFailedRemoveId(uploads)
+  if (failedRemoveId) {
+    return [{ text: fileSelectorError, href: `#${failedRemoveId}` }]
+  }
   const href = openUpload ? '#supporting-document' : '#documents-to-upload'
   return [{ text: fileSelectorError, href }]
+}
+
+function removeId(uploadId, fileId) {
+  return fileId ? `remove-${uploadId}-${fileId}` : `remove-${uploadId}`
+}
+
+function firstFailedRemoveId(uploads) {
+  for (const upload of uploads) {
+    if (upload.status === UploadStatus.lost) {
+      return upload.removeIds[0]
+    }
+    const index = upload.files.findIndex(({ status }) => status === 'failed')
+    if (index >= 0) {
+      return upload.removeIds[index]
+    }
+  }
+  return undefined
 }
 
 // Service failures are not something the importer entered, so they go in a notification banner.
@@ -104,7 +129,35 @@ export function renderUploadPage(h, request, records, options = {}) {
   const hasPending = displayed.some(
     (record) => inProgress(record) || record.pendingRemovalFileIds?.length
   )
-  const errorList = validationErrors(options)
+  const uploads = displayed
+    .filter(({ status }) => status !== UploadStatus.initiated)
+    .filter(
+      (record) =>
+        !emptyUpload(record) &&
+        !(record.files?.length && !listedFiles(record).length)
+    )
+    .sort(bySelectionTime)
+    .map((record) => ({
+      ...record,
+      files: listedFiles(record).map((file) => ({
+        ...file,
+        status: displayFileStatus(record, file),
+        uploadDate: uploadDate(file.uploadStartedAt)
+      })),
+      // CDP no longer has the upload, so it was interrupted or expired (FISB-56).
+      failureReason:
+        record.status === UploadStatus.lost ? uploadFailedMessage : undefined,
+      inProgress: inProgress(record) || record.pendingRemovalFileIds?.length,
+      fileStatuses: fileStatuses(record).join(',')
+    }))
+    .map((upload) => ({
+      ...upload,
+      // A batch with no file details is listed as one row with a whole-upload Remove.
+      removeIds: upload.files.length
+        ? upload.files.map(({ fileId }) => removeId(upload.uploadId, fileId))
+        : [removeId(upload.uploadId)]
+    }))
+  const errorList = validationErrors(options, uploads)
   const { extensions, mimeTypes, formatLabel, sizeLabel, maxFiles } =
     uploadLimits()
   return h.view('notification/upload-documents/index', {
@@ -114,27 +167,7 @@ export function renderUploadPage(h, request, records, options = {}) {
     visitId,
     refreshUrl: uploadVisitUrl(request),
     returnedUploadId,
-    uploads: displayed
-      .filter(({ status }) => status !== UploadStatus.initiated)
-      .filter(
-        (record) =>
-          !emptyUpload(record) &&
-          !(record.files?.length && !listedFiles(record).length)
-      )
-      .sort(bySelectionTime)
-      .map((record) => ({
-        ...record,
-        files: listedFiles(record).map((file) => ({
-          ...file,
-          status: displayFileStatus(record, file),
-          uploadDate: uploadDate(file.uploadStartedAt)
-        })),
-        // CDP no longer has the upload, so it was interrupted or expired (FISB-56).
-        failureReason:
-          record.status === UploadStatus.lost ? uploadFailedMessage : undefined,
-        inProgress: inProgress(record) || record.pendingRemovalFileIds?.length,
-        fileStatuses: fileStatuses(record).join(',')
-      })),
+    uploads,
     removalChecks: records
       .filter(awaitingRemovalWrite)
       .map(({ uploadId }) => uploadId),
