@@ -249,7 +249,8 @@ export const saveUploadsController = retryableOnContention({
     if (displayed.some((record) => listsFailedFile(record, visitId))) {
       return (
         await renderWithPicker(h, request, records, {
-          fileSelectorError: clearFailedFilesMessage
+          fileSelectorError: clearFailedFilesMessage,
+          linkToFailedFile: true
         })
       ).code(statusCodes.badRequest)
     }
