@@ -2569,6 +2569,46 @@ describe('upload supporting documents routes', () => {
       }
     )
 
+    test('blocks Continue with an attached document until a missed redirect can be checked', async () => {
+      const { jar, journeyId } = await seed([
+        readyBatch('upload-0', { saved: true })
+      ])
+      const page = await openPage(jar)
+      const respond = fetch.getMockImplementation()
+      const check = vi
+        .fn()
+        .mockReturnValueOnce(new Response(null, { status: 503 }))
+        .mockReturnValueOnce(noScriptStatus('ready', invoice))
+      fetch.mockImplementation((input, init) => {
+        if (new URL(input).pathname === '/uploads/upload-2/poll') {
+          return check()
+        }
+        if (String(input) === documentSetsUrl('upload-2')) {
+          return new Response(null, { status: 201 })
+        }
+        return respond(input, init)
+      })
+
+      const blocked = await saveAndContinue(jar, journeyId, page.crumb)
+
+      expect(blocked.statusCode).toBe(503)
+      expectUploadPageWithServiceError(
+        blocked,
+        'We could not save your supporting documents. Try again later.'
+      )
+      expect(documentSetCalls()).toHaveLength(0)
+
+      const continued = await saveAndContinue(jar, journeyId, page.crumb)
+
+      expect(continued.statusCode).toBe(303)
+      expect(continued.headers.location).toBe(
+        '/notification/review-extracted-information'
+      )
+      expect(documentSetCalls().map(([input]) => String(input))).toEqual([
+        documentSetsUrl('upload-2')
+      ])
+    })
+
     test('recovers the first attachment on Continue after a temporary status failure', async () => {
       const jar = {}
       const journeyId = await saveTransportAndCommodity(jar)
@@ -2584,10 +2624,10 @@ describe('upload supporting documents routes', () => {
       )
 
       const blocked = await saveAndContinue(jar, journeyId, page.crumb)
-      expect(blocked.statusCode).toBe(400)
-      expectUploadPageWithError(
+      expect(blocked.statusCode).toBe(503)
+      expectUploadPageWithServiceError(
         blocked,
-        'Upload at least one document successfully before continuing'
+        'We could not save your supporting documents. Try again later.'
       )
       expect(documentSetCalls()).toHaveLength(0)
 
@@ -4155,6 +4195,9 @@ describe('upload supporting documents routes', () => {
           const target = String(input)
           const poll = target.match(/\/uploads\/([^/]+)\/poll/)
           if (poll) {
+            if (!ready.has(poll[1])) {
+              return Response.json({ uploadStatus: 'initiated' })
+            }
             return Response.json({
               uploadStatus: 'ready',
               form: {

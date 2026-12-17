@@ -12,8 +12,8 @@ import { removeUpload, resumeSavedRemovals } from './removal.js'
 import {
   attachUploads,
   canCheck,
+  recoverPickers,
   refreshPageUploads,
-  refreshPickers,
   refreshRemovedBatches,
   refreshUpload
 } from './upload-lifecycle.js'
@@ -208,10 +208,11 @@ export const saveUploadsController = retryableOnContention({
         .filter(({ status }) => status === UploadStatus.initiated)
         .map(({ uploadId }) => uploadId)
     )
+    const recovered = await recoverPickers(request, refreshed)
     // Send due removal writes and let an explicit Continue retry a temporarily exhausted set.
     const records = await attachUploads(
       request,
-      await refreshPickers(request, refreshed, true),
+      recovered.records,
       (record) =>
         !record.attachConflict &&
         (pickerIds.has(record.uploadId) ||
@@ -224,7 +225,7 @@ export const saveUploadsController = retryableOnContention({
         record.status === UploadStatus.ready && attachedFiles(record).length
     )
 
-    if (records.some(blocksSave)) {
+    if (recovered.unverified || records.some(blocksSave)) {
       return saveFailurePage(h, request, records)
     }
     if (records.some(inProgress)) {

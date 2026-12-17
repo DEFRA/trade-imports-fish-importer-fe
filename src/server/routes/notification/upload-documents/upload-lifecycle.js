@@ -105,7 +105,16 @@ export function addInitiatedUpload(request, batch) {
   return updateUploads(request, (records) => [...records, batch])
 }
 
-export async function refreshPickers(request, records, recover = false) {
+async function refreshPickers(request, records, recover = false) {
+  return (await checkPickers(request, records, recover)).records
+}
+
+// Continue cannot tell an unused picker from another tab's upload that missed its redirect until CDP answers.
+export function recoverPickers(request, records) {
+  return checkPickers(request, records, true)
+}
+
+async function checkPickers(request, records, recover) {
   const now = Date.now()
   const old = (record) => now - Date.parse(record.startedAt) > pickerStaleMs
   const candidates = records.filter(
@@ -113,6 +122,9 @@ export async function refreshPickers(request, records, recover = false) {
       record.status === UploadStatus.initiated && (recover || old(record))
   )
   const updates = await fetchUpdates(request, candidates)
+  const unverified =
+    recover &&
+    candidates.some(({ uploadId }) => updates.get(uploadId).statusFailure)
   // CDP can still report "initiated" while reading the multipart request.
   for (const record of candidates) {
     const { status } = updates.get(record.uploadId)
@@ -124,10 +136,10 @@ export async function refreshPickers(request, records, recover = false) {
     }
   }
   if (!updates.size) {
-    return records
+    return { records, unverified }
   }
-  return updateUploads(request, (latest) =>
-    latest.flatMap((record) => {
+  const latest = await updateUploads(request, (current) =>
+    current.flatMap((record) => {
       const update = updates.get(record.uploadId)
       if (!update || record.status !== UploadStatus.initiated) {
         return record
@@ -137,6 +149,7 @@ export async function refreshPickers(request, records, recover = false) {
         : mergeUpdate(record, update)
     })
   )
+  return { records: latest, unverified }
 }
 
 export function canCheck({ status }) {
