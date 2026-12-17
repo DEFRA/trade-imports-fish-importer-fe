@@ -1,17 +1,25 @@
 import { randomUUID } from 'node:crypto'
 
-const sessionKey = 'supportingDocumentsVisit'
+const visitIdPattern =
+  /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i
 
-// FISB-56 shows failed files only on the visit that uploaded them, so each fresh page load starts a visit.
-export function currentUploadVisit(request) {
-  const visit = request.yar.get(sessionKey)
-  return visit?.draftId === request.app.notificationDraft.id
-    ? visit.id
+function carriedVisit(request) {
+  const visitId = request.payload?.visitId ?? request.query.visitId
+  return typeof visitId === 'string' && visitIdPattern.test(visitId)
+    ? visitId
     : undefined
 }
 
-export function startUploadVisit(request) {
-  const id = randomUUID()
-  request.yar.set(sessionKey, { id, draftId: request.app.notificationDraft.id })
-  return id
+// FISB-56 lists failed files only on the visit that uploaded them. The page carries its visit in its
+// refresh URL and forms, so each tab keeps its own and a plain page load starts a new one.
+export function currentUploadVisit(request) {
+  request.app.uploadVisitId ??= carriedVisit(request) ?? randomUUID()
+  return request.app.uploadVisitId
+}
+
+// The uploader's redirect carries no visit, so a returned batch rejoins the visit that opened its picker.
+export function joinUploadVisit(request, batch) {
+  if (batch?.visitId && !carriedVisit(request)) {
+    request.app.uploadVisitId = batch.visitId
+  }
 }

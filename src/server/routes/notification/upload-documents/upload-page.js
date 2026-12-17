@@ -161,7 +161,7 @@ export const saveFailure = { error: saveFailureMessage }
 // The visit ID keeps this visit's failed files listed after a form posts back to the page.
 export function uploadVisitUrl(request) {
   const visitId = currentUploadVisit(request)
-  return visitId ? `${pagePath}?${new URLSearchParams({ visitId })}` : pagePath
+  return `${pagePath}?${new URLSearchParams({ visitId })}`
 }
 
 export function redirectToPage(h, request) {
