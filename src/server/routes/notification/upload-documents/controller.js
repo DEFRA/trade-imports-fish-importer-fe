@@ -94,32 +94,32 @@ export const uploadDocumentsController = retryableOnContention({
       (record) =>
         record.status === UploadStatus.initiated && record.uploadId === pickerId
     )
+    let uploadsUnavailable = false
     if (
       !openUpload &&
       request.headers[UploadRefreshHeader.resultsOnly] !== '1'
     ) {
       const picker = await openPicker(request, records)
-      if (picker.unavailable) {
-        return renderUploadPage(h, request, records, {
-          uploadsUnavailable: true
-        }).code(statusCodes.serviceUnavailable)
-      }
       records = picker.records
       openUpload = picker.openUpload
+      uploadsUnavailable = picker.unavailable === true
     }
+    const picker = { openUpload, uploadsUnavailable }
     if (resumed.removalFailed) {
       return renderUploadPage(h, request, records, {
         ...removalFailure,
-        openUpload
+        ...picker
       }).code(statusCodes.serviceUnavailable)
     }
     if (refreshed.discarded) {
       return renderUploadPage(h, request, records, {
-        openUpload,
+        ...picker,
         fileSelectorError: noFilesSelectedMessage
       }).code(statusCodes.badRequest)
     }
-    return renderUploadPage(h, request, records, { openUpload })
+    return renderUploadPage(h, request, records, picker).code(
+      uploadsUnavailable ? statusCodes.serviceUnavailable : statusCodes.ok
+    )
   }
 })
 
