@@ -204,6 +204,7 @@
       <form method="post" action="/notification/upload-documents" data-upload-wait-message="{{ uploadingMessage }}">
         <input type="hidden" name="crumb" value="{{ crumb }}">
         <input type="hidden" name="journeyId" value="{{ journeyId }}">
+        <input type="hidden" name="visitId" value="{{ visitId }}">
         {{ govukButton({ text: "Save and continue" }) }}
       </form>
       {% endif %}
