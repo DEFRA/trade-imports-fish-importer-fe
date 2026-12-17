@@ -3548,6 +3548,49 @@ describe('upload supporting documents routes', () => {
       }
     )
 
+    test('keeps an accepted file when an older pending status arrives later', async () => {
+      const { jar } = await seedInVisit([
+        {
+          ...pendingBatch([invoice]),
+          files: [
+            {
+              ...catchCertificate,
+              status: 'accepted',
+              uploadStartedAt: '2026-07-02T09:10:00.000Z'
+            },
+            {
+              ...invoice,
+              status: 'pending',
+              uploadStartedAt: '2026-07-02T09:10:00.000Z'
+            }
+          ]
+        }
+      ])
+      fetch.mockResolvedValueOnce(
+        Response.json({
+          uploadStatus: 'pending',
+          form: {
+            file: [
+              { ...catchCertificate, fileStatus: 'pending' },
+              { ...invoice, fileStatus: 'pending' }
+            ]
+          }
+        })
+      )
+
+      const response = await server.inject({
+        method: 'GET',
+        url: `${url}/status/upload-1`,
+        auth,
+        headers: { cookie: cookieHeader(jar) }
+      })
+
+      expect(response.result).toEqual({
+        status: 'pending',
+        fileStatuses: ['accepted', 'pending']
+      })
+    })
+
     test('keeps a rejection when an older pending status arrives later, without auditing it again', async () => {
       const virusMessage =
         'This file could not be uploaded. Try a different file, or contact us if this keeps happening'
