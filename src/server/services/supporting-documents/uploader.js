@@ -4,7 +4,7 @@ import { FileStatus } from '#/server/common/constants/file-status.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { UploadStatus } from '#/server/common/constants/upload-status.js'
 import { isCredentialFreeHttpUrl } from '#/server/common/helpers/is-credential-free-http-url.js'
-import { rejectionMessage } from './content.js'
+import { rejectionMessage, uploadFailedMessage } from './content.js'
 import { uploadLimits } from './limits.js'
 
 const requestTimeoutMs = 10000
@@ -128,13 +128,15 @@ function classifyFile(file, limits) {
   }
   if (fileStatus === FileStatus.rejected) {
     // Show the FISB-79 reason for the uploader's error code, never the uploader's own virus message.
-    const reason = rejectionMessage(errorCode, limits) ?? errorMessage
+    // FISB-56 always shows a reason, so a rejection CDP did not explain counts as a failed upload.
+    const reason =
+      rejectionMessage(errorCode, limits) ?? errorMessage ?? uploadFailedMessage
     return {
       fileId,
       filename,
       status: FileStatus.rejected,
       errorCode,
-      ...(reason && { errorMessage: reason }),
+      errorMessage: reason,
       // A rejected file stays in quarantine, so its storage location is never saved.
       uploadFile: {
         ...withoutStorageLocation(uploadFile),

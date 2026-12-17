@@ -111,6 +111,28 @@ describe('classifyUploadStatus', () => {
     }
   )
 
+  test('gives a rejected file with no error code or message the could-not-be-uploaded reason', () => {
+    const result = classifyUploadStatus({
+      uploadStatus: 'ready',
+      form: {
+        file: {
+          fileId: 'rejected-file',
+          filename: 'document.pdf',
+          fileStatus: 'rejected',
+          hasError: true
+        }
+      }
+    })
+
+    expect(result.files[0]).toMatchObject({
+      status: 'rejected',
+      errorMessage: 'The selected file could not be uploaded – try again',
+      uploadFile: {
+        errorMessage: 'The selected file could not be uploaded – try again'
+      }
+    })
+  })
+
   test('takes each file status from CDP without re-checking its format', () => {
     const result = classifyUploadStatus({
       uploadStatus: 'pending',
@@ -180,7 +202,6 @@ describe('classifyUploadStatus', () => {
       errorMessage: 'The file is empty'
     })
     expect(result.files[3].uploadFile).not.toHaveProperty('errorParams')
-    expect(result.files[4].errorMessage).toBeUndefined()
   })
 
   test('marks a ready upload ready only when every file is no longer pending', () => {

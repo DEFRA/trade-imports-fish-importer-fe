@@ -1,3 +1,4 @@
+import { audit } from '@defra/cdp-auditing'
 import { UploadRefreshHeader } from '#/common/upload-refresh-headers.js'
 import { FileStatus } from '#/server/common/constants/file-status.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
@@ -118,21 +119,37 @@ function rejectedFileIds(record) {
 // CDP keeps only allowed ECS fields, so the file name and organisation go in the message.
 function logRejection(request, record, file) {
   const virus = file.errorCode === UploaderErrorCode.virus
+  const event = {
+    action: 'supporting-document-rejected',
+    category: virus ? 'malware' : 'file',
+    kind: virus ? 'alert' : 'event',
+    outcome: 'failure',
+    reason: file.errorCode
+  }
+  const { userId, organisationId } = request.auth.credentials
+  const upload = { uploadId: record.uploadId, fileId: file.fileId }
   request.logger[virus ? 'warn' : 'info'](
     {
-      event: {
-        action: 'supporting-document-rejected',
-        category: virus ? 'malware' : 'file',
-        kind: virus ? 'alert' : 'event',
-        outcome: 'failure',
-        reason: file.errorCode
-      },
+      event,
       error: { code: file.errorCode, message: file.errorMessage },
-      user: { id: request.auth.credentials.userId },
-      'cdp-uploader': { uploadId: record.uploadId, fileId: file.fileId }
+      user: { id: userId },
+      'cdp-uploader': upload
     },
-    `Supporting document ${file.filename} rejected for organisation ${request.auth.credentials.organisationId}`
+    `Supporting document ${file.filename} rejected for organisation ${organisationId}`
   )
+  // The audit stream is CDP's record of security events and keeps fields OpenSearch drops.
+  if (virus) {
+    audit(
+      {
+        event,
+        user: { id: userId },
+        organization: { id: organisationId },
+        file: { name: file.filename },
+        'cdp-uploader': upload
+      },
+      'Supporting document rejected because CDP Uploader found a virus'
+    )
+  }
 }
 
 function logRejections(request, previous, refreshed) {

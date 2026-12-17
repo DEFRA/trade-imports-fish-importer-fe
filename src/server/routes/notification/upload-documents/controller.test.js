@@ -1,3 +1,4 @@
+import { audit } from '@defra/cdp-auditing'
 import { load } from 'cheerio'
 import { config } from '#/config/config.js'
 import { createServer } from '#/server/server.js'
@@ -7,6 +8,8 @@ import {
   cookieHeader,
   receiveCookies
 } from '#/test-helpers/notification-journey.js'
+
+vi.mock('@defra/cdp-auditing', () => ({ audit: vi.fn() }))
 
 vi.mock('#/server/services/notifications/client.js', () => ({
   notificationsClient: {
@@ -2231,6 +2234,7 @@ describe('upload supporting documents routes', () => {
           message: `Supporting document empty.pdf rejected for organisation ${auth.credentials.organisationId}`
         }
       ])
+      expect(audit).not.toHaveBeenCalled()
       expect(page.$('table tbody .govuk-tag').first().attr('class')).toContain(
         'govuk-tag--green'
       )
@@ -2644,6 +2648,26 @@ describe('upload supporting documents routes', () => {
           message: `Supporting document ${catchCertificate.filename} rejected for organisation ${auth.credentials.organisationId}`
         }
       ])
+      // CDP routes audit-level lines to its audit stream, which keeps the full security event.
+      expect(audit).toHaveBeenCalledExactlyOnceWith(
+        {
+          event: {
+            action: 'supporting-document-rejected',
+            category: 'malware',
+            kind: 'alert',
+            outcome: 'failure',
+            reason: 'FILE_VIRUS'
+          },
+          user: { id: auth.credentials.userId },
+          organization: { id: auth.credentials.organisationId },
+          file: { name: catchCertificate.filename },
+          'cdp-uploader': {
+            uploadId: 'upload-1',
+            fileId: catchCertificate.fileId
+          }
+        },
+        'Supporting document rejected because CDP Uploader found a virus'
+      )
     })
 
     test('attaches a batch once and does not send it again', async () => {
