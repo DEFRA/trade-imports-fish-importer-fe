@@ -38,7 +38,7 @@ import {
   fileStatuses,
   inProgress,
   listsFailedFile,
-  shownInVisit,
+  recordsShownInVisit,
   loadUploads,
   uploads
 } from './upload-state.js'
@@ -235,7 +235,7 @@ export const saveUploadsController = retryableOnContention({
     )
 
     const visitId = currentUploadVisit(request)
-    const displayed = records.filter((record) => shownInVisit(record, visitId))
+    const displayed = recordsShownInVisit(records, visitId)
     if (recovered.unverified || displayed.some(blocksSave)) {
       return saveFailurePage(h, request, records)
     }
@@ -246,7 +246,7 @@ export const saveUploadsController = retryableOnContention({
         })
       ).code(statusCodes.badRequest)
     }
-    if (records.some((record) => listsFailedFile(record, visitId))) {
+    if (displayed.some((record) => listsFailedFile(record, visitId))) {
       return (
         await renderWithPicker(h, request, records, {
           fileSelectorError: clearFailedFilesMessage
