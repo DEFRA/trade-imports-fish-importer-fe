@@ -197,3 +197,86 @@ test('clears the active option after selecting with Enter', () => {
     'commodity-option-0'
   )
 })
+
+test('keeps focus in the input when the toggle is pressed and closes the open list when clicked', () => {
+  const { input, options, toggle } = createPicker()
+
+  expect(toggle.trigger('mousedown').preventDefault).toHaveBeenCalledOnce()
+  toggle.trigger('click')
+  expect(options.hidden).toBe(false)
+  expect(input.attributes.get('aria-expanded')).toBe('true')
+
+  toggle.trigger('click')
+  expect(input.focus).toHaveBeenCalledTimes(2)
+  expect(options.hidden).toBe(true)
+  expect(input.attributes.get('aria-expanded')).toBe('false')
+})
+
+test('shows the matches once when the toggle moves focus into the input', () => {
+  const { input, options, toggle } = createPicker()
+  input.focus = vi.fn(() => input.trigger('focus'))
+  input.value = 'cod'
+
+  toggle.trigger('click')
+
+  expect(options.hidden).toBe(false)
+  expect(options.children.map((option) => option.title)).toEqual([
+    '03025110 Cod'
+  ])
+})
+
+test('moves the highlight back up with ArrowUp without going past the first option', () => {
+  const { input, options } = createPicker()
+  input.trigger('focus')
+  input.trigger('keydown', { key: 'ArrowDown' })
+  input.trigger('keydown', { key: 'ArrowDown' })
+
+  input.trigger('keydown', { key: 'ArrowUp' })
+  expect(input.attributes.get('aria-activedescendant')).toBe(
+    'commodity-option-0'
+  )
+  expect(options.children[0].attributes.get('aria-selected')).toBe('true')
+  expect(options.children[1].attributes.get('aria-selected')).toBe('false')
+
+  input.trigger('keydown', { key: 'ArrowUp' })
+  expect(input.attributes.get('aria-activedescendant')).toBe(
+    'commodity-option-0'
+  )
+})
+
+test('does not highlight anything when arrowing through a list with no results', () => {
+  const { input, options, onChange } = createPicker()
+  input.value = 'plaice'
+  input.trigger('input')
+  input.trigger('keydown', { key: 'Escape' })
+
+  expect(
+    input.trigger('keydown', { key: 'ArrowDown' }).preventDefault
+  ).toHaveBeenCalledOnce()
+  expect(options.hidden).toBe(false)
+  expect(options.children[0].textContent).toBe('No results found')
+  expect(input.attributes.has('aria-activedescendant')).toBe(false)
+
+  input.trigger('keydown', { key: 'Enter' })
+  expect(onChange).toHaveBeenLastCalledWith(undefined)
+  expect(input.value).toBe('plaice')
+})
+
+test('closes the list without selecting when focus leaves the input', () => {
+  const { input, options, onChange } = createPicker()
+  input.trigger('focus')
+  input.trigger('keydown', { key: 'ArrowDown' })
+
+  input.trigger('blur')
+
+  expect(options.hidden).toBe(true)
+  expect(input.attributes.get('aria-expanded')).toBe('false')
+  expect(input.attributes.has('aria-activedescendant')).toBe(false)
+  expect(onChange).not.toHaveBeenCalled()
+
+  input.trigger('focus')
+  input.trigger('keydown', { key: 'ArrowDown' })
+  expect(input.attributes.get('aria-activedescendant')).toBe(
+    'commodity-option-0'
+  )
+})

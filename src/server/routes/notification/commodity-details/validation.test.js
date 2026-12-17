@@ -72,6 +72,18 @@ describe('Commodity details validation', () => {
     )
   })
 
+  test('accepts commodities already parsed from a JSON request body', () => {
+    expect(validateSubmittedCommodities({ commodities: [salmon] })).toEqual([
+      salmon
+    ])
+  })
+
+  test('rejects a submission without commodities', () => {
+    expect(() => validateSubmittedCommodities({})).toThrow(
+      expect.objectContaining({ statusCode: 400 })
+    )
+  })
+
   function commodityWithWeight(netWeightKg) {
     return JSON.stringify([
       {
