@@ -3,6 +3,7 @@ import { UploadRefreshHeader } from '#/common/upload-refresh-headers.js'
 const uploadPath = '/notification/upload-documents'
 const pendingStatusSelector = '[data-upload-status-id]'
 const journeyField = 'input[name="journeyId"]'
+const errorsSelector = '#upload-errors'
 const notFoundStatus = 404
 const internalServerErrorStatus = 500
 const serviceUnavailableStatus = 503
@@ -20,7 +21,7 @@ function isRestoreFailure(page, response, journeyId) {
 }
 
 function readResults(page, response, journeyId) {
-  const errors = page.querySelector('#upload-errors')
+  const errors = page.querySelector(errorsSelector)
   if (errors && isRestoreFailure(page, response, journeyId)) {
     return { page, errors, restoreFailed: true }
   }
@@ -68,6 +69,20 @@ function statusOutcome(changed) {
   return changed ? StatusCheck.changed : StatusCheck.unchanged
 }
 
+// A removal or save failure comes with the message the refreshed page shows in its banner.
+function showsServiceFailure(message) {
+  return Boolean(
+    document.querySelector(errorsSelector)?.textContent.includes(message)
+  )
+}
+
+function failureChanged(failure, shownFailure) {
+  if (typeof failure.message === 'string') {
+    return !showsServiceFailure(failure.message)
+  }
+  return failure.statusFailure === true && !shownFailure
+}
+
 async function checkStatus(item) {
   const uploadId = item.dataset.uploadStatusId
   const response = await fetch(
@@ -82,7 +97,7 @@ async function checkStatus(item) {
   const shownFailure = item.dataset.statusFailure === 'true'
   if (response.status === serviceUnavailableStatus) {
     const failure = await response.json().catch(() => ({}))
-    return statusOutcome(failure.statusFailure === true && !shownFailure)
+    return statusOutcome(failureChanged(failure, shownFailure))
   }
   if (!response.ok && response.status !== notFoundStatus) {
     return StatusCheck.unchanged
