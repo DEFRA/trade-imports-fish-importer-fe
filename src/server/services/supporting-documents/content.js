@@ -1,3 +1,5 @@
+import { UploaderErrorCode } from '#/server/common/constants/uploader-error-code.js'
+
 export const virusRejectionMessage =
   'This file could not be uploaded. Try a different file, or contact us if this keeps happening'
 
@@ -16,17 +18,17 @@ export function selectionLimitMessage(limit) {
 
 export function rejectionMessage(errorCode, { sizeLabel, formatLabel }) {
   switch (errorCode) {
-    case 'FILE_VIRUS':
+    case UploaderErrorCode.virus:
       return virusRejectionMessage
-    case 'FILE_EMPTY':
+    case UploaderErrorCode.empty:
       return 'The selected file is empty'
-    case 'FILE_TOO_LARGE':
+    case UploaderErrorCode.tooLarge:
       return `The selected file must be smaller than ${sizeLabel}`
-    case 'FILE_INVALID_TYPE':
+    case UploaderErrorCode.invalidType:
       return `The selected file must be a ${formatLabel}`
-    case 'FILE_UPLOAD_FAILED':
+    case UploaderErrorCode.uploadFailed:
       return uploadFailedMessage
-    case 'FILE_DOWNLOAD_FAILED':
+    case UploaderErrorCode.downloadFailed:
       return 'The selected file could not be downloaded'
     default:
       return undefined
