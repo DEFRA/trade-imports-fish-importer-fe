@@ -99,10 +99,10 @@ export const uploadDocumentsController = retryableOnContention({
       !openUpload &&
       request.headers[UploadRefreshHeader.resultsOnly] !== '1'
     ) {
-      const picker = await openPicker(request, records)
-      records = picker.records
-      openUpload = picker.openUpload
-      uploadsUnavailable = picker.unavailable === true
+      const opened = await openPicker(request, records)
+      records = opened.records
+      openUpload = opened.openUpload
+      uploadsUnavailable = opened.unavailable === true
     }
     const picker = { openUpload, uploadsUnavailable }
     if (resumed.removalFailed) {

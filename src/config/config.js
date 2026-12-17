@@ -8,6 +8,7 @@ const dirname = path.dirname(fileURLToPath(import.meta.url))
 
 const fourHoursMs = 14400000
 const oneWeekMs = 604800000
+const oneYearMs = 31536000000
 
 const isProduction = process.env.NODE_ENV === 'production'
 const isTest = process.env.NODE_ENV === 'test'
@@ -330,7 +331,7 @@ export const config = convict({
       ttl: {
         doc: 'Cookie time-to-live in milliseconds (1 year)',
         format: 'nat',
-        default: 1000 * 60 * 60 * 24 * 365
+        default: oneYearMs
       }
     }
   },

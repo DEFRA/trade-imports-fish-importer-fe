@@ -29,36 +29,28 @@ function savedNotificationRedirect(
   { allowSubmitted, requiresSaved, requiresConsignment, requiresCommodities }
 ) {
   if (notification?.status === 'SUBMITTED' && !allowSubmitted) {
-    return h
-      .redirect(confirmationUrl(notification.id))
-      .code(statusCodes.seeOther)
-      .takeover()
+    return redirectTo(h, confirmationUrl(notification.id))
   }
   if (requiresSaved && !notification) {
     request.logger.info('Redirecting request without saved transport details')
-    return h
-      .redirect('/notification/transport-details')
-      .code(statusCodes.seeOther)
-      .takeover()
+    return redirectTo(h, '/notification/transport-details')
   }
   if (
     requiresConsignment &&
     !hasSavedConsignmentDetails(notification.notification)
   ) {
     request.logger.info('Redirecting request without saved consignment details')
-    return h
-      .redirect('/notification/consignment-details')
-      .code(statusCodes.seeOther)
-      .takeover()
+    return redirectTo(h, '/notification/consignment-details')
   }
   if (requiresCommodities && !notification.commodities?.length) {
     request.logger.info('Redirecting request without saved commodities')
-    return h
-      .redirect('/notification/commodity-details')
-      .code(statusCodes.seeOther)
-      .takeover()
+    return redirectTo(h, '/notification/commodity-details')
   }
   return null
+}
+
+function redirectTo(h, path) {
+  return h.redirect(path).code(statusCodes.seeOther).takeover()
 }
 
 function withoutDraft(request, h, validateWithoutDraft) {
@@ -66,10 +58,7 @@ function withoutDraft(request, h, validateWithoutDraft) {
     return h.continue
   }
   request.logger.info('Redirecting request without a started notification')
-  return h
-    .redirect('/notification/guidance')
-    .code(statusCodes.seeOther)
-    .takeover()
+  return redirectTo(h, '/notification/guidance')
 }
 
 export function notificationJourneyGuard({
@@ -107,10 +96,7 @@ export function notificationJourneyGuard({
       }
       if (isStaleForm(request, draft)) {
         request.logger.warn('Rejecting form for an inactive notification')
-        return h
-          .redirect(staleFormRedirect ?? request.path)
-          .code(statusCodes.seeOther)
-          .takeover()
+        return redirectTo(h, staleFormRedirect ?? request.path)
       }
       return h.continue
     }
