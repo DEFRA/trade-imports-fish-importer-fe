@@ -132,10 +132,8 @@ export function recordsShownInVisit(records, visitId) {
 }
 
 // A lost upload and a rejected file still listed (not pending removal) both show as Failed.
+// Callers pass only records shown in the visit.
 export function listsFailedFile(record, visitId) {
-  if (!shownInVisit(record, visitId)) {
-    return false
-  }
   return (
     (record.status === UploadStatus.lost && !allRemoved(record)) ||
     (record.status === UploadStatus.ready &&

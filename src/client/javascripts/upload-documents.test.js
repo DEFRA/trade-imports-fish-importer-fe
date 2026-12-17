@@ -1352,6 +1352,31 @@ test('announces files that already failed when the browser returned from the upl
   )
 })
 
+test('announces nothing on return from the uploader when none of its files failed', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('window', { setTimeout })
+  const progress = new FakeElement()
+  progress.textContent = ''
+  progress.dataset.returnedUploadId = 'returned-upload'
+  const results = {
+    querySelectorAll: () => [
+      fileCell('previous-upload/1', 'previous.pdf', 'Failed', 'Reason'),
+      fileCell('returned-upload/1', 'catch.pdf', 'Uploaded')
+    ]
+  }
+  const fields = {
+    '#upload-results': results,
+    '[data-upload-progress]': progress
+  }
+  stubDocument((selector) => fields[selector])
+  document.querySelectorAll = () => []
+
+  initUploadDocuments()
+  await vi.runAllTimersAsync()
+
+  expect(progress.textContent).toBe('')
+})
+
 test('keeps checking a slow scan without asking for a reload', async () => {
   vi.useFakeTimers()
   vi.stubGlobal('window', { setTimeout, location: { replace: vi.fn() } })
