@@ -2067,7 +2067,10 @@ describe('upload supporting documents routes', () => {
 
       const response = await saveAndContinue(jar, journeyId, page.crumb)
 
-      expect(callsBesidesPicker()).toEqual(['GET'])
+      // Continue first retries the unconfirmed removal.
+      expect(callsBesidesPicker()).toEqual(
+        pendingRemoval ? ['DELETE', 'GET'] : ['GET']
+      )
       if (message) {
         expect(response.statusCode).toBe(400)
         expectUploadPageWithError(response, message)
@@ -4145,11 +4148,12 @@ describe('upload supporting documents routes', () => {
           expect(removal.statusCode).toBe(503)
           expect(backend.attached()).toEqual([])
 
+          // Continue cannot confirm the removal while the cache stays contended.
           const continued = await saveAndContinue(jar, journeyId, page.crumb)
-          expect(continued.statusCode).toBe(400)
-          expectUploadPageWithError(
+          expect(continued.statusCode).toBe(503)
+          expectUploadPageWithServiceError(
             continued,
-            'Upload at least one document successfully before continuing'
+            'We could not save your supporting documents. Try again later.'
           )
           expect(load(removal.payload)('table tbody tr')).toHaveLength(0)
 
@@ -4173,7 +4177,7 @@ describe('upload supporting documents routes', () => {
       )
 
       test.each(['status check', 'Remove'])(
-        'allows Continue with another attached file and resumes removal on %s',
+        'blocks Continue until a removal is confirmed, then resumes it on %s',
         async (retry) => {
           const files = [catchCertificate, invoice]
           const backend = fakeBackend({ 'upload-1': files })
@@ -4199,9 +4203,12 @@ describe('upload supporting documents routes', () => {
           expect(load(first.payload)('#uploaded-documents-count').text()).toBe(
             '1 document uploaded'
           )
-          expect(
-            (await saveAndContinue(jar, journeyId, page.crumb)).statusCode
-          ).toBe(303)
+          const continued = await saveAndContinue(jar, journeyId, page.crumb)
+          expect(continued.statusCode).toBe(503)
+          expectUploadPageWithServiceError(
+            continued,
+            'We could not save your supporting documents. Try again later.'
+          )
 
           store.update = originalUpdate
           const response =
@@ -4498,6 +4505,62 @@ describe('upload supporting documents routes', () => {
         { ...invoice, status: 'accepted' }
       ]
     }
+
+    test.each([
+      ['still fails', 503, 503],
+      ['succeeds', 204, 303]
+    ])(
+      'settles a pending saved-file removal before continuing when DELETE %s',
+      async (_label, deleteStatus, expectedStatus) => {
+        const jar = {}
+        const journeyId = await saveTransportAndCommodity(jar)
+        await server.app.supportingDocumentUploads.set(journeyId, [
+          { ...savedBatch, pendingRemovalFileIds: ['file-1'] }
+        ])
+        const defaultFetch = fetch.getMockImplementation()
+        let deleteResponse = 503
+        fetch.mockImplementation(async (input, init) =>
+          init?.method === 'DELETE'
+            ? new Response(null, { status: deleteResponse })
+            : defaultFetch(input, init)
+        )
+        const page = await server.inject({
+          method: 'GET',
+          url,
+          auth,
+          headers: { cookie: cookieHeader(jar) }
+        })
+        receiveCookies(jar, page)
+        deleteResponse = deleteStatus
+        fetch.mockClear()
+
+        const response = await server.inject({
+          method: 'POST',
+          url,
+          auth,
+          headers: { cookie: cookieHeader(jar) },
+          payload: {
+            crumb: load(page.payload)('form input[name="crumb"]').val(),
+            journeyId
+          }
+        })
+
+        expect(
+          fetch.mock.calls.filter(([, init]) => init?.method === 'DELETE')
+        ).toHaveLength(1)
+        expect(response.statusCode).toBe(expectedStatus)
+        if (expectedStatus === 303) {
+          expect(response.headers.location).toBe(
+            '/notification/review-extracted-information'
+          )
+        } else {
+          expectUploadPageWithServiceError(
+            response,
+            'We could not remove the document. Try again later.'
+          )
+        }
+      }
+    )
 
     async function postRemove(path, records) {
       const jar = {}

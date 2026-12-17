@@ -2,7 +2,12 @@ import { UploadRefreshHeader } from '#/common/upload-refresh-headers.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { UploadStatus } from '#/server/common/constants/upload-status.js'
 import { UploadStoreContentionError } from '#/server/services/supporting-documents/upload-store.js'
-import { openPicker, renderWithPicker, saveFailurePage } from './picker.js'
+import {
+  openPicker,
+  removalFailurePage,
+  renderWithPicker,
+  saveFailurePage
+} from './picker.js'
 import { removeUpload, resumeSavedRemovals } from './removal.js'
 import {
   attachUploads,
@@ -192,7 +197,12 @@ export const saveUploadsController = retryableOnContention({
     if (loaded.restoreFailure) {
       return restoreFailurePage(h, request, loaded.restoreFailure)
     }
-    const refreshed = await refreshRemovedBatches(request, loaded.records)
+    // A file whose removal is unconfirmed may still be attached, so settle it before continuing.
+    const resumed = await resumeSavedRemovals(request, loaded.records)
+    if (resumed.removalFailed) {
+      return removalFailurePage(h, request, resumed.records)
+    }
+    const refreshed = await refreshRemovedBatches(request, resumed.records)
     const pickerIds = new Set(
       refreshed
         .filter(({ status }) => status === UploadStatus.initiated)
