@@ -264,7 +264,27 @@ async function fetchUploadUpdate(request, record, returned) {
   }
 }
 
+// Overlapping status checks can finish out of order, so a file CDP has finished with keeps its result.
+function keepFinishedFiles(record, files) {
+  const finished = new Map(
+    (record.files ?? [])
+      .filter(
+        ({ status }) =>
+          status === FileStatus.accepted || status === FileStatus.rejected
+      )
+      .map((file) => [file.fileId, file])
+  )
+  return files.map((file) =>
+    file.status === FileStatus.pending && finished.has(file.fileId)
+      ? finished.get(file.fileId)
+      : file
+  )
+}
+
 function mergeUpdate(record, { observedAt, emptyTime, ...update }) {
+  if (update.files) {
+    update.files = keepFinishedFiles(record, update.files)
+  }
   const updated = { ...record, ...update }
   if (
     updated.status === UploadStatus.pending ||
