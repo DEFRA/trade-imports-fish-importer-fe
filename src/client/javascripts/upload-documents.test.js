@@ -30,8 +30,19 @@ function setup({ canSubmit = true, initialize = true } = {}) {
   const table = { hidden: true, tBodies: [rows], querySelectorAll: () => [] }
   const uploadedDocuments = { hidden: true }
   const formGroup = { classList: { add: vi.fn() } }
+  // GOV.UK FileUpload copies the input's description to its visible button when it starts.
+  const fileButton = Object.assign(new FakeElement(), {
+    getAttribute(name) {
+      return this.attributes.get(name)
+    }
+  })
+  fileButton.setAttribute(
+    'aria-describedby',
+    'supporting-document-hint upload-on-selection-hint'
+  )
   const upload = {
-    querySelector: () => input,
+    querySelector: (selector) =>
+      selector === '.govuk-file-upload-button' ? fileButton : input,
     closest: (selector) =>
       selector === '.govuk-form-group' ? formGroup : null,
     before: vi.fn((element) => {
@@ -55,7 +66,13 @@ function setup({ canSubmit = true, initialize = true } = {}) {
       }
     }
   }
-  const summaryLink = { textContent: '' }
+  const summaryLink = Object.assign(new FakeElement(), {
+    textContent: '',
+    getAttribute(name) {
+      return this.attributes.get(name)
+    }
+  })
+  summaryLink.setAttribute('href', '#supporting-document')
   const summaryTemplate = {
     content: {
       firstElementChild: {
@@ -105,6 +122,7 @@ function setup({ canSubmit = true, initialize = true } = {}) {
   }
 
   return {
+    fileButton,
     form,
     formGroup,
     initErrorSummary,
@@ -452,6 +470,12 @@ test('keeps the user on the page with the wait error while selected files are st
     'govuk-form-group--error'
   )
   expect(page.input.getAttribute('aria-describedby')).toBe(
+    'supporting-document-hint upload-on-selection-hint supporting-document-error'
+  )
+  // The selector is disabled during the transfer, so the link goes to the section heading.
+  expect(page.input.disabled).toBe(true)
+  expect(summary.link.getAttribute('href')).toBe('#documents-to-upload')
+  expect(page.fileButton.getAttribute('aria-describedby')).toBe(
     'supporting-document-hint upload-on-selection-hint supporting-document-error'
   )
   expect(document.title).toBe('Error: Supporting documents')

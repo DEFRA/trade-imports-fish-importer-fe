@@ -21,12 +21,25 @@ function createElement(tag, className, text) {
 
 const fileSelectorErrorId = 'supporting-document-error'
 
+function describeWithError(control) {
+  const describedBy = (control?.getAttribute('aria-describedby') ?? '')
+    .split(' ')
+    .filter(Boolean)
+  if (control && !describedBy.includes(fileSelectorErrorId)) {
+    control.setAttribute(
+      'aria-describedby',
+      [...describedBy, fileSelectorErrorId].join(' ')
+    )
+  }
+}
+
 // Mirrors the server-rendered summary and the file upload component's inline error.
 function showUploadingError(message, initErrorSummary) {
   const summary = document
     .querySelector('[data-upload-error-summary]')
     .content.firstElementChild.cloneNode(true)
-  summary.querySelector('.govuk-error-summary__list a').textContent = message
+  const link = summary.querySelector('.govuk-error-summary__list a')
+  link.textContent = message
 
   const inline = createElement('p', 'govuk-error-message')
   inline.id = fileSelectorErrorId
@@ -37,17 +50,19 @@ function showUploadingError(message, initErrorSummary) {
 
   const upload = document.querySelector('[data-module="govuk-file-upload"]')
   const input = upload.querySelector('input[type="file"]')
+  // A disabled selector cannot take focus, so the link goes to its section heading.
+  if (input.disabled) {
+    link.setAttribute('href', '#documents-to-upload')
+  }
   document.querySelector(`#${fileSelectorErrorId}`)?.remove()
   upload.before(inline)
   upload.closest('.govuk-form-group').classList.add('govuk-form-group--error')
-  const describedBy = (input.getAttribute('aria-describedby') ?? '')
-    .split(' ')
-    .filter(Boolean)
-  if (!describedBy.includes(fileSelectorErrorId)) {
-    input.setAttribute(
-      'aria-describedby',
-      [...describedBy, fileSelectorErrorId].join(' ')
-    )
+  // GOV.UK copied the input's description to its button at start-up, so describe both.
+  for (const control of [
+    input,
+    upload.querySelector('.govuk-file-upload-button')
+  ]) {
+    describeWithError(control)
   }
   document.querySelector(errorsSelector).replaceChildren(summary)
   if (!document.title.startsWith('Error: ')) {
