@@ -112,21 +112,29 @@ export function initStatusPolling(refreshResults) {
       : document.querySelectorAll(pendingStatusSelector)
   }
 
+  // Returns true once this round of checks has acted on a change.
+  async function checkItem(item) {
+    try {
+      const outcome = await checkStatus(item)
+      if (outcome === StatusCheck.stop) {
+        pending = []
+        return true
+      }
+      if (outcome === StatusCheck.changed) {
+        await refresh()
+        return true
+      }
+    } catch (error) {
+      console.warn('Could not refresh supporting document status', error)
+    }
+    return false
+  }
+
   async function checkStatuses() {
     checks += 1
     for (const item of pending) {
-      try {
-        const outcome = await checkStatus(item)
-        if (outcome === StatusCheck.stop) {
-          pending = []
-          break
-        }
-        if (outcome === StatusCheck.changed) {
-          await refresh()
-          break
-        }
-      } catch (error) {
-        console.warn('Could not refresh supporting document status', error)
+      if (await checkItem(item)) {
+        break
       }
     }
     if (!pending.length) {

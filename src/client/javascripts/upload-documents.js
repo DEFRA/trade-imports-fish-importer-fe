@@ -441,7 +441,9 @@ async function refreshResults(journeyId, sort, transfer, initFileUpload) {
   const results = await loadResults(journeyId, transfer.active, pickerId)
   if (results?.restoreFailed) {
     showRestoreFailure(results, initFileUpload)
-  } else if (results && !results.draftChanged) {
+    return { stop: false }
+  }
+  if (results && !results.draftChanged) {
     applyResults(results, sort, transfer, initFileUpload)
   }
   return { stop: results?.draftChanged === true }
