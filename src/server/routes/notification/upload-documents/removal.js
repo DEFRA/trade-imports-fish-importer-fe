@@ -195,7 +195,6 @@ function hasPendingFiles(batch) {
   return batch?.status === UploadStatus.pending && batch.files?.length
 }
 
-// Return records instead of a response when the batch moved on and needs another pass.
 // A failed file was never attached, so Remove only clears it from the table (FISB-56).
 async function clearFailedFile(request, h, uploadId, fileId) {
   const isFailedFile = (record) =>
@@ -211,6 +210,7 @@ async function clearFailedFile(request, h, uploadId, fileId) {
   return { response: redirectToPage(h, request) }
 }
 
+// Return records instead of a response when the batch moved on and needs another pass.
 export async function removeUpload(request, h, records) {
   const { uploadId, fileId } = request.params
   let batch = records.find((record) => record.uploadId === uploadId)
