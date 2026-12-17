@@ -344,10 +344,18 @@ function returnedUpload(request, records) {
   )
 }
 
-// A batch counts as just returned only on the first load after the uploader; a reload has nothing new to announce.
+// Only the first load after the uploader announces a return, even if another tab checked the batch first.
 export function newlyReturnedUploadId(request, records) {
   const returned = returnedUpload(request, records)
-  return returned && canCheck(returned) ? returned.uploadId : undefined
+  return returned && !returned.returnHandled ? returned.uploadId : undefined
+}
+
+function markReturnHandled(request, uploadId) {
+  return updateUploads(request, (latest) =>
+    latest.map((record) =>
+      record.uploadId === uploadId ? { ...record, returnHandled: true } : record
+    )
+  )
 }
 
 async function checkReturnedUploads(request, records) {
@@ -355,6 +363,10 @@ async function checkReturnedUploads(request, records) {
   const sameDraft = draftId === request.app.notificationDraft.id
   const returned = returnedUpload(request, records)
   joinUploadVisit(request, returned)
+  const latest =
+    returned && !returned.returnHandled
+      ? await markReturnHandled(request, returned.uploadId)
+      : records
   if (returned && canCheck(returned)) {
     await refreshUpload(request, returned, true)
     return uploads(request)
@@ -362,10 +374,10 @@ async function checkReturnedUploads(request, records) {
   if (sameDraft && check === '1') {
     return refreshUploads(
       request,
-      records.filter(({ status }) => status === UploadStatus.pending)
+      latest.filter(({ status }) => status === UploadStatus.pending)
     )
   }
-  return records
+  return latest
 }
 
 export async function refreshPageUploads(request, records) {
