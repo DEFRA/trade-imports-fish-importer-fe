@@ -435,6 +435,27 @@ async function refreshResults(journeyId, sort, transfer, components) {
   return { stop: results?.draftChanged === true }
 }
 
+// A kept failed-file error links to a Remove that a refresh can take away, so point it at one that remains.
+function retargetFailedFileLinks() {
+  for (const link of document.querySelectorAll(
+    `${errorsSelector} ${summarySelector} a[href^="#remove-"]`
+  )) {
+    if (document.getElementById(link.getAttribute('href').slice(1))) {
+      continue
+    }
+    const remove = document
+      .querySelector('[data-file-status="Failed"]')
+      ?.closest('tr')
+      ?.querySelector('button[id^="remove-"]')
+    link.setAttribute(
+      'href',
+      remove
+        ? `#${remove.id}`
+        : selectorErrorHref(document.querySelector(fileInputSelector))
+    )
+  }
+}
+
 function applyResults({ page, errors, next }, sort, transfer, components) {
   const current = document.querySelector('#upload-results')
   const focused = document.activeElement
@@ -466,6 +487,7 @@ function applyResults({ page, errors, next }, sort, transfer, components) {
   if (errors) {
     refreshErrors(errors, page.title, focused)
   }
+  retargetFailedFileLinks()
   announceChanges(changes, errors, next)
 }
 
