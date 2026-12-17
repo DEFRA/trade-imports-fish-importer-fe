@@ -1360,6 +1360,69 @@ test('refreshes once when a status check starts failing and again when it recove
   vi.clearAllTimers()
 })
 
+test.each([
+  [
+    'a pending removal fails',
+    'We could not remove the document. Try again later.'
+  ],
+  [
+    'the upload store is busy',
+    'We could not save your supporting documents. Try again later.'
+  ]
+])(
+  'refreshes once to show the service failure when %s, and keeps checking',
+  async (_label, message) => {
+    vi.useFakeTimers()
+    vi.stubGlobal('window', { setTimeout })
+    const pagePath = '/notification/upload-documents'
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) =>
+        url === pagePath
+          ? new Response('', { status: 500 })
+          : Response.json({ message }, { status: 503 })
+      )
+    )
+    const pageLoads = () => fetch.mock.calls.filter(([url]) => url === pagePath)
+    const statusChecks = () =>
+      fetch.mock.calls.filter(([url]) => url !== pagePath)
+    // The refreshed page shows the server's banner with the same message.
+    const errors = {
+      get textContent() {
+        return pageLoads().length ? message : ''
+      }
+    }
+    stubDocument((selector) => (selector === '#upload-errors' ? errors : null))
+    vi.stubGlobal(
+      'DOMParser',
+      class {
+        parseFromString() {
+          return { querySelector: () => null }
+        }
+      }
+    )
+    document.querySelectorAll = () => [
+      {
+        dataset: {
+          uploadStatusId: 'upload-1',
+          fileStatuses: '',
+          uploadRemoved: ''
+        }
+      }
+    ]
+    initUploadDocuments()
+
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(pageLoads()).toHaveLength(1)
+
+    await vi.advanceTimersByTimeAsync(3000 * 3)
+    expect(pageLoads()).toHaveLength(1)
+    expect(statusChecks()).toHaveLength(4)
+    expect(vi.getTimerCount()).toBe(1)
+    vi.clearAllTimers()
+  }
+)
+
 test('stops checking once the status check is redirected because another tab moved on to a different draft', async () => {
   vi.useFakeTimers()
   vi.stubGlobal('window', { setTimeout })
