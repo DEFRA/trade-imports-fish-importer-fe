@@ -1,4 +1,3 @@
-import { FileStatus } from '#/server/common/constants/file-status.js'
 import { UploadStatus } from '#/server/common/constants/upload-status.js'
 import { removeSavedDocument } from '#/server/services/supporting-documents/client.js'
 import { attachUploads } from './upload-lifecycle.js'
@@ -6,6 +5,7 @@ import { removalFailurePage, saveFailurePage } from './picker.js'
 import { redirectToPage } from './upload-page.js'
 import {
   attachedFiles,
+  hasRejectedFile,
   needsAttachment,
   removalPending,
   updateUploads,
@@ -197,14 +197,11 @@ function hasPendingFiles(batch) {
 
 // A failed file was never attached, so Remove only clears it from the table (FISB-56).
 async function clearFailedFile(request, h, uploadId, fileId) {
-  const isFailedFile = (record) =>
-    record.uploadId === uploadId &&
-    record.files?.some(
-      (file) => file.fileId === fileId && file.status === FileStatus.rejected
-    )
   await updateUploads(request, (latest) =>
     latest.map((record) =>
-      isFailedFile(record) ? withRemovedFileIds(record, [fileId]) : record
+      record.uploadId === uploadId && hasRejectedFile(record, fileId)
+        ? withRemovedFileIds(record, [fileId])
+        : record
     )
   )
   return { response: redirectToPage(h, request) }
@@ -214,12 +211,7 @@ async function clearFailedFile(request, h, uploadId, fileId) {
 export async function removeUpload(request, h, records) {
   const { uploadId, fileId } = request.params
   let batch = records.find((record) => record.uploadId === uploadId)
-  if (
-    fileId &&
-    batch?.files?.some(
-      (file) => file.fileId === fileId && file.status === FileStatus.rejected
-    )
-  ) {
+  if (fileId && hasRejectedFile(batch, fileId)) {
     return clearFailedFile(request, h, uploadId, fileId)
   }
   if (!fileId && hasPendingFiles(batch)) {

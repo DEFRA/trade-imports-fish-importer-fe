@@ -17,8 +17,8 @@ import {
   fileStatuses,
   inProgress,
   removalPending,
-  shownInVisit,
-  visitFiles
+  filesShownInVisit,
+  recordsShownInVisit
 } from './upload-state.js'
 import { currentUploadVisit } from './visit.js'
 
@@ -97,10 +97,10 @@ export function renderUploadPage(h, request, records, options = {}) {
   const visitId = currentUploadVisit(request)
   // A removed file disappears at once; it only reappears when its removal has failed.
   const listedFiles = (record) =>
-    visitFiles(record, visitId).filter(
+    filesShownInVisit(record, visitId).filter(
       (file) => showPendingRemovals || !removalPending(record, file.fileId)
     )
-  const displayed = records.filter((record) => shownInVisit(record, visitId))
+  const displayed = recordsShownInVisit(records, visitId)
   const hasPending = displayed.some(
     (record) => inProgress(record) || record.pendingRemovalFileIds?.length
   )

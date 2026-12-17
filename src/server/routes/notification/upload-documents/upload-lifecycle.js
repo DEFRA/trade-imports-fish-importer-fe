@@ -2,6 +2,7 @@ import { UploadRefreshHeader } from '#/common/upload-refresh-headers.js'
 import { FileStatus } from '#/server/common/constants/file-status.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { UploadStatus } from '#/server/common/constants/upload-status.js'
+import { UploaderErrorCode } from '#/server/common/constants/uploader-error-code.js'
 import { saveDocumentSet } from '#/server/services/supporting-documents/client.js'
 import {
   classifyUploadStatus,
@@ -116,7 +117,7 @@ function rejectedFileIds(record) {
 // FISB-79 records each rejection once, and FILE_VIRUS raises a security event.
 // CDP keeps only allowed ECS fields, so the file name and organisation go in the message.
 function logRejection(request, record, file) {
-  const virus = file.errorCode === 'FILE_VIRUS'
+  const virus = file.errorCode === UploaderErrorCode.virus
   request.logger[virus ? 'warn' : 'info'](
     {
       event: {
