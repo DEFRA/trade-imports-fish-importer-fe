@@ -505,31 +505,35 @@ describe('upload supporting documents routes', () => {
     }
   })
 
-  test('gives the browser the configured selection limit and its message', async () => {
-    const jar = {}
-    await saveTransportAndCommodity(jar)
-    const originalMaxFiles = config.get('uploadMaxFilesPerSelection')
-    config.set('uploadMaxFilesPerSelection', 2)
+  test.each([
+    [2, 'Select no more than 2 files at a time'],
+    [1, 'Select no more than 1 file at a time']
+  ])(
+    'gives the browser a configured selection limit of %i and its message',
+    async (maxFiles, message) => {
+      const jar = {}
+      await saveTransportAndCommodity(jar)
+      const originalMaxFiles = config.get('uploadMaxFilesPerSelection')
+      config.set('uploadMaxFilesPerSelection', maxFiles)
 
-    try {
-      const page = await server.inject({
-        method: 'GET',
-        url,
-        auth,
-        headers: { cookie: cookieHeader(jar) }
-      })
-      const form = load(page.payload)('form[enctype="multipart/form-data"]')
-      expect(form.attr('data-upload-max-files')).toBe('2')
-      expect(form.attr('data-upload-selection-limit-message')).toBe(
-        'Select no more than 2 files at a time'
-      )
-      expect(load(page.payload)('#supporting-document-hint').text()).toContain(
-        'Select no more than 2 files at a time.'
-      )
-    } finally {
-      config.set('uploadMaxFilesPerSelection', originalMaxFiles)
+      try {
+        const page = await server.inject({
+          method: 'GET',
+          url,
+          auth,
+          headers: { cookie: cookieHeader(jar) }
+        })
+        const form = load(page.payload)('form[enctype="multipart/form-data"]')
+        expect(form.attr('data-upload-max-files')).toBe(String(maxFiles))
+        expect(form.attr('data-upload-selection-limit-message')).toBe(message)
+        expect(
+          load(page.payload)('#supporting-document-hint').text()
+        ).toContain(`${message}.`)
+      } finally {
+        config.set('uploadMaxFilesPerSelection', originalMaxFiles)
+      }
     }
-  })
+  )
 
   test('keeps the page usable when automatic upload initiation fails', async () => {
     const jar = {}
@@ -3446,6 +3450,53 @@ describe('upload supporting documents routes', () => {
       })),
       ...extra
     })
+
+    test.each([
+      [
+        'FILE_VIRUS',
+        'This file could not be uploaded. Try a different file, or contact us if this keeps happening'
+      ],
+      ['FILE_EMPTY', 'The selected file is empty'],
+      ['FILE_TOO_LARGE', 'The selected file must be smaller than 10MB'],
+      ['FILE_INVALID_TYPE', 'The selected file must be a PDF, JPEG or PNG'],
+      [
+        'FILE_UPLOAD_FAILED',
+        'The selected file could not be uploaded – try again'
+      ],
+      ['FILE_DOWNLOAD_FAILED', 'The selected file could not be downloaded']
+    ])(
+      'shows the %s reason beneath Failed, with no link to the file',
+      async (errorCode, reason) => {
+        const jar = {}
+        await saveTransportAndCommodity(jar)
+        await openPage(jar)
+        fetch.mockResolvedValueOnce(
+          Response.json({
+            uploadStatus: 'ready',
+            form: {
+              uploadStartedAt: '2026-12-11T09:05:00.000Z',
+              file: {
+                ...invoice,
+                fileStatus: 'rejected',
+                errorCode,
+                errorMessage: 'Uploader diagnostic'
+              }
+            }
+          })
+        )
+
+        const page = await openPage(jar, `${url}?uploadId=upload-1`)
+
+        const row = page.$('tbody tr')
+        expect(row.find('th').text().trim()).toBe(invoice.filename)
+        const status = row.find('td').first()
+        expect(status.find('.govuk-tag--red').text().trim()).toBe('Failed')
+        expect(status.find('p').text()).toBe(reason)
+        expect(row.find('td').eq(1).text().trim()).toBe('11/12/2026 09:05')
+        expect(row.find('a')).toHaveLength(0)
+        expect(page.response.payload).not.toContain('Uploader diagnostic')
+      }
+    )
 
     test('shows only Uploading, Uploaded and Failed, with the reason beneath Failed', async () => {
       const { open } = await seedInVisit([
