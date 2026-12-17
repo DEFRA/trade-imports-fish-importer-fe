@@ -772,9 +772,17 @@ test.each([
     )
     const activeElement = new FakeElement()
     const controls = Object.assign(new FakeElement(), {
-      remove: vi.fn(),
+      replaceWith: vi.fn(),
       contains: (element) => focus === 'controls' && element === activeElement
     })
+    // The server's restore-failure controls keep the guidance and a disabled selector.
+    const restoredControls = {
+      querySelector: (selector) =>
+        selector === '[data-module="govuk-file-upload"] input[type="file"]'
+          ? { disabled: true }
+          : null
+    }
+    const initFileUpload = vi.fn()
     const errors = { replaceWith: vi.fn(), contains: () => false }
     const banner = Object.assign(new FakeElement(), { hidden: false })
     banner.textContent =
@@ -792,7 +800,7 @@ test.each([
     document.activeElement = activeElement
     document.body = focus === 'body' ? activeElement : new FakeElement()
     document.querySelectorAll = () =>
-      controls.remove.mock.calls.length
+      controls.replaceWith.mock.calls.length
         ? []
         : [{ dataset: { uploadStatusId: 'upload-1', fileStatuses: 'pending' } }]
     vi.stubGlobal(
@@ -806,13 +814,14 @@ test.each([
                 '[data-upload-restore-failed]': {
                   dataset: { uploadRestoreFailed: responseJourneyId }
                 },
-                '#upload-errors': updatedErrors
+                '#upload-errors': updatedErrors,
+                '#upload-controls': restoredControls
               })[selector]
           }
         }
       }
     )
-    initUploadDocuments()
+    initUploadDocuments(initFileUpload)
 
     await vi.advanceTimersByTimeAsync(3000)
 
@@ -820,7 +829,12 @@ test.each([
     expect(errors.replaceWith.mock.calls).toEqual(
       applies ? [[updatedErrors]] : []
     )
-    expect(controls.remove).toHaveBeenCalledTimes(applies ? 1 : 0)
+    expect(controls.replaceWith.mock.calls).toEqual(
+      applies ? [[restoredControls]] : []
+    )
+    expect(initFileUpload.mock.calls).toEqual(
+      applies ? [[restoredControls]] : []
+    )
     expect(banner.focus).toHaveBeenCalledTimes(focusBanner ? 1 : 0)
     expect(vi.getTimerCount()).toBe(applies ? 0 : 1)
   }
