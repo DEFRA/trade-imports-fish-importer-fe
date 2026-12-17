@@ -518,6 +518,83 @@ describe('upload supporting documents routes', () => {
     }
   )
 
+  test.each([
+    [
+      'an empty no-JavaScript upload',
+      {
+        uploadId: 'returned-upload',
+        returnId: 'return-1',
+        status: 'initiated',
+        statusUrl: `${uploaderBaseUrl}/status/returned-upload`,
+        startedAt: new Date().toISOString()
+      },
+      (journeyId) => `${url}?draftId=${journeyId}&returnId=return-1`
+    ],
+    [
+      'a failed saved-file removal',
+      {
+        uploadId: 'saved-upload',
+        status: 'ready',
+        saved: true,
+        files: [{ ...catchCertificate, status: 'accepted' }],
+        pendingRemovalFileIds: [catchCertificate.fileId]
+      },
+      () => url
+    ]
+  ])(
+    'keeps the outcome of %s when uploads are also unavailable',
+    async (outcome, record, pageUrl) => {
+      const jar = {}
+      const journeyId = await saveTransportAndCommodity(jar)
+      await server.app.supportingDocumentUploads.set(journeyId, [record])
+      const defaultFetch = fetch.getMockImplementation()
+      fetch.mockImplementation(async (input, init) => {
+        const path = String(input)
+        if (path.endsWith('/initiate')) {
+          throw new Error('Uploader unavailable')
+        }
+        if (init?.method === 'DELETE') {
+          return new Response(null, { status: 503 })
+        }
+        if (path.includes('/status/')) {
+          return Response.json({ uploadStatus: 'initiated' })
+        }
+        return defaultFetch(input, init)
+      })
+
+      const response = await server.inject({
+        method: 'GET',
+        url: pageUrl(journeyId),
+        auth,
+        headers: { cookie: cookieHeader(jar) }
+      })
+      const $ = load(response.payload)
+      const banner = $('.govuk-notification-banner__heading')
+        .toArray()
+        .map((heading) => $(heading).text().trim())
+
+      expect(banner).toContain('We could not start the upload. Try again.')
+      expect($('#supporting-document').attr('disabled')).toBeDefined()
+      if (outcome === 'an empty no-JavaScript upload') {
+        expect(response.statusCode).toBe(400)
+        expectUploadPageWithError(
+          response,
+          'Select at least one document to upload'
+        )
+      } else {
+        expect(response.statusCode).toBe(503)
+        expect(banner).toContain(
+          'We could not remove the document. Try again later.'
+        )
+        expect(
+          $(`[data-file-key="saved-upload/${catchCertificate.fileId}"]`)
+            .closest('tr')
+            .find('form[data-upload-removal]')
+        ).toHaveLength(1)
+      }
+    }
+  )
+
   test('drops returned and checked batches that come back without files and asks for a file', async () => {
     const jar = {}
     const journeyId = await saveTransportAndCommodity(jar)
