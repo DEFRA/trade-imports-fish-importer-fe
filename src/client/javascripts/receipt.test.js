@@ -15,7 +15,11 @@ class ReceiptElement extends FakeElement {
   }
 }
 
-function openReceipt({ tops = [0, 20, 20], observe = true } = {}) {
+function openReceipt({
+  tops = [0, 20, 20],
+  observe = true,
+  fontsReady = Promise.resolve()
+} = {}) {
   const list = new ReceiptElement()
   list.id = 'catch-certificate-references'
   list.setAttribute('aria-label', 'Catch Certificate references')
@@ -53,7 +57,7 @@ function openReceipt({ tops = [0, 20, 20], observe = true } = {}) {
   vi.stubGlobal('document', {
     querySelector: (selector) => (selector === '.app-receipt' ? receipt : null),
     createElement: () => new ReceiptElement(),
-    fonts: { ready: Promise.resolve() }
+    fonts: { ready: fontsReady }
   })
   let resize
   class ResizeObserver {
@@ -74,7 +78,22 @@ function openReceipt({ tops = [0, 20, 20], observe = true } = {}) {
   return { list, resize, actions, instructions, save, print }
 }
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+test('reports a font loading failure and keeps the disclosure usable', async () => {
+  const error = new Error('Fonts unavailable')
+  const report = vi.spyOn(console, 'error').mockReturnValue(undefined)
+  const { list } = openReceipt({ fontsReady: Promise.reject(error) })
+
+  await vi.waitFor(() =>
+    expect(report).toHaveBeenCalledWith(expect.any(String), error)
+  )
+  list.button.trigger('click')
+  expect(list.button.textContent).toBe('Show less')
+})
 
 test('only overflowing references are collapsed and the disclosure toggles the named list', () => {
   const { list } = openReceipt()

@@ -16,7 +16,11 @@ function totalWeight(species) {
   const digits = units.toString().padStart(scale + 1, '0')
   const point = digits.length - scale
   const whole = integerFormat.format(BigInt(digits.slice(0, point)))
-  const fraction = digits.slice(point).replace(/0+$/, '')
+  let end = digits.length
+  while (end > point && digits[end - 1] === '0') {
+    end--
+  }
+  const fraction = digits.slice(point, end)
   return fraction ? `${whole}.${fraction}` : whole
 }
 

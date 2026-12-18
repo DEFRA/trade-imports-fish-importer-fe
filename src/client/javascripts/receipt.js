@@ -1,3 +1,6 @@
+const expandedAttribute = 'aria-expanded'
+const collapsedClass = 'app-receipt-collapsed'
+
 function addReferenceDisclosure(list) {
   const label = list.getAttribute('aria-label')
   const button = document.createElement('button')
@@ -11,11 +14,11 @@ function addReferenceDisclosure(list) {
     const text = expanded ? 'Show less' : 'Show more'
     button.textContent = text
     button.setAttribute('aria-label', `${text} ${label}`)
-    button.setAttribute('aria-expanded', String(expanded))
-    list.classList.toggle('app-receipt-collapsed', !expanded)
+    button.setAttribute(expandedAttribute, String(expanded))
+    list.classList.toggle(collapsedClass, !expanded)
   }
   button.addEventListener('click', () =>
-    display(button.getAttribute('aria-expanded') === 'false')
+    display(button.getAttribute(expandedAttribute) === 'false')
   )
   display(false)
   return button
@@ -29,7 +32,7 @@ function enhanceReferences(list) {
   const button = addReferenceDisclosure(list)
   function measure() {
     // Let the browser lay out all the references in the current font and width.
-    list.classList.remove('app-receipt-collapsed')
+    list.classList.remove(collapsedClass)
     const firstLine = items[0].getBoundingClientRect().top
     const firstOverflow = items.findIndex(
       (item) => item.getBoundingClientRect().top > firstLine
@@ -49,8 +52,8 @@ function enhanceReferences(list) {
       item.classList.toggle('app-receipt-extra', index >= visibleCount)
     })
     list.classList.toggle(
-      'app-receipt-collapsed',
-      button.getAttribute('aria-expanded') === 'false'
+      collapsedClass,
+      button.getAttribute(expandedAttribute) === 'false'
     )
     button.hidden = visibleCount === items.length
   }
@@ -62,7 +65,12 @@ function enhanceReferences(list) {
     }
   }).observe(list)
   measure()
-  document.fonts.ready.then(measure)
+  document.fonts.ready.then(measure).catch((error) => {
+    console.error(
+      'Failed to remeasure receipt references after font loading',
+      error
+    )
+  })
 }
 
 export function initReceipt() {
