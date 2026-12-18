@@ -67,7 +67,9 @@ Other useful commands:
 | `npm start`              | Build frontend assets via `prestart`, then run with `NODE_ENV=production`. |
 | `npm test`               | Run Vitest with coverage and `TZ=UTC`.                                     |
 | `npm run lint`           | Run JavaScript and SCSS linters.                                           |
+| `npm run test:watch`     | Run Vitest in watch mode with `TZ=UTC`.                                    |
 | `npm run format:check`   | Check formatting.                                                          |
+| `npm run security-audit` | Run the dependency security audit; see [Security](security.md).            |
 
 Production defaults use a Redis cluster, TLS and secure session cookies. For local production-mode testing, configure a suitable Redis instance and cookie settings, or explicitly select memory for a single local process. Memory is not appropriate for a shared production deployment; see [Sessions and caching](sessions-and-caching.md). For container and release workflows, see [Deployment](deployment.md).
 
