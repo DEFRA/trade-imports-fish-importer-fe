@@ -42,3 +42,7 @@ The reference of the Common Health Entry Document (CHED-P) issued for the consig
 **Document summary entry**:
 A single extracted record listed in the document summary, or one file-only item when a file could not be processed or produced no records. Entries are counted separately even when they come from the same uploaded file. Importers see each entry as a "document".
 _Avoid_: Extracted document (a file-only entry has nothing extracted)
+
+**Upload visit**:
+One viewing of the supporting documents page in one browser tab, from a fresh page load until the importer leaves it. Uploaded documents are shown on every visit, but failed files are shown, and block continuing, only on the visit that uploaded them.
+_Avoid_: Session (one browser session can hold several visits)

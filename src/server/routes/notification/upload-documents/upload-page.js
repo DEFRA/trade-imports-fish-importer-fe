@@ -1,46 +1,36 @@
 import { formatUkDateTime } from '#/common/uk-date-time.js'
-import { config } from '#/config/config.js'
 import { FileStatus } from '#/server/common/constants/file-status.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { UploadStatus } from '#/server/common/constants/upload-status.js'
-import { acceptedMimeTypes } from '#/server/services/supporting-documents/uploader.js'
+import {
+  selectionLimitMessage,
+  uploadFailedMessage,
+  uploadsUnavailableMessage
+} from '#/server/services/supporting-documents/content.js'
+import { uploadLimits } from '#/server/services/supporting-documents/limits.js'
 import {
   attachedFiles,
-  awaitingRemovalWrite,
+  awaitingHiddenWrite,
   blocksSave,
   bySelectionTime,
   emptyUpload,
   fileStatuses,
   inProgress,
   removalPending,
-  visibleFiles
+  filesShownInVisit,
+  recordsShownInVisit
 } from './upload-state.js'
+import { currentUploadVisit } from './visit.js'
 
 export const pagePath = '/notification/upload-documents'
 
-export const initiationFailureMessage =
-  'We could not start the upload. Try again.'
-
 export const saveFailureMessage =
   'We could not save your supporting documents. Try again later.'
-
-const fileTypeNames = {
-  'application/pdf': 'PDF',
-  'image/jpeg': 'JPEG',
-  'image/png': 'PNG'
-}
 
 function uploadDate(timestamp) {
   return timestamp && !Number.isNaN(Date.parse(timestamp))
     ? formatUkDateTime(Date.parse(timestamp))
     : ''
-}
-
-function acceptedFileTypes() {
-  const names = acceptedMimeTypes.map((type) => fileTypeNames[type] ?? type)
-  return names.length > 1
-    ? `${names.slice(0, -1).join(', ')} or ${names.at(-1)}`
-    : names.join('')
 }
 
 function uploadedCount(records) {
@@ -57,14 +47,6 @@ export const noFilesSelectedMessage = 'Select at least one document to upload'
 
 export const uploadingMessage =
   'Wait for all files to finish uploading before continuing'
-
-function maximumFileSize() {
-  const bytes = config.get('cdpUploaderMaxFileSize')
-  if (bytes % 1000000 === 0) {
-    return `${bytes / 1000000}MB`
-  }
-  return `${Math.ceil(bytes / 1000)}KB`
-}
 
 export function restoreFailurePage(h, request, { statusCode, ...options }) {
   return renderUploadPage(h, request, [], options).code(statusCode)
@@ -84,19 +66,44 @@ function displayFileStatus(record, file) {
 }
 
 // Validation errors link to the file selector, or to its section heading while it is disabled and cannot take focus.
-function validationErrors({ fileSelectorError, openUpload }) {
+function validationErrors(
+  { fileSelectorError, openUpload, linkToFailedFile },
+  uploads
+) {
   if (!fileSelectorError) {
     return []
   }
+  // A failed-file error is fixed by removing the file, so it links to the first failed row's Remove.
+  const failedRemoveId = linkToFailedFile && firstFailedRemoveId(uploads)
+  if (failedRemoveId) {
+    return [{ text: fileSelectorError, href: `#${failedRemoveId}` }]
+  }
   const href = openUpload ? '#supporting-document' : '#documents-to-upload'
   return [{ text: fileSelectorError, href }]
+}
+
+function removeId(uploadId, fileId) {
+  return fileId ? `remove-${uploadId}-${fileId}` : `remove-${uploadId}`
+}
+
+function firstFailedRemoveId(uploads) {
+  for (const upload of uploads) {
+    if (upload.status === UploadStatus.lost) {
+      return upload.removeIds[0]
+    }
+    const index = upload.files.findIndex(({ status }) => status === 'failed')
+    if (index >= 0) {
+      return upload.removeIds[index]
+    }
+  }
+  return undefined
 }
 
 // Service failures are not something the importer entered, so they go in a notification banner.
 function serviceErrors(records, { error, uploadsUnavailable }) {
   const errors = error ? [error] : []
   if (uploadsUnavailable) {
-    errors.push(initiationFailureMessage)
+    errors.push(uploadsUnavailableMessage)
   }
   if (records.some(blocksSave) && error !== saveFailureMessage) {
     errors.push(saveFailureMessage)
@@ -108,42 +115,61 @@ export function renderUploadPage(h, request, records, options = {}) {
   const {
     fileSelectorError,
     openUpload,
+    returnedUploadId,
     restoreFailed = false,
     showPendingRemovals = false
   } = options
+  const visitId = currentUploadVisit(request)
   // A removed file disappears at once; it only reappears when its removal has failed.
   const listedFiles = (record) =>
-    visibleFiles(record).filter(
+    filesShownInVisit(record, visitId).filter(
       (file) => showPendingRemovals || !removalPending(record, file.fileId)
     )
-  const hasPending = records.some(
+  const displayed = recordsShownInVisit(records, visitId)
+  const hasPending = displayed.some(
     (record) => inProgress(record) || record.pendingRemovalFileIds?.length
   )
-  const errorList = validationErrors(options)
+  const uploads = displayed
+    .filter(({ status }) => status !== UploadStatus.initiated)
+    .filter(
+      (record) =>
+        !emptyUpload(record) &&
+        !(record.files?.length && !listedFiles(record).length)
+    )
+    .sort(bySelectionTime)
+    .map((record) => ({
+      ...record,
+      files: listedFiles(record).map((file) => ({
+        ...file,
+        status: displayFileStatus(record, file),
+        uploadDate: uploadDate(file.uploadStartedAt)
+      })),
+      // CDP no longer has the upload, so it was interrupted or expired (FISB-56).
+      failureReason:
+        record.status === UploadStatus.lost ? uploadFailedMessage : undefined,
+      inProgress: inProgress(record) || record.pendingRemovalFileIds?.length,
+      fileStatuses: fileStatuses(record).join(',')
+    }))
+    .map((upload) => ({
+      ...upload,
+      // A batch with no file details is listed as one row with a whole-upload Remove.
+      removeIds: upload.files.length
+        ? upload.files.map(({ fileId }) => removeId(upload.uploadId, fileId))
+        : [removeId(upload.uploadId)]
+    }))
+  const errorList = validationErrors(options, uploads)
+  const { extensions, mimeTypes, formatLabel, sizeLabel, maxFiles } =
+    uploadLimits()
   return h.view('notification/upload-documents/index', {
     pageTitle: `${errorList.length ? 'Error: ' : ''}Supporting documents`,
     journeyId: request.app.notificationDraft.id,
     restoreFailed,
-    uploads: records
-      .filter(({ status }) => status !== UploadStatus.initiated)
-      .filter(
-        (record) =>
-          !emptyUpload(record) &&
-          !(record.files?.length && !listedFiles(record).length)
-      )
-      .sort(bySelectionTime)
-      .map((record) => ({
-        ...record,
-        files: listedFiles(record).map((file) => ({
-          ...file,
-          status: displayFileStatus(record, file),
-          uploadDate: uploadDate(file.uploadStartedAt)
-        })),
-        inProgress: inProgress(record) || record.pendingRemovalFileIds?.length,
-        fileStatuses: fileStatuses(record).join(',')
-      })),
+    visitId,
+    refreshUrl: uploadVisitUrl(request),
+    returnedUploadId,
+    uploads,
     removalChecks: records
-      .filter(awaitingRemovalWrite)
+      .filter((record) => awaitingHiddenWrite(record, visitId))
       .map(({ uploadId }) => uploadId),
     hasPending,
     uploadUrl: openUpload?.uploadUrl,
@@ -151,19 +177,29 @@ export function renderUploadPage(h, request, records, options = {}) {
     knownUploadIds: records
       .filter(({ status }) => status !== UploadStatus.initiated)
       .map(({ uploadId }) => uploadId),
-    uploadHint: `Upload files in ${acceptedFileTypes()} format. Maximum file size: ${maximumFileSize()} per file. Select no more than ${config.get('uploadMaxFilesPerSelection')} files at a time.`,
+    uploadAccept: [...extensions, ...mimeTypes].join(','),
+    uploadMaxFiles: maxFiles,
+    selectionLimitMessage: selectionLimitMessage(maxFiles),
+    uploadHint: `Upload files in ${formatLabel} format. Maximum file size: ${sizeLabel} per file. ${selectionLimitMessage(maxFiles)}.`,
     uploadedCount: uploadedCount(records),
     uploadingMessage,
     fileSelectorError,
     errorList,
-    serviceErrors: serviceErrors(records, options)
+    serviceErrors: serviceErrors(displayed, options)
   })
 }
 
 export const saveFailure = { error: saveFailureMessage }
 
-export function redirectToPage(h) {
-  return h.redirect(pagePath).code(statusCodes.seeOther)
+// The visit ID keeps this visit's failed files listed after a form posts back to the page.
+export function uploadVisitUrl(request) {
+  const visitId = currentUploadVisit(request)
+  return `${pagePath}?${new URLSearchParams({ visitId })}`
+}
+
+export function redirectToPage(h, request) {
+  const path = request.payload?.visitId ? uploadVisitUrl(request) : pagePath
+  return h.redirect(path).code(statusCodes.seeOther)
 }
 
 // A removed row reappears when its removal has failed.

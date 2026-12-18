@@ -82,12 +82,12 @@
         },
         errorMessage: { text: fileSelectorError } if fileSelectorError else false,
         attributes: {
-          accept: ".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+          accept: uploadAccept
         }
       } %}
       <div id="upload-selector">
       {% if uploadUrl %}
-        <form method="post" action="{{ uploadUrl }}" enctype="multipart/form-data" data-upload-batch-id="{{ openUploadId }}">
+        <form method="post" action="{{ uploadUrl }}" enctype="multipart/form-data" data-upload-batch-id="{{ openUploadId }}" data-upload-max-files="{{ uploadMaxFiles }}" data-upload-selection-limit-message="{{ selectionLimitMessage }}">
           <p class="govuk-hint" id="upload-on-selection-hint" hidden>Your files will start uploading as soon as you choose them</p>
           {{ govukFileUpload(fileUpload) }}
           <input type="hidden" name="uploadStartedAt" value="" data-upload-started-at>
@@ -112,7 +112,7 @@
         {{ govukFileUpload(fileUpload) }}
       {% endif %}
       </div>
-      <p class="govuk-visually-hidden" role="status" data-upload-progress></p>
+      <p class="govuk-visually-hidden" role="status" data-upload-progress data-upload-refresh-url="{{ refreshUrl }}"{% if returnedUploadId %} data-returned-upload-id="{{ returnedUploadId }}"{% endif %}></p>
       {# Without the restored documents there is nothing to list or continue with. #}
       {% if not restoreFailed %}
       <div id="upload-results" data-known-uploads="{{ knownUploadIds | dump }}">
@@ -126,16 +126,20 @@
         {% set files = upload.files if upload.files.length else [{ filename: "File details unavailable", status: upload.status }] %}
         {% for file in files %}
           {% set status = "failed" if upload.status == "lost" else file.status %}
+          {% set failureReason = (upload.failureReason or file.errorMessage) if status == "failed" else false %}
           {% set actionCell %}
             <form method="post" action="/notification/upload-documents/remove/{{ upload.uploadId | urlencode }}{% if file.fileId %}/{{ file.fileId | urlencode }}{% endif %}" data-upload-removal>
               <input type="hidden" name="crumb" value="{{ crumb }}">
               <input type="hidden" name="journeyId" value="{{ journeyId }}">
-              <button type="submit" class="govuk-link app-upload-remove">Remove<span class="govuk-visually-hidden"> {{ file.filename if file.fileId else "upload " + uploadNumber + " (file details unavailable)" }}</span></button>
+              <input type="hidden" name="visitId" value="{{ visitId }}">
+              <button type="submit" class="govuk-link app-upload-remove" id="{{ upload.removeIds[loop.index0] }}">Remove<span class="govuk-visually-hidden"> {{ file.filename if file.fileId else "upload " + uploadNumber + " (file details unavailable)" }}</span></button>
             </form>
           {% endset %}
           {% set statusCell %}
             {{ govukTag(statusTags[status]) }}
-            {% if upload.statusFailure and upload.status == "pending" and loop.first %}
+            {% if failureReason %}
+              <p class="govuk-body-s govuk-!-margin-top-1 govuk-!-margin-bottom-0">{{ failureReason }}</p>
+            {% elif upload.statusFailure and upload.status == "pending" and loop.first %}
               <p class="govuk-body-s govuk-!-margin-top-1 govuk-!-margin-bottom-0">We could not check the upload status. Try again shortly.</p>
             {% endif %}
           {% endset %}
@@ -145,7 +149,8 @@
               classes: "app-upload-file-name",
               attributes: {
                 "data-file-key": upload.uploadId + "/" + (file.fileId or loop.index0),
-                "data-file-status": statusTags[status].text
+                "data-file-status": statusTags[status].text,
+                "data-file-failure-reason": { value: failureReason, optional: true }
               }
             },
             { html: statusCell },
@@ -175,6 +180,7 @@
           <form method="get" action="/notification/upload-documents">
             <input type="hidden" name="draftId" value="{{ journeyId }}">
             <input type="hidden" name="check" value="1">
+            <input type="hidden" name="visitId" value="{{ visitId }}">
             {{ govukButton({ text: "Check upload status", classes: "govuk-button--secondary" }) }}
           </form>
         </noscript>
@@ -198,6 +204,7 @@
       <form method="post" action="/notification/upload-documents" data-upload-wait-message="{{ uploadingMessage }}">
         <input type="hidden" name="crumb" value="{{ crumb }}">
         <input type="hidden" name="journeyId" value="{{ journeyId }}">
+        <input type="hidden" name="visitId" value="{{ visitId }}">
         {{ govukButton({ text: "Save and continue" }) }}
       </form>
       {% endif %}

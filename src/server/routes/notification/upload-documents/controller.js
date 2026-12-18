@@ -1,6 +1,7 @@
 import { UploadRefreshHeader } from '#/common/upload-refresh-headers.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { UploadStatus } from '#/server/common/constants/upload-status.js'
+import { clearFailedFilesMessage } from '#/server/services/supporting-documents/content.js'
 import { UploadStoreContentionError } from '#/server/services/supporting-documents/upload-store.js'
 import {
   openPicker,
@@ -12,9 +13,10 @@ import { removeUpload, resumeSavedRemovals } from './removal.js'
 import {
   attachUploads,
   canCheck,
+  newlyReturnedUploadId,
   recoverPickers,
   refreshPageUploads,
-  refreshRemovedBatches,
+  refreshHiddenBatches,
   refreshUpload
 } from './upload-lifecycle.js'
 import {
@@ -27,7 +29,6 @@ import {
   uploadingMessage
 } from './upload-page.js'
 import {
-  allRemoved,
   attachStuck,
   attachedFiles,
   awaitingRemovalWrite,
@@ -36,9 +37,12 @@ import {
   fileStatuses,
   inProgress,
   listsFailedFile,
+  recordsShownInVisit,
+  shownInVisit,
   loadUploads,
   uploads
 } from './upload-state.js'
+import { currentUploadVisit } from './visit.js'
 
 // A Remove follows its batch at most from pending to ready to saved.
 const maxRemovalPasses = 3
@@ -46,8 +50,6 @@ const jsonContentType = 'application/json'
 
 const noUploadsMessage =
   'Upload at least one document successfully before continuing'
-
-const failedFilesMessage = 'Remove each failed file before continuing'
 
 // A contended update did not commit; earlier changes (such as a pending removal) remain retryable.
 function retryableOnContention(controller, { json = false } = {}) {
@@ -82,6 +84,7 @@ export const uploadDocumentsController = retryableOnContention({
       return restoreFailurePage(h, request, loaded.restoreFailure)
     }
     const resumed = await resumeSavedRemovals(request, loaded.records)
+    const returnedUploadId = newlyReturnedUploadId(request, resumed.records)
     const refreshed = await discardEmptyUploads(
       request,
       await refreshPageUploads(request, resumed.records)
@@ -104,7 +107,7 @@ export const uploadDocumentsController = retryableOnContention({
       openUpload = opened.openUpload
       uploadsUnavailable = opened.unavailable === true
     }
-    const picker = { openUpload, uploadsUnavailable }
+    const picker = { openUpload, uploadsUnavailable, returnedUploadId }
     if (resumed.removalFailed) {
       return renderUploadPage(h, request, records, {
         ...removalFailure,
@@ -202,7 +205,8 @@ export const saveUploadsController = retryableOnContention({
     if (resumed.removalFailed) {
       return removalFailurePage(h, request, resumed.records)
     }
-    const refreshed = await refreshRemovedBatches(request, resumed.records)
+    const visitId = currentUploadVisit(request)
+    const refreshed = await refreshHiddenBatches(request, resumed.records)
     const pickerIds = new Set(
       refreshed
         .filter(({ status }) => status === UploadStatus.initiated)
@@ -216,7 +220,7 @@ export const saveUploadsController = retryableOnContention({
       (record) =>
         !record.attachConflict &&
         (pickerIds.has(record.uploadId) ||
-          allRemoved(record) ||
+          !shownInVisit(record, visitId) ||
           attachStuck(record)),
       { allowExhausted: true }
     )
@@ -231,20 +235,22 @@ export const saveUploadsController = retryableOnContention({
         record.status === UploadStatus.ready && attachedFiles(record).length
     )
 
-    if (recovered.unverified || records.some(blocksSave)) {
+    const displayed = recordsShownInVisit(records, visitId)
+    if (recovered.unverified || displayed.some(blocksSave)) {
       return saveFailurePage(h, request, records)
     }
-    if (records.some(inProgress)) {
+    if (displayed.some(inProgress)) {
       return (
         await renderWithPicker(h, request, records, {
           fileSelectorError: uploadingMessage
         })
       ).code(statusCodes.badRequest)
     }
-    if (records.some(listsFailedFile)) {
+    if (displayed.some((record) => listsFailedFile(record, visitId))) {
       return (
         await renderWithPicker(h, request, records, {
-          fileSelectorError: failedFilesMessage
+          fileSelectorError: clearFailedFilesMessage,
+          linkToFailedFile: true
         })
       ).code(statusCodes.badRequest)
     }
