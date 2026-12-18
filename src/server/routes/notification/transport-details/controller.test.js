@@ -4,6 +4,8 @@ import { createServer } from '#/server/server.js'
 import { notificationsClient } from '#/server/services/notifications/client.js'
 import {
   cookieHeader,
+  hiddenFields,
+  importerAuth as auth,
   mockNotificationDrafts,
   receiveCookies
 } from '#/test-helpers/notification-journey.js'
@@ -11,15 +13,7 @@ import {
 vi.mock('#/server/services/notifications/client.js')
 
 const path = '/notification/transport-details'
-const organisationId = 'test-org-north-quay-seafood'
-const auth = {
-  strategy: 'session',
-  credentials: {
-    userId: 'test-user-importer-north-quay',
-    role: 'importer',
-    organisationId
-  }
-}
+const { organisationId } = auth.credentials
 
 function notification(id, mode = 'AIR_FREIGHT') {
   return {
@@ -63,16 +57,13 @@ describe('transport details routes', () => {
       auth
     })
     receiveCookies(jar, guidance)
-    const $ = load(guidance.payload)
+    const start = hiddenFields(guidance)
     const started = await server.inject({
       method: 'POST',
       url: '/notification/guidance',
       auth,
       headers: { cookie: cookieHeader(jar) },
-      payload: {
-        crumb: $('form input[name="crumb"]').val(),
-        journeyId: $('form input[name="journeyId"]').val()
-      }
+      payload: start
     })
     receiveCookies(jar, started)
     const response = await server.inject({
@@ -84,6 +75,7 @@ describe('transport details routes', () => {
     return {
       response,
       jar,
+      start,
       crumb: load(response.payload)('form input[name="crumb"]').val(),
       journeyId: load(response.payload)('form input[name="journeyId"]').val()
     }
@@ -303,10 +295,7 @@ describe('transport details routes', () => {
       url: startForm.attr('action'),
       auth,
       headers: { cookie: cookieHeader(journey.jar) },
-      payload: {
-        crumb: startForm.find('input[name="crumb"]').val(),
-        journeyId: startForm.find('input[name="journeyId"]').val()
-      }
+      payload: hiddenFields(guidance)
     })
     receiveCookies(journey.jar, started)
     expect(started.statusCode).toBe(303)
@@ -337,16 +326,12 @@ describe('transport details routes', () => {
       headers: { cookie: cookieHeader(journey.jar) }
     })
     receiveCookies(journey.jar, guidance)
-    const $ = load(guidance.payload)
     const started = await server.inject({
       method: 'POST',
       url: '/notification/guidance',
       auth,
       headers: { cookie: cookieHeader(journey.jar) },
-      payload: {
-        crumb: $('form input[name="crumb"]').val(),
-        journeyId: $('form input[name="journeyId"]').val()
-      }
+      payload: hiddenFields(guidance)
     })
     receiveCookies(journey.jar, started)
 
@@ -375,16 +360,12 @@ describe('transport details routes', () => {
       headers: { cookie: cookieHeader(journey.jar) }
     })
     receiveCookies(journey.jar, guidance)
-    const $ = load(guidance.payload)
     const started = await server.inject({
       method: 'POST',
       url: '/notification/guidance',
       auth,
       headers: { cookie: cookieHeader(journey.jar) },
-      payload: {
-        crumb: $('form input[name="crumb"]').val(),
-        journeyId: $('form input[name="journeyId"]').val()
-      }
+      payload: hiddenFields(guidance)
     })
     receiveCookies(journey.jar, started)
 
@@ -397,19 +378,14 @@ describe('transport details routes', () => {
 
   test('a delayed retry of an old Start cannot revive a superseded journey', async () => {
     const journey = await visit()
-    const previousId = journey.journeyId
     const guidance = await server.inject({
       url: '/notification/guidance',
       auth,
       headers: { cookie: cookieHeader(journey.jar) }
     })
     receiveCookies(journey.jar, guidance)
-    const $ = load(guidance.payload)
-    const currentId = $('form input[name="journeyId"]').val()
-    const startPayload = {
-      crumb: $('form input[name="crumb"]').val(),
-      journeyId: currentId
-    }
+    const startPayload = hiddenFields(guidance)
+    const currentId = startPayload.journeyId
     const started = await server.inject({
       method: 'POST',
       url: '/notification/guidance',
@@ -423,7 +399,7 @@ describe('transport details routes', () => {
       url: '/notification/guidance',
       auth,
       headers: { cookie: cookieHeader(journey.jar) },
-      payload: { ...startPayload, journeyId: previousId }
+      payload: journey.start
     })
     receiveCookies(journey.jar, retried)
     const transport = await server.inject({
@@ -446,11 +422,7 @@ describe('transport details routes', () => {
           auth,
           headers: { cookie: cookieHeader(journey.jar) }
         })
-        const $ = load(guidance.payload)
-        return {
-          crumb: $('form input[name="crumb"]').val(),
-          journeyId: $('form input[name="journeyId"]').val()
-        }
+        return hiddenFields(guidance)
       })
     )
     const secondServer =
@@ -537,17 +509,14 @@ describe('transport details routes', () => {
       headers: { cookie: cookieHeader(journey.jar) }
     })
     receiveCookies(journey.jar, guidance)
-    const $ = load(guidance.payload)
-    const nextId = $('form input[name="journeyId"]').val()
+    const payload = hiddenFields(guidance)
+    const nextId = payload.journeyId
     const started = await server.inject({
       method: 'POST',
       url: '/notification/guidance',
       auth,
       headers: { cookie: cookieHeader(journey.jar) },
-      payload: {
-        crumb: $('form input[name="crumb"]').val(),
-        journeyId: nextId
-      }
+      payload
     })
     receiveCookies(journey.jar, started)
     releaseFind()
@@ -592,17 +561,14 @@ describe('transport details routes', () => {
       headers: { cookie: cookieHeader(journey.jar) }
     })
     receiveCookies(journey.jar, guidance)
-    const $ = load(guidance.payload)
-    const nextId = $('form input[name="journeyId"]').val()
+    const payload = hiddenFields(guidance)
+    const nextId = payload.journeyId
     const started = await server.inject({
       method: 'POST',
       url: '/notification/guidance',
       auth,
       headers: { cookie: cookieHeader(journey.jar) },
-      payload: {
-        crumb: $('form input[name="crumb"]').val(),
-        journeyId: nextId
-      }
+      payload
     })
     receiveCookies(journey.jar, started)
     releaseCreate()

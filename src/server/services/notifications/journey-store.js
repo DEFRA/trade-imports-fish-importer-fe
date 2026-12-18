@@ -37,26 +37,6 @@ export function createJourneyStore(ttl, redisClient) {
         : memoryState(sessionId)
       return state?.current ?? null
     },
-    async initialize(sessionId, current, startedIds) {
-      const state = {
-        current,
-        started: Object.fromEntries(startedIds.map((id) => [id, true]))
-      }
-      if (redisClient) {
-        await redisClient().set(
-          keyOf(sessionId),
-          JSON.stringify(state),
-          'PX',
-          ttl,
-          'NX'
-        )
-        return
-      }
-
-      if (!memoryState(sessionId)) {
-        setMemoryState(sessionId, state)
-      }
-    },
     async start(sessionId, id, organisationId) {
       if (redisClient) {
         const started = await redisClient().eval(

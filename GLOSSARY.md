@@ -12,6 +12,15 @@ _Avoid_: Transport method
 An import notification that has been saved but has not yet been submitted.
 _Avoid_: Journey token
 
+**Selected organisation**:
+The business the person is currently acting for.
+
+**Owning organisation**:
+The business that owns an import notification. For a direct importer, this is the selected organisation.
+
+**Importer role**:
+Permission to notify for a particular organisation. Permission for one business does not extend to another.
+
 **Importer agent**:
 A person acting on behalf of an importer in the notification journey. The agent's organisation is distinct from the importer it represents.
 

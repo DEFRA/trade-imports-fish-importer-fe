@@ -18,6 +18,10 @@ export async function submitCommodityForm(form) {
       body
     })
 
+    if (response.status === 401) {
+      return { redirectUrl: '/auth/sign-in' }
+    }
+
     if (response.redirected) {
       return { redirectUrl: response.url }
     }

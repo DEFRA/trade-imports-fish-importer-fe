@@ -57,25 +57,25 @@ before releasing the journey to real users. Frontend instances must share the
 configured session secret so a form rendered by one instance can be submitted
 through another.
 
-## Test user sign-in
+## Defra ID
 
-| Environment variable        | Default | Purpose                                                                                |
-| --------------------------- | ------- | -------------------------------------------------------------------------------------- |
-| `ENVIRONMENT`               | `local` | CDP environment, exposed as `cdpEnvironment`.                                          |
-| `TEST_USER_SIGN_IN_ENABLED` | `false` | Enables the synthetic identity provider and its sign-in, sign-out and identity routes. |
+`ENVIRONMENT` (`cdpEnvironment`) selects the local defaults and controls access to `/dev/identity` and the [temporary stub role mapping](security.md#authentication). It is not `NODE_ENV`: deployed dev and test instances run with production cookie and cache defaults.
 
-When test user sign-in is enabled, `ENVIRONMENT` must be exactly `local`, `dev`
-or `test`; other values reject startup. When `ENVIRONMENT` is unset, config
-defaults it to `local`.
-`NODE_ENV=production` remains valid for deployed dev/test and continues to
-control secure-cookie and Redis defaults, not permission to enable test sign-in.
-The development scripts explicitly set `ENVIRONMENT=local` and
-`TEST_USER_SIGN_IN_ENABLED=true`.
+| Environment variable             | Local default                                                                                        | Purpose                                                                                                              |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `DEFRA_ID_WELL_KNOWN_URL`        | `http://localhost:3007/idphub/b2c/b2c_1a_cui_cpdev_signupsigninsfi/.well-known/openid-configuration` | Discovery document containing the expected issuer and provider endpoints. Its origin is allowed for form navigation. |
+| `DEFRA_ID_CLIENT_ID`             | `trade-imports-fish-importer-fe`                                                                     | Client, requested scope and expected access-token audience.                                                          |
+| `DEFRA_ID_CLIENT_SECRET`         | Random value per process                                                                             | The local mock token endpoint needs a non-empty value. Use CDP secret management elsewhere.                          |
+| `DEFRA_ID_SERVICE_ID`            | `trade-imports-fish-importer-frontend`                                                               | Importer service identifier in the sign-in request.                                                                  |
+| `DEFRA_ID_POLICY`                | `b2c_1a_cui_cpdev_signupsigninsfi`                                                                   | Sign-in policy sent as `p`.                                                                                          |
+| `DEFRA_ID_REDIRECT_URL`          | `http://localhost:3000/auth/sign-in-oidc`                                                            | Full sign-in callback URL.                                                                                           |
+| `DEFRA_ID_SIGN_OUT_REDIRECT_URL` | `http://localhost:3000/auth/sign-out-oidc`                                                           | Full provider sign-out return URL.                                                                                   |
+| `DEFRA_ID_REFRESH_TOKENS`        | `true`                                                                                               | Allow renewal during a valid application session.                                                                    |
+| `AUTH_SESSION_COOKIE_NAME`       | `trade-imports-fish-importer-fe_auth`                                                                | Importer session reference cookie. Bell uses the same name with the `_oidc` suffix for sign-in state.                |
 
-Identities and organisation assignments come from the validated server-side JSON
-catalogue. The former `TEST_ORGANISATION_ID` override is no longer read.
-See [Local development](local-development.md) and
-[Sessions and caching](sessions-and-caching.md).
+Outside `local`, the discovery URL, client ID, client secret, service ID and both return URLs default to empty strings and must be configured. The policy, refresh setting and cookie name have the same defaults in all environments. Use HTTPS return URLs for the importer in the target environment. See [Deployment](deployment.md#defra-id-in-dev-and-test).
+
+`DEFRA_ID_STUB_PASSWORD` is required by local Compose only. It sets the stub's `AUTH_PASSWORD`, not the importer's client secret. See [Local development](local-development.md#start-the-importer).
 
 ## Sessions and Redis
 

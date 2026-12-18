@@ -13,7 +13,7 @@ Core delivery platform Node.js Frontend Template.
 - [Redis](#redis)
 - [Local Development](#local-development)
   - [Setup](#setup)
-  - [Test user sign-in](#test-user-sign-in)
+  - [Defra ID sign-in](#defra-id-sign-in)
   - [Signed Commits](#signed-commits)
   - [Development](#development)
   - [Production](#production)
@@ -48,7 +48,7 @@ nvm use
 
 The [guidance page](src/server/routes/notification/guidance/index.njk)
 **Start now** action submits a CSRF-protected POST to `/notification/guidance`,
-which creates a session draft and redirects to `/notification/transport-details`.
+which starts a journey for this signed-in session and redirects to `/notification/transport-details`.
 Visiting transport details without an active draft redirects to guidance. Saving
 a selected transport mode persists the draft through the notification API before
 redirecting to `/notification/consignment-details`.
@@ -95,8 +95,8 @@ Redis is an in-memory key-value store. Every instance of a service has access to
 to how services might have a database (or MongoDB). All frontend services are given access to a namespaced prefixed that
 matches the service name. e.g. `my-service` will have access to everything in Redis that is prefixed with `my-service`.
 
-If your service does not require a session cache to be shared between instances or if you don't require Redis, you can
-disable setting `SESSION_CACHE_ENGINE=false` or changing the default value in `src/config/index.js`.
+For a single local process use `SESSION_CACHE_ENGINE=memory`. The authentication
+and notification sessions require a cache; `false` is not a supported engine.
 
 ## Proxy
 
@@ -122,39 +122,28 @@ Install application dependencies:
 npm install
 ```
 
-### Test user sign-in
+### Defra ID sign-in
 
-DEFRA SSO is not implemented yet. Test user sign-in lets developers and testers
-use predefined identities without contacting an identity provider.
+Set `DEFRA_ID_STUB_PASSWORD` to a disposable local password in your shell or
+ignored `.env` file. The shared Trade Imports stub needs this password even in
+mock mode. Do not commit it. Start the stub before the frontend:
 
-- **Local development:** `npm run dev` and `npm run dev:debug` enable it for
-  convenience by setting `ENVIRONMENT=local` and `TEST_USER_SIGN_IN_ENABLED=true`.
-  No `.env` setup is required.
-- **Deployed dev/test:** Disabled by default. To enable it, set
-  `TEST_USER_SIGN_IN_ENABLED=true` in the service's environment-specific
-  [dev](https://github.com/DEFRA/cdp-app-config/blob/main/services/trade-imports-fish-importer-fe/dev/trade-imports-fish-importer-fe.env)
-  or [test](https://github.com/DEFRA/cdp-app-config/blob/main/services/trade-imports-fish-importer-fe/test/trade-imports-fish-importer-fe.env)
-  configuration and redeploy. Do not add it to shared defaults or production.
+```bash
+docker compose up -d --wait
+npm run dev
+```
 
-Test user sign-in is only allowed when `ENVIRONMENT` is `local`, `dev` or `test`.
-Enabling it in any other environment, including production, prevents startup.
+Open [notification guidance](http://localhost:3000/notification/guidance).
+Sign in at `http://localhost:3007` with a stub importer account and your local
+password. The importer checks access for the organisation selected in Defra ID.
+In local, dev and test only, use [the identity page](http://localhost:3000/dev/identity)
+on the relevant importer to check the profile and sign out, even if access was
+denied. A new sign-in does not reopen an earlier draft.
 
-When enabled, opening a protected page (such as <http://localhost:3000/>) without
-a valid session redirects to the test user sign-in page. Choose a user and click
-**Continue** to return to the requested page.
-
-Users, roles and organisations are defined in the server-only
-[test user catalogue](src/server/common/helpers/test-users.json). Edit this file
-and restart/redeploy the frontend to change them. It contains two importers
-(`importer`) and one importer agent (`importer-agent`), with fictional organisations.
-Inspector/PHA/PHI users belong to the separate inspector journey and are not included.
-Roles are mock identity data, not role-based access rules. Use synthetic data only.
-
-Visit `/dev/identity` to check the signed-in user, role and organisation, or **Sign out**
-to switch users.
-
-When test user sign-in is disabled, its pages are unavailable and protected
-application pages return HTTP 401 until another authentication provider is implemented.
+Sign-in needs neither Redis nor the fish API locally. Start the compatible
+fish API separately **before selecting Start now**. See [Local development](docs/local-development.md)
+for the browser checks and [Deployment](docs/deployment.md) for CDP settings and
+the temporary role mapping.
 
 ### Signed Commits
 
@@ -308,7 +297,7 @@ npm run git:hooks
 
 ### Development
 
-To run the application in `development` mode run:
+With the [Defra ID stub](#defra-id-sign-in) running, start the watched development server:
 
 ```bash
 npm run dev
@@ -316,7 +305,8 @@ npm run dev
 
 ### Production
 
-To mimic the application running in `production` mode locally run:
+Production mode expects Redis, secure cookies and reachable Defra ID discovery.
+With [configuration](docs/configuration.md) in place, run:
 
 ```bash
 npm start
@@ -366,11 +356,8 @@ Build:
 docker build --target development --no-cache --tag trade-imports-fish-importer-fe:development .
 ```
 
-Run:
-
-```bash
-docker run -p 3000:3000 trade-imports-fish-importer-fe:development
-```
+For local sign-in, run the frontend on the host rather than in this image.
+Inside a container `localhost:3007` would not reach the host's stub.
 
 ### Production image
 
@@ -380,11 +367,8 @@ Build:
 docker build --no-cache --tag trade-imports-fish-importer-fe .
 ```
 
-Run:
-
-```bash
-docker run -p 3000:3000 trade-imports-fish-importer-fe
-```
+See [Deployment](docs/deployment.md) for the runtime settings, secrets and
+return URLs needed by the deployed image.
 
 ### Publishing
 
@@ -438,17 +422,9 @@ Unsupported branch names fail validation. These safeguards do not change publish
 
 ### Docker Compose
 
-A local environment with:
-
-- Floci (replacing Localstack) for AWS services (S3, SQS)
-- Redis
-- MongoDB
-- This service.
-- A commented out backend example.
-
-```bash
-docker compose up --build -d
-```
+[Compose](compose.yml) runs only `defra-id-stub` on port 3007. Follow
+[Defra ID sign-in](#defra-id-sign-in) to start it. Run `docker compose down`
+when finished, with `DEFRA_ID_STUB_PASSWORD` still set.
 
 ### Dependabot
 

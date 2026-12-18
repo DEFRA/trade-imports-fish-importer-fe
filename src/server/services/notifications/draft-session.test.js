@@ -38,7 +38,9 @@ describe('notification draft session', () => {
     const store = new Map()
     const savedDrafts = new Map()
     request = {
-      auth: { credentials: { organisationId } },
+      auth: {
+        credentials: { organisationId, authorisationId: 'importer-session' }
+      },
       server: {
         app: {
           notificationJourneyStore: createJourneyStore(3600000),
@@ -77,15 +79,14 @@ describe('notification draft session', () => {
     expect((await currentDraft(request)).id).toBe(journeyId)
   })
 
-  test('migrates the legacy journey and prevents replay of a superseded Start', async () => {
+  test('does not inherit a browser-only journey when signing in', async () => {
     const previousId = '90d79b91-40b1-4daf-ad0e-bf554aeb56f3'
     const nextId = '0dddb858-bf94-40bb-83c7-8b35523c0120'
     const legacy = { id: journeyId, organisationId, saved: false }
     request.yar.set('notificationDraft', legacy)
     request.yar.set('notificationStartedJourneys', [previousId, journeyId])
 
-    expect(await currentDraft(request)).toEqual(legacy)
-    expect(await startDraft(request, previousId)).toBe(false)
+    expect(await currentDraft(request)).toBeNull()
     expect(await startDraft(request, nextId)).toBe(true)
     expect(await currentDraft(request)).toEqual({ ...legacy, id: nextId })
   })
@@ -379,15 +380,15 @@ describe('notification draft session', () => {
     expect(notificationsClient.create).not.toHaveBeenCalled()
   })
 
-  test('rejects a changed reference from a legacy draft with no Start history', async () => {
-    request.yar.set('notificationDraft', {
+  test('rejects a changed reference from the checked draft', async () => {
+    const checked = {
       ...saved(journeyId),
       reference: 'GBN-FIS-26-LEGACY',
       saved: true
-    })
+    }
     notificationsClient.find.mockResolvedValue(saved(journeyId))
 
-    await expect(loadDraft(request)).rejects.toThrow(
+    await expect(loadDraft(request, checked)).rejects.toThrow(
       'Draft reference has unexpectedly changed'
     )
     expect(notificationsClient.find).toHaveBeenCalledExactlyOnceWith(

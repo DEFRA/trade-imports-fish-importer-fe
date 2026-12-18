@@ -64,7 +64,7 @@ export async function createServer() {
     metrics,
     secureContext,
     pulse,
-    contentSecurityPolicy,
+    contentSecurityPolicy(),
     sessionCache,
     authentication,
     nunjucksConfig,

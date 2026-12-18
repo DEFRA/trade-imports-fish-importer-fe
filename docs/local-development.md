@@ -1,63 +1,43 @@
 # Local development
 
-The [package manifest](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/package.json) requires Node.js 24 or later. From the repository root, install dependencies and start the development server:
+Use Node.js 24 or later and Docker Compose. The [Compose file](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/compose.yml) runs only the Trade Imports Defra ID stub. The importer runs on your computer so Nodemon can restart the server and Vite can serve edited assets without a container rebuild.
+
+## Start the importer
+
+Set `DEFRA_ID_STUB_PASSWORD` in your shell or the ignored `.env` file in the repository root. Choose a disposable local password, not a real account password. Compose passes it to the stub as `AUTH_PASSWORD`. The stub can pass its health check without a usable password but cannot authenticate the test accounts. Do not commit or record it.
+
+From the repository root:
 
 ```bash
 npm install
+docker compose up -d --wait
 npm run dev
 ```
 
-By default the service listens on port 3000. The development command runs Nodemon with `.env` loaded if present; [`nodemon.json`](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/nodemon.json) sets `NODE_ENV=development`. Vite middleware serves client assets; see [Client assets](client-assets.md). See [Configuration](configuration.md) for overrides.
+Start the stub first: the importer loads its discovery document at startup. `npm run dev` and `npm run dev:debug` use `ENVIRONMENT=local` and `NODE_ENV=development`, loading `.env` if present. Use `localhost` for both services. The [configuration](configuration.md#defra-id) defaults require no other local credentials.
 
-## Test user sign-in
+The stub image is `defradigital/trade-imports-defra-id-stub:0.34.0`. It uses `ENVIRONMENT=local`, `SECURE_COOKIE=false` and `AUTH_MODE=mock`. Mock mode selects the stub's test accounts, not a sign-in bypass in the importer. `WELL_KNOWN_API_HOST_OVERRIDE=http://localhost:3007` keeps issuer, token and key URLs reachable by Node. Leave `WELL_KNOWN_HOST_OVERRIDE` unset so the browser uses the same origin.
 
-Both `npm run dev` and `npm run dev:debug` explicitly set `ENVIRONMENT=local`
-and `TEST_USER_SIGN_IN_ENABLED=true`; no `.env` file is needed to enable sign-in.
-Opening the homepage or a protected direct link redirects to the GOV.UK radio
-selection form. Choose a test user and click Continue:
+## Check sign-in and sign-out
 
-| Test user                | Role             | Organisation                     |
-| ------------------------ | ---------------- | -------------------------------- |
-| North Quay Importer      | `importer`       | North Quay Seafood Ltd           |
-| Westhaven Importer       | `importer`       | Westhaven Fish Imports Ltd       |
-| Harbourgate Import Agent | `importer-agent` | Harbourgate Customs Services Ltd |
+1. Open [notification guidance](http://localhost:3000/notification/guidance?from=home). Sign in at `http://localhost:3007` using the team's Alder Foods or Birch Foods stub account and your local password. Check you return to guidance on port 3000 with `?from=home`.
+2. Visit [Your Defra ID details](http://localhost:3000/dev/identity). Check the selected business and active `Notifier` role. The [temporary mapping](security.md#authentication) grants direct importer access, not agent access.
+3. Select **Sign out**. Verify navigation through the stub and back to `/auth/sign-out-oidc` on the importer, then `/`. Opening guidance again in the same browser must require a fresh sign-in, not silently resume the previous account.
+4. Repeat for the other business. An inspector should receive HTTP 403 on guidance but still be able to check their identity and sign out.
 
-The descriptive IDs make test identities recognisable in saved data:
+The local cache is in memory. Restarting Node loses importer sessions; the stub may still have a session until you explicitly sign out. Cookie preferences are separate.
 
-| User ID                         | Organisation ID                         |
-| ------------------------------- | --------------------------------------- |
-| `test-user-importer-north-quay` | `test-org-north-quay-seafood`           |
-| `test-user-importer-westhaven`  | `test-org-westhaven-fish-imports`       |
-| `test-user-agent-harbourgate`   | `test-org-harbourgate-customs-services` |
+## Complete a notification
 
-Each user belongs to a separate fictional organisation. All users and IDs are
-synthetic. The catalogue covers the importer journey only: two importers and one
-importer agent. Inspector/PHA/PHI users belong to the separate inspector journey
-and are not included. Roles are mock identity data; they do not introduce
-role-based access rules. The sign-in options show each user's role and organisation.
-No user is preselected and an invalid selection returns an
-accessible validation error without changing an existing session.
+Sign-in and guidance do not need Redis or the notification API. The first Transport details GET reads the API, so start the [fish backend and its data services](https://github.com/DEFRA/trade-imports-fish-be#docker-compose) separately before selecting **Start now**. The default API address is `http://localhost:8085`. Use a [compatible release](deployment.md#notification-api-release-dependency): an older image can accept saves but fail at declaration if it does not return a draft version.
 
-The server-only catalogue is
-`src/server/common/helpers/test-users.json`. Edit test-user labels, roles and synthetic IDs there
-and restart/redeploy; invalid records reject startup. Do not add real personal
-information or secrets. Every user must have a role of `importer` or `importer-agent`.
-Role and organisation assignments come only from this catalogue;
-the former `TEST_ORGANISATION_ID` override is no longer read.
-Sessions whose role or organisation assignment no longer matches the catalogue
-are invalidated; users must sign in again.
+Save transport, consignment and commodity details, continue from review, accept the declaration and check the confirmation reference. Signing out or starting another session leaves saved records intact but there is no UI for reopening an earlier draft. See [Notification journey](notification-journey.md#draft-session).
 
-To switch users, visit the unlinked `/dev/identity` page, check the selected
-identity, role and organisation and use its CSRF-protected Sign out button, then select another user.
-This page requires a session and exists only when test user sign-in is enabled
-in `local`, `dev` or `test`. There is no header sign-out control.
+Stop the importer with Ctrl+C. Run `docker compose down` with the local password variable still set to stop the stub.
 
-To run without the test identity provider, use
-`TEST_USER_SIGN_IN_ENABLED=false npm run server:watch`. Application pages remain
-protected and return HTTP 401 until another authentication provider is available.
-This feature does not contact an identity provider or create backend notifications.
+## Development commands
 
-Other useful commands:
+Vitest mocks Defra ID discovery and does not require the stub. Stop the dev server before running the whole suite: the static file test starts a server on the configured port.
 
 | Command                  | Purpose                                                                    |
 | ------------------------ | -------------------------------------------------------------------------- |

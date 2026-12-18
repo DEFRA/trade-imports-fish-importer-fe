@@ -1,3 +1,27 @@
+import { load } from 'cheerio'
+
+export const importerAuth = {
+  strategy: 'session',
+  credentials: {
+    authorisationId: 'signed-in-session',
+    userId: 'test-importer',
+    organisationId: 'alder',
+    organisationName: 'Alder Foods Ltd',
+    roles: ['Notifier'],
+    role: 'importer',
+    scope: ['importer']
+  }
+}
+
+export function hiddenFields(page) {
+  const $ = load(page.payload)
+  return Object.fromEntries(
+    $('main form input[type="hidden"]')
+      .toArray()
+      .map((input) => [$(input).attr('name'), $(input).val()])
+  )
+}
+
 export function receiveCookies(jar, response) {
   for (const cookie of response.headers['set-cookie'] ?? []) {
     const pair = cookie.split(';')[0]

@@ -59,8 +59,12 @@ export const cookieConsent = {
           // Make consent state available in all templates
           request.response.source.context.cookiesPolicy = cookiesPolicy
 
-          // Pass the current URL so the banner form can redirect back
-          request.response.source.context.currentPath = `${request.path}${request.url.search ?? ''}`
+          // Never copy provider callback parameters into the cookie form.
+          request.response.source.context.currentPath = request.path.startsWith(
+            '/auth/'
+          )
+            ? '/auth/sign-in'
+            : `${request.path}${request.url.search ?? ''}`
 
           // Server-side removal of GA cookies when analytics is rejected.
           // This is essential for users without JavaScript.

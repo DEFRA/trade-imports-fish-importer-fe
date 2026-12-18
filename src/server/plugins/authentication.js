@@ -1,59 +1,27 @@
-import Boom from '@hapi/boom'
+import Bell from '@hapi/bell'
 import Cookie from '@hapi/cookie'
 
 import { config } from '#/config/config.js'
-import {
-  findTestUser,
-  getTestUsers
-} from '#/server/common/helpers/test-users.js'
-
-const testUserSignInEnvironments = new Set(['local', 'dev', 'test'])
-const testUserSignInEnabledKey = 'auth.testUserSignInEnabled'
-const noRedirectUrl = ''
+import { createCredentials } from '#/server/auth/credentials.js'
+import { getOidcConfig } from '#/server/auth/get-oidc-config.js'
+import { getAuthSession } from '#/server/auth/session.js'
+import { isSafeRedirect } from '#/server/common/helpers/is-safe-redirect.js'
 
 function redirectToSignIn(request) {
-  if (!config.get(testUserSignInEnabledKey) || request.method !== 'get') {
-    return noRedirectUrl
+  if (request.method !== 'get') {
+    return ''
   }
 
   const returnTo = `${request.path}${request.url.search}`
-  return `/auth/sign-in?returnTo=${encodeURIComponent(returnTo)}`
-}
-
-async function validateTestUserSession(request, session) {
-  if (
-    !config.get(testUserSignInEnabledKey) ||
-    typeof session.sessionId !== 'string'
-  ) {
-    return { isValid: false }
-  }
-
-  const { credentials } = request.app.authSession
-  if (!credentials) {
-    return { isValid: false }
-  }
-
-  const user = findTestUser(credentials.userId)
-  if (
-    credentials.identitySource !== 'test-user' ||
-    credentials.sessionId !== session.sessionId ||
-    !user ||
-    credentials.role !== user.role ||
-    credentials.organisationId !== user.organisationId
-  ) {
-    request.logger.warn('Rejecting invalid test user authentication session')
-    await request.server.app.authCache.drop(session.sessionId)
-    return { isValid: false }
-  }
-
-  return { isValid: true, credentials }
+  return isSafeRedirect(returnTo)
+    ? `/auth/sign-in?returnTo=${encodeURIComponent(returnTo)}`
+    : '/auth/sign-in'
 }
 
 async function loadAuthSession(request, h, authCookieName) {
   const auth = request.server.auth.lookup(request.route)
   const session = request.state[authCookieName]
   if (
-    !config.get(testUserSignInEnabledKey) ||
     !auth?.strategies?.includes('session') ||
     request.auth.credentials ||
     typeof session?.sessionId !== 'string'
@@ -61,17 +29,7 @@ async function loadAuthSession(request, h, authCookieName) {
     return h.continue
   }
 
-  try {
-    request.app.authSession = {
-      credentials: await request.server.app.authCache.get(session.sessionId)
-    }
-  } catch (error) {
-    request.logger.error(
-      { err: error },
-      'Unable to read the authentication session cache'
-    )
-    throw Boom.serverUnavailable('Unable to verify the authentication session')
-  }
+  request.app.authSession = await getAuthSession(request, session.sessionId)
 
   return h.continue
 }
@@ -80,60 +38,79 @@ export const authentication = {
   plugin: {
     name: 'authentication',
     async register(server) {
-      const enabled = config.get(testUserSignInEnabledKey)
-
-      if (
-        enabled &&
-        !testUserSignInEnvironments.has(config.get('cdpEnvironment'))
-      ) {
-        throw new Error(
-          'Test user sign-in requires ENVIRONMENT to be local, dev or test. Production, missing and unrecognised environments are not permitted.'
-        )
-      }
-
-      if (enabled) {
-        getTestUsers()
-      }
-
-      await server.register(Cookie)
+      await server.register([Cookie, Bell])
+      const defraId = config.get('defraId')
+      const discovery = await getOidcConfig(defraId.wellKnownUrl)
+      server.app.defraId = discovery
 
       server.app.authCache = server.cache({
         cache: config.get('session.cache.name'),
         segment: 'auth-sessions',
         expiresIn: config.get('session.cache.ttl')
       })
+      server.app.authRenewals = new Map()
 
-      const authCookieName = `${config.get('serviceName')}_auth`
+      const authCookieName = config.get('auth.cookieName')
+      const { password, secure, ttl } = config.get('session.cookie')
+
+      server.auth.strategy('defra-id', 'bell', {
+        provider: {
+          name: 'defra-id',
+          protocol: 'oauth2',
+          useParamsAuth: true,
+          auth: discovery.authorization_endpoint,
+          token: discovery.token_endpoint,
+          scope: ['openid', 'offline_access', defraId.clientId],
+          async profile(credentials, tokens) {
+            credentials.profile = await createCredentials(discovery, tokens)
+          }
+        },
+        clientId: defraId.clientId,
+        clientSecret: defraId.clientSecret,
+        password,
+        cookie: `${authCookieName}_oidc`,
+        isSecure: secure,
+        isSameSite: 'Lax',
+        location: () => defraId.redirectUrl,
+        providerParams: {
+          serviceId: defraId.serviceId,
+          p: defraId.policy,
+          response_mode: 'query'
+        }
+      })
 
       server.auth.strategy('session', 'cookie', {
         cookie: {
           name: authCookieName,
-          password: config.get('session.cookie.password'),
-          ttl: config.get('session.cookie.ttl'),
+          password,
+          ttl,
           path: '/',
-          isSecure: config.get('session.cookie.secure'),
+          isSecure: secure,
           isHttpOnly: true,
           isSameSite: 'Strict',
           clearInvalid: true
         },
         redirectTo: redirectToSignIn,
-        validate: validateTestUserSession
+        validate(request, session) {
+          const credentials = request.app.authSession
+          return {
+            isValid:
+              credentials?.identitySource === 'Defra ID' &&
+              credentials.sessionId === session.sessionId,
+            credentials
+          }
+        }
       })
 
-      server.auth.default('session')
+      server.auth.default({
+        strategy: 'session',
+        access: { scope: ['importer'] }
+      })
 
       // Keep cache failures outside @hapi/cookie's invalid-session handling.
       server.ext('onPreAuth', (request, h) =>
         loadAuthSession(request, h, authCookieName)
       )
-
-      if (enabled) {
-        server.ext('onPreStart', () => {
-          server.logger.warn(
-            'Test user sign-in is enabled: no identity provider is contacted. Enabled by the development scripts in package.json or TEST_USER_SIGN_IN_ENABLED in deployment configuration. Synthetic test identities only; keep separate from the real SSO flow.'
-          )
-        })
-      }
     }
   }
 }
