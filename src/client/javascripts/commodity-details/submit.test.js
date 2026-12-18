@@ -97,6 +97,19 @@ test('returns a redirect without reading the response as JSON', async () => {
   expect(response.json).not.toHaveBeenCalled()
 })
 
+test('an expired session starts sign-in without replaying the commodity save', async () => {
+  const { form, fetch, enabled } = createForm()
+  fetch.mockResolvedValue(
+    new Response('<h1>Unauthorized</h1>', { status: 401 })
+  )
+
+  await expect(submitCommodityForm(form)).resolves.toEqual({
+    redirectUrl: '/auth/sign-in'
+  })
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(enabled.disabled).toBe(false)
+})
+
 test.each([
   ['This draft could not be found', 'This draft could not be found'],
   [

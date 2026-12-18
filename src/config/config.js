@@ -1,4 +1,5 @@
 import convict from 'convict'
+import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -24,6 +25,7 @@ const cdpEnvironments = [
   'prod'
 ]
 const cdpEnvironment = process.env.ENVIRONMENT ?? 'local'
+const isLocal = cdpEnvironment === 'local'
 
 // Inside CDP, services call each other directly on their internal domain
 function defaultNotificationApiUrl() {
@@ -146,6 +148,7 @@ export const config = convict({
       default: [
         'req.headers.authorization',
         'req.headers.cookie',
+        'req.headers.referer',
         'res.headers'
       ],
       env: 'LOG_REDACT'
@@ -165,11 +168,64 @@ export const config = convict({
     env: 'ENABLE_SECURE_CONTEXT'
   },
   auth: {
-    testUserSignInEnabled: {
-      doc: 'Enable test user sign-in only in the local, dev and test environments',
+    cookieName: {
+      doc: 'Importer authentication cookie, distinct from other services on localhost',
+      format: String,
+      default: 'trade-imports-fish-importer-fe_auth',
+      env: 'AUTH_SESSION_COOKIE_NAME'
+    }
+  },
+  defraId: {
+    wellKnownUrl: {
+      doc: 'Defra ID OpenID Connect discovery document',
+      format: String,
+      default: isLocal
+        ? 'http://localhost:3007/idphub/b2c/b2c_1a_cui_cpdev_signupsigninsfi/.well-known/openid-configuration'
+        : '',
+      env: 'DEFRA_ID_WELL_KNOWN_URL'
+    },
+    clientId: {
+      doc: 'Defra ID client and expected token audience',
+      format: String,
+      default: isLocal ? 'trade-imports-fish-importer-fe' : '',
+      env: 'DEFRA_ID_CLIENT_ID'
+    },
+    clientSecret: {
+      doc: 'Defra ID client secret. The local stub only requires a non-empty value.',
+      format: String,
+      sensitive: true,
+      default: isLocal ? randomUUID() : '',
+      env: 'DEFRA_ID_CLIENT_SECRET'
+    },
+    serviceId: {
+      doc: 'Importer service registered with Defra ID',
+      format: String,
+      default: isLocal ? 'trade-imports-fish-importer-frontend' : '',
+      env: 'DEFRA_ID_SERVICE_ID'
+    },
+    policy: {
+      doc: 'Defra ID sign-in policy',
+      format: String,
+      default: 'b2c_1a_cui_cpdev_signupsigninsfi',
+      env: 'DEFRA_ID_POLICY'
+    },
+    redirectUrl: {
+      doc: 'Importer callback after sign-in',
+      format: String,
+      default: isLocal ? 'http://localhost:3000/auth/sign-in-oidc' : '',
+      env: 'DEFRA_ID_REDIRECT_URL'
+    },
+    signOutRedirectUrl: {
+      doc: 'Importer callback after Defra ID sign-out',
+      format: String,
+      default: isLocal ? 'http://localhost:3000/auth/sign-out-oidc' : '',
+      env: 'DEFRA_ID_SIGN_OUT_REDIRECT_URL'
+    },
+    refreshTokens: {
+      doc: 'Renew expired Defra ID tokens while the application session is valid',
       format: Boolean,
-      default: false,
-      env: 'TEST_USER_SIGN_IN_ENABLED'
+      default: true,
+      env: 'DEFRA_ID_REFRESH_TOKENS'
     }
   },
   session: {

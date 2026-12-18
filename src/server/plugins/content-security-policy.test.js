@@ -12,13 +12,19 @@ describe('#contentSecurityPolicy', () => {
     await server.stop({ timeout: 0 })
   })
 
-  test('Should set the CSP policy header', async () => {
+  test('allows form redirects only to this service and the Defra ID browser origin', async () => {
     // Use a public page to test the CSP header without requiring authentication.
     const resp = await server.inject({
       method: 'GET',
       url: '/cookies'
     })
 
-    expect(resp.headers['content-security-policy']).toBeDefined()
+    const directives = resp.headers['content-security-policy'].split(/;\s*/)
+    expect(directives.find((value) => value.startsWith('form-action'))).toBe(
+      "form-action 'self' http://localhost:3007"
+    )
+    expect(
+      directives.filter((value) => value.includes('localhost:3007'))
+    ).toHaveLength(1)
   })
 })

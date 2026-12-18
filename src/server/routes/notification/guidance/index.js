@@ -18,7 +18,8 @@ export const guidance = {
           options: {
             validate: {
               payload: Joi.object({
-                journeyId: Joi.string().uuid().required()
+                journeyId: Joi.string().uuid().required(),
+                proof: Joi.string().hex().length(64).required()
               })
             }
           },

@@ -2,9 +2,9 @@
 
 ## Logging
 
-The application uses Hapi Pino. Configuration selects whether logging is enabled, the log level and output format. Production defaults to ECS-formatted logs; other environments default to `pino-pretty`. In production, authorization and cookie request headers and response headers are redacted by default. See [Configuration](configuration.md) for the corresponding environment variables.
+The application uses Hapi Pino. Configuration selects whether logging is enabled, the log level and output format. Production defaults to ECS-formatted logs; other environments default to `pino-pretty`. By default, `LOG_REDACT` removes the authorization, cookie and referer request headers and all response headers.
 
-Request logging ignores paths beginning `/public`, `/health` and `/favicon.ico`. The logger options also exclude `/health`. When a trace ID is available, the logger includes it as `trace.id`.
+Request logging ignores paths beginning `/auth/` or `/public`, plus `/health` and `/favicon.ico`. This keeps Defra ID callback parameters out of request logs. When a trace ID is available, the logger includes it as `trace.id`.
 
 ## Tracing and metrics
 

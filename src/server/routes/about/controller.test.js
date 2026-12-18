@@ -1,5 +1,6 @@
 import { createServer } from '#/server/server.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
+import { importerAuth } from '#/test-helpers/notification-journey.js'
 
 describe('#aboutController', () => {
   let server
@@ -17,14 +18,7 @@ describe('#aboutController', () => {
     const { result, statusCode } = await server.inject({
       method: 'GET',
       url: '/about',
-      auth: {
-        strategy: 'session',
-        credentials: {
-          userId: 'test-user-importer-north-quay',
-          role: 'importer',
-          organisationId: 'test-org-north-quay-seafood'
-        }
-      }
+      auth: importerAuth
     })
 
     expect(result).toEqual(expect.stringContaining('About |'))

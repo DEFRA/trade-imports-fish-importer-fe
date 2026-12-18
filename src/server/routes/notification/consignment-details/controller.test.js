@@ -5,6 +5,8 @@ import { notificationsClient } from '#/server/services/notifications/client.js'
 import { getCommodities } from '#/server/services/reference-data/commodities.js'
 import {
   cookieHeader,
+  hiddenFields,
+  importerAuth as auth,
   mockNotificationDrafts,
   receiveCookies
 } from '#/test-helpers/notification-journey.js'
@@ -14,14 +16,6 @@ vi.mock('#/server/services/reference-data/commodities.js')
 
 const url = '/notification/consignment-details'
 const transportUrl = '/notification/transport-details'
-const auth = {
-  strategy: 'session',
-  credentials: {
-    userId: 'test-user-importer-north-quay',
-    role: 'importer',
-    organisationId: 'test-org-north-quay-seafood'
-  }
-}
 const validPayload = {
   port: 'DOVER',
   'arrival-day': '20',
@@ -94,11 +88,7 @@ describe('Consignment details journey', () => {
       headers: { cookie: cookieHeader(jar) }
     })
     receiveCookies(jar, guidance)
-    const $ = cheerio.load(guidance.payload)
-    const formTokens = {
-      crumb: $('form input[name="crumb"]').val(),
-      journeyId: $('form input[name="journeyId"]').val()
-    }
+    const formTokens = hiddenFields(guidance)
     const started = await server.inject({
       method: 'POST',
       url: '/notification/guidance',
@@ -109,7 +99,7 @@ describe('Consignment details journey', () => {
     expect(started.statusCode).toBe(303)
     expect(started.headers.location).toBe(transportUrl)
     receiveCookies(jar, started)
-    return formTokens
+    return { crumb: formTokens.crumb, journeyId: formTokens.journeyId }
   }
 
   async function startJourney(jar = {}) {
@@ -1380,12 +1370,14 @@ describe('Consignment details journey', () => {
     expect(response.headers.location).toBeUndefined()
   })
 
-  test.each([
-    ['GET', url],
-    ['POST', url]
-  ])('requires authentication for %s %s', async (method, path) => {
-    const response = await server.inject({ method, url: path })
-
-    expect(response.statusCode).toBe(401)
+  test('starts sign-in for a link but does not redirect an unauthenticated save', async () => {
+    const page = await server.inject(url)
+    expect(page.statusCode).toBe(302)
+    expect(page.headers.location).toBe(
+      '/auth/sign-in?returnTo=%2Fnotification%2Fconsignment-details'
+    )
+    const save = await server.inject({ method: 'POST', url })
+    expect(save.statusCode).toBe(401)
+    expect(save.headers.location).toBeUndefined()
   })
 })

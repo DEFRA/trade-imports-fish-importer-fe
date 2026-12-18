@@ -2,17 +2,10 @@ import * as cheerio from 'cheerio'
 import { config } from '#/config/config.js'
 import { createServer } from '#/server/server.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
+import { importerAuth as auth } from '#/test-helpers/notification-journey.js'
 
 describe('#homeController', () => {
   let server
-  const auth = {
-    strategy: 'session',
-    credentials: {
-      userId: 'test-user-importer-north-quay',
-      role: 'importer',
-      organisationId: 'test-org-north-quay-seafood'
-    }
-  }
 
   beforeAll(async () => {
     server = await createServer()

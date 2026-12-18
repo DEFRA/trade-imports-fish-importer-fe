@@ -1,8 +1,5 @@
 import { notificationsClient } from './client.js'
 
-const sessionKey = 'notificationDraft'
-const startedKey = 'notificationStartedJourneys'
-
 function organisationOf(request) {
   const organisationId = request.auth?.credentials?.organisationId
   if (typeof organisationId !== 'string' || !organisationId) {
@@ -11,30 +8,28 @@ function organisationOf(request) {
   return organisationId
 }
 
-async function journeyStore(request) {
-  const store = request.server.app.notificationJourneyStore
-  const legacy = request.yar.get(sessionKey)
-  if (legacy) {
-    await store.initialize(
-      request.yar.id,
-      legacy,
-      request.yar.get(startedKey) ?? []
-    )
+export function journeyKey(request) {
+  const { authorisationId } = request.auth.credentials
+  if (!authorisationId) {
+    throw new Error('No signed-in importer session')
   }
-  return store
+  return `${authorisationId}:${request.yar.id}`
 }
 
-// Ignore drafts started under another organisation, e.g. after a different user signs in.
 export async function currentDraft(request) {
-  const draft = await (await journeyStore(request)).get(request.yar.id)
-  return draft?.organisationId === organisationOf(request) ? draft : null
+  const organisationId = organisationOf(request)
+  const draft = await request.server.app.notificationJourneyStore.get(
+    journeyKey(request)
+  )
+  return draft?.organisationId === organisationId ? draft : null
 }
 
 export async function startDraft(request, id) {
-  return (await journeyStore(request)).start(
-    request.yar.id,
+  const organisationId = organisationOf(request)
+  return request.server.app.notificationJourneyStore.start(
+    journeyKey(request),
     id,
-    organisationOf(request)
+    organisationId
   )
 }
 

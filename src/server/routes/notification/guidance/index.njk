@@ -56,6 +56,7 @@
       <form method="post" action="/notification/guidance">
         <input type="hidden" name="crumb" value="{{ crumb }}">
         <input type="hidden" name="journeyId" value="{{ journeyId }}">
+        <input type="hidden" name="proof" value="{{ proof }}">
         {{ govukButton({
           text: "Start now",
           isStartButton: true

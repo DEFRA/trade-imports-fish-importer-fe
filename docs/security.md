@@ -34,35 +34,29 @@ vulnerable versions.
 
 The application registers Blankie with generated nonces for inline scripts. The policy defaults resources to the same origin; allows connections to Google Analytics and Tag Manager origins; restricts images, media, fonts, forms and manifests; sets `object-src` to `none`; and sets `frame-ancestors` to `none`. The exact directives are maintained in the [CSP plugin](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/plugins/content-security-policy.js).
 
+`form-action` allows only the importer itself and the origin of `DEFRA_ID_WELL_KNOWN_URL` (`http://localhost:3007` locally). This permits the sign-out form's redirect to Defra ID without adding the provider to other directives.
+
 ## CSRF
 
 The application registers `@hapi/crumb` for CSRF protection. Cookie preferences,
-test user sign-in and sign-out require valid crumb tokens. The asynchronous
+notification forms and sign-out require valid crumb tokens. The asynchronous
 cookie preference request sends the token in the JSON body. The crumb cookie's
 secure flag is enabled in production. See [Cookie consent](cookie-consent.md)
 for the cookie preference form and request behavior.
 
 ## Authentication
 
-Application routes require a server-side session by default. The current test
-identity provider is an explicitly enabled, non-production alternative, not real
-identity verification or DEFRA SSO. Enabling it when `ENVIRONMENT` is not
-`local`, `dev` or `test` rejects startup (`ENVIRONMENT` defaults to `local` when
-unset). Disabling it does not make protected application routes public.
+The [authentication plugin](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/plugins/authentication.js) uses Bell for Defra ID sign-in and Cookie for the [server-side session](sessions-and-caching.md). Bell stores the original query and sign-in state in a protected temporary cookie. The callback requires a code and matching state. Only the original safe return path is used. Failed sign-in offers a fresh attempt, not a replay of the callback.
 
-The browser selects an allowlisted test user ID; names and organisation details
-are resolved from validated server-only JSON, not trusted from browser fields.
-The HttpOnly, SameSite=Strict authentication cookie contains only a random
-reference; the identity is held in the existing memory/Redis cache. Sign-in
-renews the reference and sign-out invalidates it. Removed users or changed
-organisation assignments invalidate affected sessions without a Redis-wide flush.
+At sign-in and renewal the same [credential builder](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/auth/credentials.js) checks the access token's RS256 signature against the discovered signing key, the discovered issuer, the importer client ID as audience and the token expiry. The profile uses `contactId` as the user identifier. `currentRelationshipId` must exactly match the first field of one relationship with a business name. That relationship supplies the selected organisation ID and name; the SBI and browser fields do not. Missing or ambiguous selection grants no access.
 
-The unlinked `/dev/identity` page requires authentication, is non-cacheable and
-only exists when test user sign-in is enabled in an allowed environment. It is
-the current sign-out location; no header control is added. Future backend calls
-must use organisation context from `request.auth.credentials`, with a separately
-agreed backend authentication and authorisation contract. An organisation ID
-alone is not proof of authority.
+**Temporary FISB-260 rule:** only in `local`, `dev` and `test`, both the discovery origin and verified issuer origin must match that environment's Trade Imports stub. A complete `organisationId:Notifier:3` entry for the selected organisation grants the internal `importer` role and scope. `3` is the active status used by the stub. Inactive, malformed and other-business roles do not qualify. `Notifier` never grants `importer-agent`. No production mapping is enabled.
+
+Home, About and all notification routes require importer scope. A signed-in person without it receives HTTP 403, not another sign-in redirect. In local, dev and test they can still visit `/dev/identity` to see their profile and original active roles for the selected organisation and sign out. Neither tokens nor session identifiers are included in the profile display. See [Routes](routes.md#defra-id-routes).
+
+Sign-out clears the local session before redirecting through Defra ID with the ID-token hint. Its return must carry matching single-use state held separately from the retired authentication session. GET cannot initiate sign-out.
+
+The frontend sends the selected organisation as `organisationId` in the [notification request body](notification-journey.md#notification-api-client). It forwards neither a JWT nor an organisation `Authorization` header. Ownership data is not evidence of permission. See [production rollout requirements](deployment.md#before-production-rollout).
 
 ## Cookies and redirects
 

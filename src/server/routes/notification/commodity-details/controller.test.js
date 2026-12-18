@@ -4,6 +4,8 @@ import { notificationsClient } from '#/server/services/notifications/client.js'
 import { getCommodities } from '#/server/services/reference-data/commodities.js'
 import {
   cookieHeader,
+  hiddenFields,
+  importerAuth as auth,
   receiveCookies
 } from '#/test-helpers/notification-journey.js'
 
@@ -51,15 +53,6 @@ const restOfWorldConsignment = {
   exportRegion: 'REST_OF_WORLD'
 }
 
-const auth = {
-  strategy: 'session',
-  credentials: {
-    userId: 'test-user-importer-north-quay',
-    role: 'importer',
-    organisationId: 'test-org-north-quay-seafood'
-  }
-}
-
 function savedNotification(id, consignment = euConsignment) {
   return {
     id,
@@ -81,18 +74,17 @@ describe('commodity details routes', () => {
       headers: { cookie: cookieHeader(jar) }
     })
     receiveCookies(jar, guidance)
-    const $ = load(guidance.payload)
-    const journeyId = $('form input[name="journeyId"]').val()
+    const payload = hiddenFields(guidance)
     const started = await server.inject({
       method: 'POST',
       url: '/notification/guidance',
       auth,
       headers: { cookie: cookieHeader(jar) },
-      payload: { crumb: $('form input[name="crumb"]').val(), journeyId }
+      payload
     })
     expect(started.statusCode).toBe(303)
     receiveCookies(jar, started)
-    return journeyId
+    return payload.journeyId
   }
 
   async function visitCommodityDetailsWithJourney(jar = {}, path = url) {

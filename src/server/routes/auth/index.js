@@ -1,6 +1,8 @@
+import Boom from '@hapi/boom'
 import Joi from 'joi'
 
 import { authController } from './controller.js'
+import { config } from '#/config/config.js'
 import { isSafeRedirect } from '#/server/common/helpers/is-safe-redirect.js'
 
 const maxReturnToLength = 2000
@@ -14,35 +16,36 @@ const signInQuery = Joi.object({
     .default('/')
 })
 
-const optionalSession = { strategy: 'session', mode: 'try' }
+function validateSignIn(request, h) {
+  // Bell redirects before Hapi's normal query validation runs.
+  if (signInQuery.validate(request.query).error) {
+    throw Boom.badRequest()
+  }
+  return h.continue
+}
 
-export const testUserAuth = {
+export const authRoutes = {
   plugin: {
-    name: 'test-user-auth-routes',
+    name: 'auth-routes',
     register(server) {
       server.route([
         {
           method: 'GET',
           path: '/auth/sign-in',
           options: {
-            auth: optionalSession,
-            validate: { query: signInQuery }
+            auth: 'defra-id',
+            ext: { onPreAuth: { method: validateSignIn } }
           },
-          handler: authController.signInPage
+          handler: (_request, h) => h.redirect('/')
         },
         {
-          method: 'POST',
-          path: '/auth/sign-in',
+          method: 'GET',
+          path: '/auth/sign-in-oidc',
           options: {
-            auth: optionalSession,
-            validate: {
-              query: signInQuery,
-              payload: Joi.object({
-                testUserId: Joi.string().allow('')
-              }).required()
-            }
+            auth: { strategy: 'defra-id', mode: 'try' },
+            ext: { onPreAuth: { method: authController.checkSignInResponse } }
           },
-          handler: authController.signIn
+          handler: authController.signInOidc
         },
         {
           method: 'POST',
@@ -55,11 +58,20 @@ export const testUserAuth = {
         },
         {
           method: 'GET',
+          path: '/auth/sign-out-oidc',
+          options: { auth: false },
+          handler: authController.signOutOidc
+        }
+      ])
+
+      if (['local', 'dev', 'test'].includes(config.get('cdpEnvironment'))) {
+        server.route({
+          method: 'GET',
           path: '/dev/identity',
           options: { auth: 'session' },
           handler: authController.identity
-        }
-      ])
+        })
+      }
     }
   }
 }

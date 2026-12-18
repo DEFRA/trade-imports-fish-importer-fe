@@ -1,6 +1,7 @@
 import * as cheerio from 'cheerio'
 import { config } from '#/config/config.js'
 import { createServer } from '#/server/server.js'
+import { providerTokens, signIn } from '#/test-helpers/defra-id.js'
 import {
   cookieHeader,
   receiveCookies
@@ -14,6 +15,8 @@ const auth = {
   strategy: 'session',
   credentials: {
     userId: 'test-importer',
+    authorisationId: 'importer-session',
+    scope: ['importer'],
     role: 'importer',
     organisationId: 'test-organisation'
   }
@@ -22,6 +25,8 @@ const agentAuth = {
   strategy: 'session',
   credentials: {
     role: 'importer-agent',
+    authorisationId: 'agent-session',
+    scope: ['importer'],
     userId: 'test-user-agent-harbourgate',
     organisationId: 'test-org-harbourgate-customs-services',
     organisationName: 'Harbourgate Customs Services Ltd'
@@ -357,7 +362,9 @@ describe('Confirming a notification', () => {
     expect(submit).not.toHaveBeenCalled()
   })
 
-  test('a checked declaration submits the displayed version and shows the saved FIS reference', async () => {
+  test('TEMPORARY FISB-260: a signed-in Notifier submits the displayed version as a direct importer and sees the FIS reference', async () => {
+    activeAuth = undefined
+    await signIn(server, jar, providerTokens())
     await startDraft()
     const page = await openDeclaration()
     const content = cheerio.load(page.payload)('main').text()
@@ -371,8 +378,8 @@ describe('Confirming a notification', () => {
       `/notification/confirmation/${record.id}`
     )
     expect(submit).toHaveBeenCalledWith({
-      organisationId: 'test-organisation',
-      acceptedByUserId: 'test-importer',
+      organisationId: 'alder',
+      acceptedByUserId: '1234567890',
       concurrencyToken: 0,
       declaration: {
         optionVersion: 'v1',

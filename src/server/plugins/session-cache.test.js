@@ -1,26 +1,20 @@
-import { load } from 'cheerio'
 import { createServer } from '#/server/server.js'
 import { config } from '#/config/config.js'
 import * as redis from '#/server/common/helpers/redis-client.js'
+import {
+  hiddenFields,
+  importerAuth as auth
+} from '#/test-helpers/notification-journey.js'
 
 describe('server-side draft session storage', () => {
   test('session cookie contains only the opaque session ID, not draft data', async () => {
     const server = await createServer()
     try {
       await server.initialize()
-      const auth = {
-        strategy: 'session',
-        credentials: {
-          userId: 'test-user-importer-north-quay',
-          role: 'importer',
-          organisationId: 'test-org-north-quay-seafood'
-        }
-      }
       const guidance = await server.inject({
         url: '/notification/guidance',
         auth
       })
-      const $ = load(guidance.payload)
       const response = await server.inject({
         method: 'POST',
         url: '/notification/guidance',
@@ -30,10 +24,7 @@ describe('server-side draft session storage', () => {
             .map((value) => value.split(';')[0])
             .join('; ')
         },
-        payload: {
-          crumb: $('form input[name="crumb"]').val(),
-          journeyId: $('form input[name="journeyId"]').val()
-        }
+        payload: hiddenFields(guidance)
       })
       const name = config.get('session.cache.name')
       expect(response.statusCode).toBe(303)
@@ -66,7 +57,6 @@ describe('Redis notification journey storage', () => {
     redisClient = {
       status: 'ready',
       get: vi.fn(),
-      set: vi.fn(),
       eval: vi.fn()
     }
     vi.spyOn(redis, 'buildRedisClient').mockReturnValue(redisClient)
@@ -87,22 +77,13 @@ describe('Redis notification journey storage', () => {
     expect(redisClient.get).toHaveBeenCalledExactlyOnceWith(key)
   })
 
-  test('migrates legacy state with the session TTL and without overwriting existing state', async () => {
+  test('returns the current draft from the Redis journey', async () => {
     const store = server.app.notificationJourneyStore
     const state = {
       current: draft,
       started: { 'previous-id': true, [draft.id]: true }
     }
 
-    await store.initialize(sessionId, draft, ['previous-id', draft.id])
-
-    expect(redisClient.set).toHaveBeenCalledExactlyOnceWith(
-      key,
-      JSON.stringify(state),
-      'PX',
-      config.get('session.cache.ttl'),
-      'NX'
-    )
     redisClient.get.mockResolvedValue(JSON.stringify(state))
     expect(await store.get(sessionId)).toEqual(draft)
     expect(redisClient.get).toHaveBeenCalledExactlyOnceWith(key)

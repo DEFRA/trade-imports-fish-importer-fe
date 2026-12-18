@@ -4,6 +4,8 @@ import { getDocumentSummary } from '#/server/services/document-summary/index.js'
 import { notificationsClient } from '#/server/services/notifications/client.js'
 import {
   cookieHeader,
+  hiddenFields,
+  importerAuth as auth,
   mockNotificationDrafts,
   receiveCookies
 } from '#/test-helpers/notification-journey.js'
@@ -18,14 +20,6 @@ vi.mock(
 )
 
 const url = '/notification/review-extracted-information'
-const auth = {
-  strategy: 'session',
-  credentials: {
-    userId: 'test-user-importer-north-quay',
-    role: 'importer',
-    organisationId: 'test-org-north-quay-seafood'
-  }
-}
 
 describe('Review extracted information route', () => {
   let server
@@ -60,17 +54,12 @@ describe('Review extracted information route', () => {
       headers: { cookie: cookieHeader(jar) }
     })
     receiveCookies(jar, guidance)
-    const $guidance = load(guidance.payload)
-    const journeyId = $guidance('form input[name="journeyId"]').val()
     const started = await server.inject({
       method: 'POST',
       url: '/notification/guidance',
       auth,
       headers: { cookie: cookieHeader(jar) },
-      payload: {
-        crumb: $guidance('form input[name="crumb"]').val(),
-        journeyId
-      }
+      payload: hiddenFields(guidance)
     })
     expect(started.statusCode).toBe(303)
     receiveCookies(jar, started)

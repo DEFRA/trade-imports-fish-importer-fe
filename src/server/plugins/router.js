@@ -3,7 +3,7 @@ import inert from '@hapi/inert'
 import { home } from '../routes/home/index.js'
 import { about } from '../routes/about/index.js'
 import { guidance } from '../routes/notification/guidance/index.js'
-import { testUserAuth } from '../routes/auth/index.js'
+import { authRoutes } from '../routes/auth/index.js'
 import { consignmentDetails } from '../routes/notification/consignment-details/index.js'
 import { declaration } from '../routes/notification/declaration/index.js'
 import { health } from '../routes/health/index.js'
@@ -26,6 +26,7 @@ export const router = {
 
       // Application specific routes, add your own routes here
       await server.register([
+        authRoutes,
         home,
         about,
         guidance,
@@ -35,10 +36,6 @@ export const router = {
         reviewExtractedInformation,
         declaration
       ])
-
-      if (config.get('auth.testUserSignInEnabled')) {
-        await server.register(testUserAuth)
-      }
 
       // Static assets
       if (!config.get('isProduction') && !config.get('isTest')) {

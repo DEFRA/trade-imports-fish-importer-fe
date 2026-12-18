@@ -1,94 +1,17 @@
-version: '3.4'
 services:
-  floci:
-    image: hectorvent/floci:latest-aws
+  defra-id-stub:
+    image: defradigital/trade-imports-defra-id-stub:0.34.0
     ports:
-      - '4566:4566'
-    env_file:
-      - 'compose/aws.env'
+      - '3007:3007'
     environment:
-      FLOCI_DEFAULT_REGION: eu-west-2
-    volumes:
-      - ./compose/floci/start.d:/etc/floci/init/start.d:ro
-    networks:
-      - cdp-tenant
-
-  redis:
-    image: redis:7.2.3-alpine3.18
-    ports:
-      - '6379:6379'
-    networks:
-      - cdp-tenant
-
-  mongodb:
-    image: mongo:7.0.28
-    networks:
-      - cdp-tenant
-    ports:
-      - '27017:27017'
-    volumes:
-      - ./compose/mongo:/docker-entrypoint-initdb.d:ro
-      - mongodb-data:/data
+      PORT: 3007
+      ENVIRONMENT: local
+      SECURE_COOKIE: 'false'
+      AUTH_MODE: mock
+      AUTH_PASSWORD: ${DEFRA_ID_STUB_PASSWORD:?Set DEFRA_ID_STUB_PASSWORD in your shell or .env}
+      WELL_KNOWN_API_HOST_OVERRIDE: http://localhost:3007
     healthcheck:
-      test: ["CMD", "mongosh", "--eval", "db.hello().ok"]
-      interval: 10s
+      test: ['CMD', 'curl', '-f', 'http://localhost:3007/health']
+      interval: 5s
       timeout: 5s
-      retries: 3
-      start_period: 30s
-
-  ################################################################################
-
-  your-frontend:
-    build: ./
-    ports:
-      - '3000:3000'
-    links:
-      - 'floci:floci'
-      - 'redis:redis'
-    depends_on:
-      floci:
-        condition: service_healthy
-      redis:
-        condition: service_started
-    env_file:
-      - 'compose/aws.env'
-    environment:
-      PORT: 3000
-      NODE_ENV: production
-      REDIS_HOST: redis
-      LOG_FORMAT: pino-pretty
-      SESSION_COOKIE_SECURE: false
-      USE_SINGLE_INSTANCE_CACHE: true
-      REDIS_TLS: false
-    networks:
-      - cdp-tenant
-
-  # your-backend:
-  #   image: defradigital/your-backend:${YOUR_BACKEND_VERSION:-latest}
-  #   ports:
-  #     - '3555:3555'
-  #   links:
-  #     - 'foci:floci'
-  #     - 'mongodb:mongodb'
-  #   depends_on:
-  #     floci:
-  #       condition: service_healthy
-  #     mongodb:
-  #       condition: service_started
-  #   env_file:
-  #     - 'compose/aws.env'
-  #   environment:
-  #     PORT: 3001
-  #     NODE_ENV: development
-  #     MONGO_URI: mongodb://mongodb:27017/
-  #   networks:
-  #     - cdp-tenant
-
-################################################################################
-
-volumes:
-  mongodb-data:
-
-networks:
-  cdp-tenant:
-    driver: bridge
+      retries: 12

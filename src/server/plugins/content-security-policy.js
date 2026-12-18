@@ -1,10 +1,7 @@
 import Blankie from 'blankie'
+import { config } from '#/config/config.js'
 
-/**
- * Manage content security policies.
- * @satisfies {import('@hapi/hapi').Plugin}
- */
-const contentSecurityPolicy = {
+const contentSecurityPolicy = () => ({
   plugin: Blankie,
   options: {
     defaultSrc: ['self'],
@@ -30,10 +27,10 @@ const contentSecurityPolicy = {
     ],
     styleSrc: ['self'],
     frameAncestors: ['none'],
-    formAction: ['self'],
+    formAction: ['self', new URL(config.get('defraId.wellKnownUrl')).origin],
     manifestSrc: ['self'],
     generateNonces: true
   }
-}
+})
 
 export { contentSecurityPolicy }

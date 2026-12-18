@@ -1,91 +1,120 @@
 import { randomUUID } from 'node:crypto'
-
+import Boom from '@hapi/boom'
+import { config } from '#/config/config.js'
+import { withAuthCache } from '#/server/auth/session.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
-import {
-  findTestUser,
-  getTestUsers,
-  testUserRoleLabels
-} from '#/server/common/helpers/test-users.js'
+import { isSafeRedirect } from '#/server/common/helpers/is-safe-redirect.js'
 
-const cacheControlHeader = 'Cache-Control'
-
-function signInPage(request, h, errorMessage) {
-  const heading = 'Test user sign-in'
+function retrySignIn(request, h) {
+  request.server.logger.warn('Defra ID sign-in could not be verified')
   return h
-    .view('auth/sign-in', {
-      pageTitle: errorMessage ? `Error: ${heading}` : heading,
-      heading,
-      signInUrl: `/auth/sign-in?returnTo=${encodeURIComponent(request.query.returnTo)}`,
-      testUsers: getTestUsers().map((user) => ({
-        value: user.userId,
-        text: user.name,
-        hint: {
-          text: `${testUserRoleLabels[user.role]} - ${user.organisationName}`
-        }
-      })),
-      error: errorMessage ? { text: errorMessage } : undefined
+    .view('auth/retry', {
+      pageTitle: 'We could not sign you in',
+      // An incomplete callback is rejected before Crumb's onPostAuth hook.
+      crumb:
+        request.state.crumb ?? request.server.plugins.crumb.generate(request, h)
     })
-    .header(cacheControlHeader, 'no-store')
+    .code(statusCodes.unauthorized)
+    .header('Referrer-Policy', 'no-referrer')
 }
 
 export const authController = {
-  signInPage,
-
-  async signIn(request, h) {
-    const user = findTestUser(request.payload.testUserId)
-    if (!user) {
-      return signInPage(request, h, 'Select a test user').code(
-        statusCodes.badRequest
-      )
+  checkSignInResponse(request, h) {
+    const cookie = `${config.get('auth.cookieName')}_oidc`
+    const { code, state, error } = request.query
+    // Without a code or the original cookie Bell would start or replay sign-in.
+    if (
+      error ||
+      typeof code !== 'string' ||
+      !code ||
+      !state ||
+      state !== request.state[cookie]?.nonce
+    ) {
+      h.unstate(cookie)
+      return retrySignIn(request, h).takeover()
     }
+    return h.continue
+  },
 
-    const previousSessionId = request.auth.credentials?.sessionId
+  async signInOidc(request, h) {
+    if (!request.auth.isAuthenticated) {
+      return retrySignIn(request, h)
+    }
+    const { query, profile } = request.auth.credentials
+    const previousId = request.state[config.get('auth.cookieName')]?.sessionId
     const sessionId = randomUUID()
-    await request.server.app.authCache.set(sessionId, {
-      sessionId,
-      ...user,
-      identitySource: 'test-user'
+    const sessionExpiresAt = Date.now() + config.get('session.cache.ttl')
+    await withAuthCache(request, async (cache) => {
+      await cache.set(sessionId, {
+        ...profile,
+        sessionId,
+        sessionExpiresAt,
+        authorisationId: sessionId
+      })
+      if (previousId) {
+        await cache.drop(previousId)
+      }
     })
-
-    if (previousSessionId) {
-      await request.server.app.authCache.drop(previousSessionId)
-    }
-
+    request.yar.reset()
     request.cookieAuth.set({ sessionId })
     return h
-      .redirect(request.query.returnTo)
+      .redirect(isSafeRedirect(query.returnTo) ? query.returnTo : '/')
       .code(statusCodes.seeOther)
-      .header(cacheControlHeader, 'no-store')
+      .header('Referrer-Policy', 'no-referrer')
+      .header('Cache-Control', 'no-store')
   },
 
   async signOut(request, h) {
-    await request.server.app.authCache.drop(request.auth.credentials.sessionId)
+    const { defraId } = request.server.app
+    const { sessionId, idToken } = request.auth.credentials
+    await withAuthCache(request, (cache) => cache.drop(sessionId))
     request.cookieAuth.clear()
+    request.yar.reset()
+
+    const state = randomUUID()
+    request.yar.set('signOutState', state)
+    const url = new URL(defraId.end_session_endpoint)
+    url.searchParams.set(
+      'post_logout_redirect_uri',
+      config.get('defraId.signOutRedirectUrl')
+    )
+    url.searchParams.set('id_token_hint', idToken)
+    url.searchParams.set('state', state)
+    return h
+      .redirect(url.href)
+      .code(statusCodes.seeOther)
+      .header('Cache-Control', 'no-store')
+  },
+
+  signOutOidc(request, h) {
+    const expected = request.yar.get('signOutState', true)
+    if (!expected || request.query.state !== expected) {
+      throw Boom.badRequest('Invalid Defra ID sign-out return')
+    }
     return h
       .redirect('/')
       .code(statusCodes.seeOther)
-      .header(cacheControlHeader, 'no-store')
+      .header('Referrer-Policy', 'no-referrer')
+      .header('Cache-Control', 'no-store')
   },
 
   identity(request, h) {
     const {
       userId,
       name,
-      role,
+      roles,
       organisationId,
       organisationName,
       identitySource
     } = request.auth.credentials
-    return h
-      .view('auth/identity', {
-        pageTitle: 'Test user sign-in identity',
-        userId,
-        name,
-        role: testUserRoleLabels[role],
-        organisationId,
-        organisationName,
-        identitySource
-      })
-      .header(cacheControlHeader, 'no-store')
+    return h.view('auth/identity', {
+      pageTitle: 'Your Defra ID details',
+      userId,
+      name,
+      roles: roles.join(', ') || 'None',
+      organisationId,
+      organisationName,
+      identitySource
+    })
   }
 }

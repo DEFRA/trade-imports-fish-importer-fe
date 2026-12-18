@@ -3,6 +3,7 @@ import hapiPino from 'hapi-pino'
 import { loggerOptions } from './logger-options.js'
 
 const pathToIgnore = (_, request) =>
+  request.path.startsWith('/auth/') ||
   request.path.startsWith('/public') ||
   request.path === '/health' ||
   request.path === '/favicon.ico'

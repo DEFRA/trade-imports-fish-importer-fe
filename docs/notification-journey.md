@@ -8,6 +8,8 @@ The document summary uses a full-width table with wrapping filenames rather than
 
 ## Route guarding
 
+All notification routes, including guidance, require [importer access](security.md#authentication) for the selected Defra ID organisation. Authentication and journey prerequisites are separate. After sign-in, the original GET still has to pass the guard. An unauthenticated POST returns HTTP 401 and is never replayed.
+
 Transport, consignment, commodity, review extracted information, declaration and confirmation routes use the shared [notification journey guard](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/guard.js) through Hapi's route-level `onPostAuth` extension. It runs on GET and POST after session loading, authentication and CSRF checks, but before form validation and the page handler.
 
 The guard factory accepts these options, all defaulting to `false`:
@@ -59,7 +61,8 @@ The card's **Change** link opens Consignment details with a fixed `from=review` 
 - Sections: Before you start, Documents you need, What happens when you upload your documents, Check the information carefully, and Related content.
 - Two expandable details panels cover "Help with required documents" and "Help with additional documents". They come from the [document help partial](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/common/templates/partials/notification-document-help.njk).
 - A "Back" link returns to `/`, and a related-content aside lists four guidance links.
-- Viewing guidance does not start a journey. "Start now" submits a CSRF-protected `POST /notification/guidance`, starts a distinct browser journey and redirects to `/notification/transport-details`. Repeating the same Start request does not create another journey; a later Start from a newly loaded guidance page does.
+- Viewing guidance does not start a journey. "Start now" submits a CSRF-protected `POST /notification/guidance`, starts a distinct journey and redirects to `/notification/transport-details`. Repeating the same Start request does not create another journey; a later Start from a newly loaded guidance page does.
+- The hidden `proof` is an HMAC-SHA256 over a Start-specific label, the signed-in journey key and the new `journeyId`, using the session cookie password. An earlier session's Start form redirects to guidance without opening a draft, even if submitted with a current crumb.
 
 ## Transport details page
 
@@ -110,10 +113,10 @@ The draft service saves the selected value as `notification.transport.mode`. Whe
 
 ## Draft session
 
-[`draft-session.js`](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/services/notifications/draft-session.js) uses the browser's opaque Yar session ID to access a separate journey store (see [Sessions and caching](sessions-and-caching.md)). The store holds the current journey ID and organisation, plus used Start IDs. Start registration and replacement are atomic across instances sharing Redis, so overlapping Starts cannot lose a used ID or reactivate an older journey on retry while the journey session is valid. Existing Yar `notificationDraft` and `notificationStartedJourneys` entries are migrated on first access.
+[`draft-session.js`](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/services/notifications/draft-session.js) keys the journey by both the signed-in session's authorisation ID and the browser's opaque Yar ID. The authorisation ID starts with the new sign-in reference and changes if [token renewal](sessions-and-caching.md#token-renewal) changes the person, business or permission. A browser cookie alone cannot identify an open draft. Earlier browser-only journeys are not migrated.
 
-- The [journey store](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/services/notifications/journey-store.js) is created in `server.js` with the session cache TTL. With Redis, state is stored as JSON under the key `notification-journey:{sessionId}` with that TTL in milliseconds. Otherwise it is held in an in-process map whose entries expire after the same TTL.
-- Migrating existing Yar values (`initialize`) only writes when no store state exists (Redis `SET ... NX`). `start` returns `false` without changing state if the journey ID was already used, so repeated Starts are idempotent; with Redis it runs as a single Lua script, and the in-process fallback does the same check in one synchronous step.
+- The [journey store](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/services/notifications/journey-store.js) holds the current journey ID and organisation, plus used Start IDs. With Redis, state is stored as JSON under `notification-journey:{authorisationId}:{yarId}` with the session cache TTL in milliseconds. Otherwise it is held in an in-process map with the same TTL.
+- `start` returns `false` without changing state if the journey ID was already used. Registering a Start and replacing the current draft are atomic: a single Lua script in Redis or one synchronous step in memory. Overlapping Starts cannot lose a used ID or reactivate an older journey on retry while the journey session is valid.
 - Viewing guidance establishes an opaque browser session, but only Start reserves a journey UUID (`saved: false`). No backend notification is persisted until the first valid Transport details save. `loadDraft` looks up an existing notification through the API client.
 - `loadSavedDraft` never starts a journey. It returns `null` when there is no session draft or when an unsaved session draft is not found on the backend; a saved draft missing from the backend still fails explicitly.
 - `saveDraft` looks up the notification first. If found, it remembers it in the saved-draft cache before attempting PATCH, including when recovering a creation whose response was lost. The submitted selection can differ from the recovered mode.
@@ -122,9 +125,9 @@ The draft service saves the selected value as `notification.transport.mode`. Whe
 - `saveDraft` throws if there is no active journey ("No active notification journey").
 - On a valid consignment POST, the guard loads and checks the saved notification once. `saveConsignmentDetails` uses that notification's ID to PATCH only the submitted arrival and export details, without another GET or session lookup. It checks the returned reference against the one the guard read. If the PATCH fails, the request fails; it never creates a replacement notification.
 - Errors are thrown if the notification belongs to a different organisation, the reference differs from the one in the session or saved-draft cache (on load or save) or changes during an update, or a previously saved draft cannot be found.
-- The organisation ID comes from the signed-in user's credentials (`request.auth.credentials.organisationId`). An error is thrown if there is none.
+- The owning organisation for a direct importer is the selected Defra ID organisation (`request.auth.credentials.organisationId`), never a submitted form value. An error is thrown if there is none.
 - A session draft started under a different organisation is ignored. Transport details redirects to guidance until the new organisation explicitly starts its own journey.
-- Signing out does not clear the browser journey session. A same-organisation user can continue its current journey after signing back in while the session is valid.
+- Signing out or reaching the application session timeout ends the link to the open draft. A new sign-in starts without a draft, even for the same person and business. An old Consignment details link then redirects to guidance. Old Start and Save forms cannot reopen or update the previous notification. Other browsers and saved records are unaffected.
 - Starting another journey replaces the browser's current journey, not the previously persisted notification. Earlier saved drafts remain in the backend but there is no dashboard or route to discover and resume them in this increment. Opening Transport details in another tab without starting again uses the current journey; saving a form from before a later Start does not write to the new one.
 - A failed PATCH after recovery leaves the recovered draft in the saved-draft cache. If a later GET cannot find it, the service fails explicitly rather than recreating it.
 - Backend creation replays return the original creation representation, which can differ from the current mode after updates. Returning to transport details reads the current state through GET; it does not use a creation replay to restore the selected choice. No original-mode session field or additional recovery state machine is used.
@@ -159,7 +162,7 @@ The draft service saves the selected value as `notification.transport.mode`. Whe
 | `update`  | `PATCH /notifications/{id}`       | 200 accepted; transport, consignment and commodity details are sent separately. |
 | `submit`  | `POST /notifications/{id}/submit` | Submits the active draft once the importer or agent accepts the declaration.    |
 
-Each write sends `Content-Type: application/json`. On an agent's first save, creation includes `createdBy` with the signed-in user's ID and `actingAs: AGENT`; later PATCH requests do not change it. A transport patch is:
+Each write sends `Content-Type: application/json` with `organisationId` in the body. The frontend does not send a Defra ID token or an organisation `Authorization` header. The [temporary stub role](security.md#authentication) submits as a direct importer. On an agent's first save, creation includes `createdBy` with the signed-in user's ID and `actingAs: AGENT`; later PATCH requests do not change it. A transport patch is:
 
 ```json
 {
@@ -260,6 +263,7 @@ The [draft service](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 200         | `{"success":true,"redirectUrl":"/notification/review-extracted-information"}`: the save was confirmed and the browser navigates to review.        |
 | 400         | `{"message":"Check the commodity details and try again."}`: validation failed and the handler did not attempt to save.                            |
+| 401         | No valid session. The [commodity client](client-assets.md#commodity-details-module) starts sign-in without replaying the save.                    |
 | 409         | A `message` describing the draft conflict.                                                                                                        |
 | 500         | `{"message":"We could not confirm that your commodity details were saved. Try again later."}`: the handler could not attempt or confirm the save. |
 
@@ -268,6 +272,8 @@ If reference data is unavailable during POST, the handler returns 500 **without*
 In `src/server/routes/notification/commodity-details/`, `validation.test.js` checks submission rules, reference membership and canonical values. `controller.test.js` checks rendering, redirects, saves and errors through `server.inject()` with reference data and the notification API client mocked.
 
 ## Validation boundaries and release dependency
+
+[Defra ID session tests](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/auth/session.test.js) exercise sign-in, renewal, expiry, sign-out and stale forms through HTTP routes. Signed fixture tokens and mocked provider requests let these tests check the selected organisation, tracing and idempotency on outgoing notification requests without using live credentials.
 
 The existing [API-client tests](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/services/notifications/client.test.js) mock fetch. [Draft-session tests](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/services/notifications/draft-session.test.js) mock the API client, while the [transport-route tests](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/transport-details/controller.test.js) and [consignment-route tests](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/consignment-details/controller.test.js) exercise the real frontend through `server.inject()` with that client mocked. The [arrival-validation tests](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/consignment-details/validation.test.js) cover form validation and API formatting; [transport-model tests](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/notification/transport-details/model.test.js) exercise transport form presentation. These tests cover the frontend contract and recovery safeguards; they do not prove compatibility with a running backend or backend timestamp refresh behaviour. Real frontend-backend checks must be reported separately.
 
