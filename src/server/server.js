@@ -1,4 +1,4 @@
-import path from 'path'
+import path from 'node:path'
 import hapi from '@hapi/hapi'
 import Scooter from '@hapi/scooter'
 
@@ -18,6 +18,7 @@ import { cookieConsent } from '#/server/plugins/cookie-consent.js'
 import { csrf } from '#/server/plugins/csrf.js'
 import { authentication } from '#/server/plugins/authentication.js'
 import { createJourneyStore } from './services/notifications/journey-store.js'
+import { createUploadStore } from './services/supporting-documents/upload-store.js'
 
 export async function createServer() {
   const cacheType = config.get('session.cache.engine')
@@ -74,18 +75,28 @@ export async function createServer() {
     router // Register all the controllers/routes defined in src/server/router.js
   ])
 
-  server.app.savedNotificationDrafts = server.cache({
-    cache: config.get('session.cache.name'),
-    segment: 'saved-notification-drafts',
-    expiresIn: config.get('session.cache.ttl')
-  })
-  server.app.notificationJourneyStore = createJourneyStore(
-    config.get('session.cache.ttl'),
-    // Catbox attaches the Redis client when Hapi initializes its caches.
-    cacheType === 'redis' ? () => cacheEngine.client : undefined
-  )
-
+  configureDraftStores(server, cacheType, cacheEngine)
   server.ext('onPreResponse', catchAll)
 
   return server
+}
+
+function configureDraftStores(server, cacheType, cacheEngine) {
+  const cacheTtl = config.get('session.cache.ttl')
+  server.app.savedNotificationDrafts = server.cache({
+    cache: config.get('session.cache.name'),
+    segment: 'saved-notification-drafts',
+    expiresIn: cacheTtl
+  })
+  // Catbox attaches the Redis client when Hapi initializes its caches.
+  const redisClient =
+    cacheType === 'redis' ? () => cacheEngine.client : undefined
+  server.app.supportingDocumentUploads = createUploadStore(
+    cacheTtl,
+    redisClient
+  )
+  server.app.notificationJourneyStore = createJourneyStore(
+    cacheTtl,
+    redisClient
+  )
 }

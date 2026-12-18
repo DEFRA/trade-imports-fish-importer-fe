@@ -150,6 +150,59 @@ describe('commodity reference data', () => {
     }
   )
 
+  test.each([
+    [
+      'duplicate commodity codes',
+      [
+        { code: '03021400', name: 'Salmon', species: [] },
+        { code: ' 03021400 ', name: 'Other salmon', species: [] }
+      ],
+      'Duplicate commodity code in reference data'
+    ],
+    [
+      'a commodity without a name',
+      [{ code: '03021400', name: ' ', species: [] }],
+      'Invalid commodity reference data'
+    ],
+    [
+      'a commodity without a species list',
+      [{ code: '03021400', name: 'Salmon' }],
+      'Invalid commodity reference data'
+    ]
+  ])('rejects reference data with %s', async (_label, data, message) => {
+    const getCommodities = await loadCommodityService('prod')
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(data)))
+
+    await expect(getCommodities(logger)).rejects.toThrow(message)
+  })
+
+  test('rejects an unsuccessful API response and releases its body', async () => {
+    const getCommodities = await loadCommodityService('prod')
+    const cancel = vi.fn()
+    const body = new ReadableStream({ cancel })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(new Response(body, { status: 503 }))
+    )
+
+    await expect(getCommodities(logger)).rejects.toThrow(
+      'Reference data API returned 503'
+    )
+    expect(cancel).toHaveBeenCalled()
+  })
+
+  test('rejects an unsuccessful API response without a body', async () => {
+    const getCommodities = await loadCommodityService('prod')
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(new Response(null, { status: 500 }))
+    )
+
+    await expect(getCommodities(logger)).rejects.toThrow(
+      'Reference data API returned 500'
+    )
+  })
+
   test('rejects indistinguishable species names in the same commodity', async () => {
     const getCommodities = await loadCommodityService('prod')
     vi.stubGlobal(

@@ -8,6 +8,7 @@ const dirname = path.dirname(fileURLToPath(import.meta.url))
 
 const fourHoursMs = 14400000
 const oneWeekMs = 604800000
+const oneYearMs = 31536000000
 
 const isProduction = process.env.NODE_ENV === 'production'
 const isTest = process.env.NODE_ENV === 'test'
@@ -82,6 +83,30 @@ export const config = convict({
     format: 'url',
     default: defaultNotificationApiUrl(),
     env: 'NOTIFICATION_API_URL'
+  },
+  cdpUploaderUrl: {
+    doc: 'Base URL for the CDP Uploader',
+    format: String,
+    default: '',
+    env: 'CDP_UPLOADER_URL'
+  },
+  cdpDocumentsBucket: {
+    doc: 'S3 bucket used by the CDP Uploader',
+    format: String,
+    default: '',
+    env: 'CDP_DOCUMENTS_BUCKET'
+  },
+  cdpUploaderMaxFileSize: {
+    doc: 'Maximum supporting document size in bytes',
+    format: 'nat',
+    default: 10000000,
+    env: 'CDP_UPLOADER_MAX_FILE_SIZE'
+  },
+  uploadMaxFilesPerSelection: {
+    doc: 'Maximum number of supporting documents in one selection',
+    format: 'nat',
+    default: 20,
+    env: 'UPLOAD_MAX_FILES_PER_SELECTION'
   },
   referenceDataApiUrl: {
     doc: 'Base URL for the commodity reference data API',
@@ -306,7 +331,7 @@ export const config = convict({
       ttl: {
         doc: 'Cookie time-to-live in milliseconds (1 year)',
         format: 'nat',
-        default: 1000 * 60 * 60 * 24 * 365
+        default: oneYearMs
       }
     }
   },

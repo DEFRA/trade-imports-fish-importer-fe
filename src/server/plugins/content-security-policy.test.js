@@ -1,14 +1,19 @@
+import { config } from '#/config/config.js'
+import { getUploadFormCspOptions } from '#/server/plugins/content-security-policy.js'
 import { createServer } from '#/server/server.js'
 
 describe('#contentSecurityPolicy', () => {
   let server
+  const originalUploaderUrl = config.get('cdpUploaderUrl')
 
   beforeAll(async () => {
+    config.set('cdpUploaderUrl', 'https://uploader.example.test')
     server = await createServer()
     await server.initialize()
   })
 
   afterAll(async () => {
+    config.set('cdpUploaderUrl', originalUploaderUrl)
     await server.stop({ timeout: 0 })
   })
 
@@ -19,6 +24,34 @@ describe('#contentSecurityPolicy', () => {
       url: '/cookies'
     })
 
-    expect(resp.headers['content-security-policy']).toBeDefined()
+    expect(resp.headers['content-security-policy'].split(';')).toContain(
+      "form-action 'self'"
+    )
+  })
+
+  describe('upload form policy', () => {
+    const originalEnvironment = config.get('cdpEnvironment')
+
+    afterEach(() => {
+      config.set('cdpEnvironment', originalEnvironment)
+    })
+
+    test('allows forms to post to the local uploader origin', () => {
+      config.set('cdpEnvironment', 'local')
+
+      expect(getUploadFormCspOptions().formAction).toEqual([
+        'self',
+        'https://uploader.example.test'
+      ])
+    })
+
+    test.each(['dev', 'test', 'perf-test', 'prod'])(
+      'keeps forms on the same origin in %s, where CDP routes uploads through this host',
+      (environment) => {
+        config.set('cdpEnvironment', environment)
+
+        expect(getUploadFormCspOptions().formAction).toEqual(['self'])
+      }
+    )
   })
 })
