@@ -1,15 +1,8 @@
 import { notificationsClient } from './client.js'
+import { organisationOf } from './organisation.js'
 
 const sessionKey = 'notificationDraft'
 const startedKey = 'notificationStartedJourneys'
-
-function organisationOf(request) {
-  const organisationId = request.auth?.credentials?.organisationId
-  if (typeof organisationId !== 'string' || !organisationId) {
-    throw new Error('No signed-in importer organisation')
-  }
-  return organisationId
-}
 
 async function journeyStore(request) {
   const store = request.server.app.notificationJourneyStore

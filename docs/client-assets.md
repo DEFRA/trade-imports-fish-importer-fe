@@ -1,6 +1,6 @@
 # Client assets
 
-The browser entry point, `src/client/javascripts/application.js`, initializes the cookie-consent client module, the CHED reference module, the [commodity details module](#commodity-details-module) and the GOV.UK Button, Checkboxes, ErrorSummary, Radios and SkipLink components. The cookie behavior is documented in [Cookie consent](cookie-consent.md).
+The browser entry point, `src/client/javascripts/application.js`, initializes the cookie-consent, CHED reference, [commodity details](#commodity-details-module) and [submitted receipt](#submitted-receipt) modules and the GOV.UK Button, Checkboxes, ErrorSummary, Radios and SkipLink components. The cookie behavior is documented in [Cookie consent](cookie-consent.md).
 
 ## CHED reference module
 
@@ -32,6 +32,14 @@ If the request follows a redirect, the browser navigates to the destination inst
 The script focuses the error summary and adds `Error:` to the page title when it displays errors. Each invalid control is marked and linked via `aria-describedby` to its own inline error message, which appears immediately below its field label and matches its entry in the error summary. Clearing the errors removes the title prefix.
 
 See the [notification journey](notification-journey.md#validating-and-saving-selections) for server validation and save responses. The client modules and their matching tests are in `src/client/javascripts/commodity-details/`. `application.js` imports and calls `initCommodityDetails()` from `index.js`. `commodity-picker.js` and `species-picker.js` handle selection and keyboard interaction, `dom.js` provides shared element and listbox helpers, `rows.js` validates and groups the entries, `errors.js` displays validation and save errors, and `submit.js` sends the request. Shared DOM fixtures for the tests are in `test-helpers/commodity-details-dom.js`. `index.test.js` covers the wiring between them, including repeat-submit prevention.
+
+## Submitted receipt
+
+The [confirmation page](notification-journey.md#submitted-receipt) uses the standard GOV.UK main wrapper spacing within the shared Beta layout. The Goods label shows the commodity code and species counts on consecutive lines, without an extra gap. The server renders the first two species rows across all commodity groups and puts any additional rows in a native GOV.UK Details disclosure. Both tables use the same column widths and can scroll within their labelled regions on narrow screens. No JavaScript is needed to show or hide goods.
+
+The server renders every document reference. The receipt script measures the references when fonts are ready and when the available width changes. Each list shows as many whole, comma-separated references as fit on the first line, without a trailing comma. Lists with fewer than two references, or browsers without `ResizeObserver`, are left unchanged. A disclosure button appears only when there are more references to show. If remeasuring after fonts load fails, the error is logged to the browser console. It names the list it controls and exposes its expanded state. Without JavaScript, the page shows every reference without a disclosure.
+
+**Save** and **print this page** both open the browser's print dialog. Printing or saving a PDF includes every goods row and reference, with the example notice but without the page actions. Without JavaScript, the page explains how to use the browser's print option. Receipt route tests cover the rendered content. Check keyboard operation, narrow layouts, print preview and the JavaScript-disabled receipt manually.
 
 ## Build
 
