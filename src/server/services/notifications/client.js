@@ -410,6 +410,14 @@ async function throwResponseError(response, operation) {
   )
 }
 
+function expectsSubmittedNotification(operation, result) {
+  return (
+    operation === 'submit' ||
+    operation === 'receipt' ||
+    (operation === 'find' && result?.status === 'SUBMITTED')
+  )
+}
+
 async function send(request, id, operation, payload) {
   const response = await fetch(
     new URL(notificationPath(id, operation), config.get('notificationApiUrl')),
@@ -432,10 +440,7 @@ async function send(request, id, operation, payload) {
   }
 
   const result = await response.json()
-  const expectsSubmission =
-    operation === 'submit' ||
-    operation === 'receipt' ||
-    (operation === 'find' && result?.status === 'SUBMITTED')
+  const expectsSubmission = expectsSubmittedNotification(operation, result)
   const schema = expectsSubmission
     ? submittedNotificationSchema
     : draftNotificationSchema

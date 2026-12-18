@@ -32,7 +32,7 @@ The router registers these submission routes in every environment:
 | POST   | `/notification/declaration`              | Validates consent and submits the version covered by the form.                          |
 | GET    | `/notification/confirmation/{journeyId}` | Displays the organisation's submitted receipt by ID, independently of the active draft. |
 
-Only an importer may make the declaration. An importer or importer agent in the submitting organisation may read the [submitted receipt](notification-journey.md#submitted-receipt).
+An importer or importer agent may make the declaration. An importer or importer agent in the submitting organisation may read the [submitted receipt](notification-journey.md#submitted-receipt).
 
 When `TEST_USER_SIGN_IN_ENABLED` is true, the router also registers the [test user auth routes](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/auth/index.js):
 
