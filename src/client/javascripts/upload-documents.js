@@ -1,4 +1,11 @@
 import { formatUkDateTime } from '#/common/uk-date-time.js'
+import {
+  announceChanges,
+  announceReturnedFailures,
+  displayedStatuses,
+  progressSelector,
+  statusChanges
+} from './upload-documents/announcements.js'
 import { initStatusPolling, loadResults } from './upload-documents/polling.js'
 
 const uploadTableSelector = '[data-upload-table]'
@@ -44,7 +51,7 @@ function describeWithError(control) {
 
 // A disabled selector cannot take focus, so its error links to the section heading instead.
 function selectorErrorHref(input) {
-  return input.disabled ? documentsToUploadSelector : fileSelectorHref
+  return !input || input.disabled ? documentsToUploadSelector : fileSelectorHref
 }
 
 // Matches the file upload component's own inline error on the selector inside root.
@@ -109,14 +116,14 @@ function showTable(root, table) {
   root.querySelector('[data-uploaded-documents]').hidden = false
 }
 
-function initUploadOnSelection(transfer) {
+function initUploadOnSelection(transfer, initErrorSummary) {
   const upload = document.querySelector(uploadSelector)
   const input = upload?.querySelector('input[type="file"]')
   const form = input?.form
   const submitButton = document.querySelector('[data-upload-submit]')
   const instruction = document.querySelector('#upload-on-selection-hint')
   const startedAtField = document.querySelector('[data-upload-started-at]')
-  const progress = document.querySelector('[data-upload-progress]')
+  const progress = document.querySelector(progressSelector)
   const template = document.querySelector('[data-upload-preview]')
   if (
     !input ||
@@ -139,6 +146,15 @@ function initUploadOnSelection(transfer) {
   input.addEventListener('change', () => {
     const files = Array.from(input.files)
     if (transfer.active || files.length === 0) {
+      return
+    }
+    // FISB-79 refuses the whole selection before anything is sent to the uploader.
+    if (files.length > Number(form.dataset.uploadMaxFiles)) {
+      input.value = ''
+      showUploadingError(
+        form.dataset.uploadSelectionLimitMessage,
+        initErrorSummary
+      )
       return
     }
     const table = document.querySelector(uploadTableSelector)
@@ -231,25 +247,6 @@ function initSorting(sort) {
   }
 }
 
-function displayedStatuses(container) {
-  return new Map(
-    [...container.querySelectorAll('[data-file-key]')].map((cell) => [
-      cell.dataset.fileKey,
-      { name: cell.textContent.trim(), status: cell.dataset.fileStatus }
-    ])
-  )
-}
-
-function statusChanges(before, after) {
-  return [...after]
-    .filter(([key, { status }]) =>
-      before.has(key)
-        ? before.get(key).status !== status
-        : status !== 'Uploading'
-    )
-    .map(([, { name, status }]) => `${name}: ${status}.`)
-}
-
 function focusFirst(...candidates) {
   const target = candidates.find(
     (element) =>
@@ -273,7 +270,7 @@ function updatePicker(form, nextForm) {
   }
 }
 
-function refreshSelector(page, transfer, initFileUpload, focused) {
+function refreshSelector(page, transfer, components, focused) {
   const form = document.querySelector(fileInputSelector)?.form
   const nextForm = page.querySelector(fileInputSelector)?.form
   if (form && nextForm) {
@@ -281,11 +278,11 @@ function refreshSelector(page, transfer, initFileUpload, focused) {
     return
   }
   if (form || nextForm) {
-    replaceSelector(page, transfer, initFileUpload, focused, nextForm)
+    replaceSelector(page, transfer, components, focused, nextForm)
   }
 }
 
-function replaceSelector(page, transfer, initFileUpload, focused, nextForm) {
+function replaceSelector(page, transfer, components, focused, nextForm) {
   const current = document.querySelector('#upload-selector')
   const next = page.querySelector('#upload-selector')
   if (!current || !next) {
@@ -295,11 +292,11 @@ function replaceSelector(page, transfer, initFileUpload, focused, nextForm) {
   const inlineError = current.querySelector(`#${fileSelectorErrorId}`)
   current.replaceWith(next)
   if (nextForm) {
-    initUploadOnSelection(transfer)
+    initUploadOnSelection(transfer, components.initErrorSummary)
   }
   // A selector without a form is the disabled one shown while uploads are unavailable.
   if (next.querySelector(fileInputSelector)) {
-    initFileUpload(next)
+    components.initFileUpload(next)
     keepSelectorError(next, inlineError)
   }
   if (restoreFocus) {
@@ -424,32 +421,42 @@ function preservePreviews(next, transfer) {
   showTable(next, table)
 }
 
-function announceChanges(changes, errors, next) {
-  document.querySelector('[data-upload-progress]').textContent = [
-    ...changes,
-    (
-      errors?.querySelector('li') ??
-      errors?.querySelector('.govuk-notification-banner__heading')
-    )?.textContent.trim() ??
-      next.querySelector('#uploaded-documents-count').textContent.trim()
-  ].join(' ')
-}
-
-async function refreshResults(journeyId, sort, transfer, initFileUpload) {
+async function refreshResults(journeyId, sort, transfer, components) {
   const pickerId =
     document.querySelector(fileInputSelector)?.form?.dataset?.uploadBatchId
   const results = await loadResults(journeyId, transfer.active, pickerId)
   if (results?.restoreFailed) {
-    showRestoreFailure(results, initFileUpload)
+    showRestoreFailure(results, components.initFileUpload)
     return { stop: false }
   }
   if (results && !results.draftChanged) {
-    applyResults(results, sort, transfer, initFileUpload)
+    applyResults(results, sort, transfer, components)
   }
   return { stop: results?.draftChanged === true }
 }
 
-function applyResults({ page, errors, next }, sort, transfer, initFileUpload) {
+// A kept failed-file error links to a Remove that a refresh can take away, so point it at one that remains.
+function retargetFailedFileLinks() {
+  for (const link of document.querySelectorAll(
+    `${errorsSelector} ${summarySelector} a[href^="#remove-"]`
+  )) {
+    if (document.getElementById(link.getAttribute('href').slice(1))) {
+      continue
+    }
+    const remove = document
+      .querySelector('[data-file-status="Failed"]')
+      ?.closest('tr')
+      ?.querySelector('button[id^="remove-"]')
+    link.setAttribute(
+      'href',
+      remove
+        ? `#${remove.id}`
+        : selectorErrorHref(document.querySelector(fileInputSelector))
+    )
+  }
+}
+
+function applyResults({ page, errors, next }, sort, transfer, components) {
   const current = document.querySelector('#upload-results')
   const focused = document.activeElement
   const restoreFocus = focused && current.contains(focused)
@@ -462,7 +469,7 @@ function applyResults({ page, errors, next }, sort, transfer, initFileUpload) {
   preservePreviews(next, transfer)
   current.replaceWith(next)
   if (!transfer.active) {
-    refreshSelector(page, transfer, initFileUpload, focused)
+    refreshSelector(page, transfer, components, focused)
   }
   initSorting(sort)
   const nextContainer = next.querySelector?.('.app-upload-table-container')
@@ -480,6 +487,7 @@ function applyResults({ page, errors, next }, sort, transfer, initFileUpload) {
   if (errors) {
     refreshErrors(errors, page.title, focused)
   }
+  retargetFailedFileLinks()
   announceChanges(changes, errors, next)
 }
 
@@ -507,9 +515,13 @@ export function initUploadDocuments(initFileUpload, initErrorSummary) {
         showUploadingError(message, initErrorSummary)
       }
     })
-  initUploadOnSelection(transfer)
+  initUploadOnSelection(transfer, initErrorSummary)
   initSorting(sort)
+  announceReturnedFailures()
   initStatusPolling((journeyId) =>
-    refreshResults(journeyId, sort, transfer, initFileUpload)
+    refreshResults(journeyId, sort, transfer, {
+      initFileUpload,
+      initErrorSummary
+    })
   )
 }

@@ -1,3 +1,4 @@
+import { audit } from '@defra/cdp-auditing'
 import { load } from 'cheerio'
 import { config } from '#/config/config.js'
 import { createServer } from '#/server/server.js'
@@ -7,6 +8,8 @@ import {
   cookieHeader,
   receiveCookies
 } from '#/test-helpers/notification-journey.js'
+
+vi.mock('@defra/cdp-auditing', () => ({ audit: vi.fn() }))
 
 vi.mock('#/server/services/notifications/client.js', () => ({
   notificationsClient: {
@@ -84,6 +87,22 @@ function expectFileSelectorError(response, message) {
   expect($('#choose-files')).toHaveLength(0)
 }
 
+// GOV.UK error summaries link to what needs fixing, so a failed-file error links to the first failed row's Remove.
+function expectFailedFileError(response, removeId, buttonText) {
+  const message = 'Remove or replace each failed file before continuing'
+  expectUploadPageWithError(response, message)
+  const $ = load(response.payload)
+  expect($('#upload-errors .govuk-error-summary__list a').attr('href')).toBe(
+    `#${removeId}`
+  )
+  const button = $(`#${removeId}`)
+  expect(button.is('button')).toBe(true)
+  expect(button.text().replaceAll(/\s+/g, ' ').trim()).toBe(buttonText)
+  expect($('#supporting-document-error').text().trim()).toBe(
+    `Error: ${message}`
+  )
+}
+
 // Service failures are not validation errors, so they use a notification banner, not the error summary.
 function expectUploadPageWithServiceError(response, message, controls = true) {
   const $ = load(response.payload)
@@ -112,6 +131,7 @@ const initiateCall = () =>
 describe('upload supporting documents routes', () => {
   let server
   let nextUpload
+  let loggedRejections = []
   const originalUploaderUrl = config.get('cdpUploaderUrl')
   const originalDocumentsBucket = config.get('cdpDocumentsBucket')
 
@@ -165,6 +185,19 @@ describe('upload supporting documents routes', () => {
     config.set('cdpUploaderUrl', uploaderBaseUrl)
     config.set('cdpDocumentsBucket', documentsBucket)
     server = await createServer()
+    // hapi-pino gives each request its own child logger, so record rejection entries as they are written.
+    server.ext('onRequest', (request, h) => {
+      for (const level of ['info', 'warn']) {
+        const write = request.logger[level].bind(request.logger)
+        request.logger[level] = (fields, message) => {
+          if (fields?.event?.action === 'supporting-document-rejected') {
+            loggedRejections.push({ level, fields, message })
+          }
+          return write(fields, message)
+        }
+      }
+      return h.continue
+    })
     await server.initialize()
   })
 
@@ -181,6 +214,7 @@ describe('upload supporting documents routes', () => {
   beforeEach(() => {
     nextUpload = 1
     vi.resetAllMocks()
+    loggedRejections = []
     vi.stubGlobal(
       'fetch',
       vi.fn().mockImplementation(async (input) => {
@@ -429,6 +463,97 @@ describe('upload supporting documents routes', () => {
     expect($('table tbody tr')).toHaveLength(0)
   })
 
+  test('uses the same configured formats and size for guidance, initiation and rejection reasons', async () => {
+    const jar = {}
+    await saveTransportAndCommodity(jar)
+    const originalMaxFileSize = config.get('cdpUploaderMaxFileSize')
+    const originalMimeTypes = config.get('cdpUploaderMimeTypes')
+    config.set('cdpUploaderMimeTypes', ['image/png'])
+    config.set('cdpUploaderMaxFileSize', 8000000)
+
+    try {
+      const request = (path) =>
+        server.inject({
+          method: 'GET',
+          url: path,
+          auth,
+          headers: { cookie: cookieHeader(jar) }
+        })
+      const prepared = await request(url)
+      receiveCookies(jar, prepared)
+      const $ = load(prepared.payload)
+      expect($('#supporting-document').attr('accept')).toBe('.png,image/png')
+      expect($('#supporting-document-hint').text()).toContain(
+        'Upload files in PNG format. Maximum file size: 8MB per file.'
+      )
+      expect(JSON.parse(initiateCall()[1].body)).toMatchObject({
+        mimeTypes: ['image/png'],
+        maxFileSize: 8000000
+      })
+
+      fetch.mockResolvedValueOnce(
+        Response.json({
+          uploadStatus: 'ready',
+          form: {
+            file: [
+              {
+                ...catchCertificate,
+                fileStatus: 'rejected',
+                errorCode: 'FILE_INVALID_TYPE'
+              },
+              {
+                ...invoice,
+                fileStatus: 'rejected',
+                errorCode: 'FILE_TOO_LARGE'
+              }
+            ]
+          }
+        })
+      )
+
+      const results = load((await request(`${url}?uploadId=upload-1`)).payload)
+      expect(results('table tbody').text()).toContain(
+        'The selected file must be a PNG'
+      )
+      expect(results('table tbody').text()).toContain(
+        'The selected file must be smaller than 8MB'
+      )
+    } finally {
+      config.set('cdpUploaderMimeTypes', originalMimeTypes)
+      config.set('cdpUploaderMaxFileSize', originalMaxFileSize)
+    }
+  })
+
+  test.each([
+    [2, 'Select no more than 2 files at a time'],
+    [1, 'Select no more than 1 file at a time']
+  ])(
+    'gives the browser a configured selection limit of %i and its message',
+    async (maxFiles, message) => {
+      const jar = {}
+      await saveTransportAndCommodity(jar)
+      const originalMaxFiles = config.get('uploadMaxFilesPerSelection')
+      config.set('uploadMaxFilesPerSelection', maxFiles)
+
+      try {
+        const page = await server.inject({
+          method: 'GET',
+          url,
+          auth,
+          headers: { cookie: cookieHeader(jar) }
+        })
+        const form = load(page.payload)('form[enctype="multipart/form-data"]')
+        expect(form.attr('data-upload-max-files')).toBe(String(maxFiles))
+        expect(form.attr('data-upload-selection-limit-message')).toBe(message)
+        expect(
+          load(page.payload)('#supporting-document-hint').text()
+        ).toContain(`${message}.`)
+      } finally {
+        config.set('uploadMaxFilesPerSelection', originalMaxFiles)
+      }
+    }
+  )
+
   test('keeps the page usable when automatic upload initiation fails', async () => {
     const jar = {}
     await saveTransportAndCommodity(jar)
@@ -452,7 +577,7 @@ describe('upload supporting documents routes', () => {
       expect(response.statusCode).toBe(503)
       expectUploadPageWithServiceError(
         response,
-        'We could not start the upload. Try again.'
+        'Uploads are not available at the moment. Try again later.'
       )
       expect(
         $('.govuk-notification-banner').parent().nextAll('h1, .govuk-caption-l')
@@ -573,7 +698,9 @@ describe('upload supporting documents routes', () => {
         .toArray()
         .map((heading) => $(heading).text().trim())
 
-      expect(banner).toContain('We could not start the upload. Try again.')
+      expect(banner).toContain(
+        'Uploads are not available at the moment. Try again later.'
+      )
       expect($('#supporting-document').attr('disabled')).toBeDefined()
       if (outcome === 'an empty no-JavaScript upload') {
         expect(response.statusCode).toBe(400)
@@ -1052,7 +1179,7 @@ describe('upload supporting documents routes', () => {
       Response.json({
         uploadId: 'next',
         uploadUrl: nextUrl,
-        statusUrl: '/status/next'
+        statusUrl: '/uploads/next/poll?version=2'
       })
     )
     const checking = await server.inject({
@@ -1070,6 +1197,10 @@ describe('upload supporting documents routes', () => {
       expect.anything()
     )
     const $checking = load(checking.payload)
+    const refreshUrl = $checking('[data-upload-progress]').attr(
+      'data-upload-refresh-url'
+    )
+    expect(refreshUrl).toMatch(/^\S+\?visitId=[^&]+$/)
     expect($checking('table').attr('hidden')).toBeUndefined()
     const rows = $checking('table tbody tr').toArray()
     expect(rows.map((row) => $checking(row).find('th').text().trim())).toEqual([
@@ -1118,7 +1249,7 @@ describe('upload supporting documents routes', () => {
     })
     const partialPage = await server.inject({
       method: 'GET',
-      url,
+      url: refreshUrl,
       auth,
       headers: { cookie: cookieHeader(jar) }
     })
@@ -1167,7 +1298,7 @@ describe('upload supporting documents routes', () => {
 
     const completed = await server.inject({
       method: 'GET',
-      url,
+      url: refreshUrl,
       auth,
       headers: { cookie: cookieHeader(jar) }
     })
@@ -1175,8 +1306,15 @@ describe('upload supporting documents routes', () => {
     const completedRows = $completed('table tbody tr')
     expect(completedRows).toHaveLength(2)
     expect(completedRows.first().text()).toContain('Uploaded')
-    expect(completedRows.last().find('.govuk-tag').text().trim()).toBe('Failed')
-    expect(completedRows.last().text()).not.toContain('The file is empty')
+    const failedRow = completedRows.last()
+    const failedStatus = failedRow.find('td').first()
+    expect(failedRow.find('th').text()).toBe(invoice.filename)
+    expect(failedStatus.find('.govuk-tag--red').text().trim()).toBe('Failed')
+    expect(failedStatus.find('p').text()).toBe('The file is empty')
+    expect(failedRow.find('a')).toHaveLength(0)
+    expect(failedRow.find('button').text().trim()).toBe(
+      `Remove ${invoice.filename}`
+    )
     expect(
       completedRows
         .toArray()
@@ -1187,7 +1325,11 @@ describe('upload supporting documents routes', () => {
       completedRows.toArray().map((row) => $completed(row).find('th').data())
     ).toEqual([
       { fileKey: 'upload-1/file-1', fileStatus: 'Uploaded' },
-      { fileKey: 'upload-1/file-2', fileStatus: 'Failed' }
+      {
+        fileKey: 'upload-1/file-2',
+        fileStatus: 'Failed',
+        fileFailureReason: 'The file is empty'
+      }
     ])
     const action = completedRows.first().find('td').last().find('form')
     expect(action.attr('action')).toBe(`${url}/remove/upload-1/file-1`)
@@ -1197,6 +1339,38 @@ describe('upload supporting documents routes', () => {
     )
     expect(action.find('button .govuk-visually-hidden').text().trim()).toBe(
       catchCertificate.filename
+    )
+
+    await server.inject({
+      method: 'GET',
+      url: '/notification/commodity-details',
+      auth,
+      headers: { cookie: cookieHeader(jar) }
+    })
+    const revisited = await server.inject({
+      method: 'GET',
+      url,
+      auth,
+      headers: { cookie: cookieHeader(jar) }
+    })
+    const $revisited = load(revisited.payload)
+    expect($revisited('tbody tr')).toHaveLength(1)
+    expect($revisited('tbody th').text()).toBe(catchCertificate.filename)
+    expect($revisited('tbody .govuk-tag--green').text().trim()).toBe('Uploaded')
+    expect($revisited('tbody td').eq(1).text().trim()).toBe('11/12/2026 09:05')
+    expect($revisited.text()).not.toContain(invoice.filename)
+    const continued = await server.inject({
+      method: 'POST',
+      url,
+      auth,
+      headers: { cookie: cookieHeader(jar) },
+      payload: {
+        crumb: $revisited('input[name="crumb"]').first().val(),
+        journeyId
+      }
+    })
+    expect(continued.headers.location).toBe(
+      '/notification/review-extracted-information'
     )
   })
 
@@ -1263,12 +1437,7 @@ describe('upload supporting documents routes', () => {
         }
       ],
       '2 documents uploaded',
-      [
-        '02/07/2026 10:10',
-        '02/07/2026 10:10',
-        '02/07/2026 10:10',
-        '02/07/2026 10:20'
-      ]
+      ['02/07/2026 10:10', '02/07/2026 10:10', '02/07/2026 10:20']
     ]
   ])(
     'counts %s and shows UK upload times',
@@ -1358,7 +1527,7 @@ describe('upload supporting documents routes', () => {
       expect(response.statusCode).toBe(503)
       expectUploadPageWithServiceError(
         response,
-        'We could not start the upload. Try again.'
+        'Uploads are not available at the moment. Try again later.'
       )
       expect(load(response.payload)('form[enctype]')).toHaveLength(0)
       expect(await server.app.supportingDocumentUploads.get(journeyId)).toEqual(
@@ -1392,9 +1561,9 @@ describe('upload supporting documents routes', () => {
     })
     expect(checked.statusCode).toBe(200)
     expect(fetch).not.toHaveBeenCalled()
-    expect(await server.app.supportingDocumentUploads.get(journeyId)).toEqual(
-      readyRecords
-    )
+    expect(
+      await server.app.supportingDocumentUploads.get(journeyId)
+    ).toMatchObject(readyRecords)
 
     const response = await server.inject({
       method: 'GET',
@@ -1581,7 +1750,7 @@ describe('upload supporting documents routes', () => {
     )
     expect($('#supporting-document').attr('disabled')).toBeDefined()
     expect($('.govuk-notification-banner__heading').text().trim()).toBe(
-      'We could not start the upload. Try again.'
+      'Uploads are not available at the moment. Try again later.'
     )
     // The error summary takes focus on load, so the banner must not take it too.
     expect($('#upload-errors .govuk-error-summary').attr('data-module')).toBe(
@@ -1953,23 +2122,44 @@ describe('upload supporting documents routes', () => {
         statuses: () =>
           $('table tbody tr')
             .toArray()
-            .map((row) => $(row).find('td').first().text().trim()),
+            .map((row) =>
+              $(row).find('td').first().find('.govuk-tag').text().trim()
+            ),
         count: () => $('#uploaded-documents-count').text().trim(),
         error: () => $('.govuk-error-summary__list').text().trim(),
         serviceError: () =>
           $('.govuk-notification-banner__heading').text().trim(),
-        crumb: $('form input[name="crumb"]').val()
+        crumb: $('form input[name="crumb"]').val(),
+        visitId: $('form input[name="visitId"]').val()
       }
     }
 
-    async function saveAndContinue(jar, journeyId, crumb) {
+    async function saveAndContinue(jar, journeyId, crumb, visitId) {
       return server.inject({
         method: 'POST',
         url,
         auth,
         headers: { cookie: cookieHeader(jar) },
-        payload: { crumb, journeyId }
+        payload: { crumb, journeyId, visitId }
       })
+    }
+
+    // Failed files belong to the visit that uploaded them, so seed them into a started visit.
+    async function seedInVisit(records) {
+      const { jar, journeyId } = await seed([])
+      const first = await openPage(jar)
+      const visitId = new URL(
+        first.$('[data-upload-progress]').attr('data-upload-refresh-url'),
+        'http://localhost'
+      ).searchParams.get('visitId')
+      nextUpload = 100
+      await server.app.supportingDocumentUploads.set(
+        journeyId,
+        records.map((record) => ({ ...record, visitId }))
+      )
+      fetch.mockClear()
+      const open = () => openPage(jar, `${url}?visitId=${visitId}`)
+      return { jar, journeyId, visitId, open }
     }
 
     async function seed(records) {
@@ -2026,17 +2216,43 @@ describe('upload supporting documents routes', () => {
       expect(setRequest.body).not.toContain('uploadStartedAt')
       expect(setRequest.body).not.toContain('removed')
       expect(page.statuses()).toEqual(['Uploaded', 'Failed'])
+      expect(loggedRejections).toEqual([
+        {
+          level: 'info',
+          fields: {
+            event: {
+              action: 'supporting-document-rejected',
+              category: 'file',
+              kind: 'event',
+              outcome: 'failure',
+              reason: 'EMPTY'
+            },
+            error: { code: 'EMPTY', message: rejected.errorMessage },
+            user: { id: auth.credentials.userId },
+            'cdp-uploader': { uploadId: 'upload-1', fileId: rejected.fileId }
+          },
+          message: `Supporting document empty.pdf rejected for organisation ${auth.credentials.organisationId}`
+        }
+      ])
+      expect(audit).not.toHaveBeenCalled()
       expect(page.$('table tbody .govuk-tag').first().attr('class')).toContain(
         'govuk-tag--green'
       )
       expect(page.count()).toBe('1 document uploaded')
 
       fetch.mockClear()
-      const blocked = await saveAndContinue(jar, journeyId, page.crumb)
-      const message = 'Remove each failed file before continuing'
+      const blocked = await saveAndContinue(
+        jar,
+        journeyId,
+        page.crumb,
+        page.visitId
+      )
       expect(blocked.statusCode).toBe(400)
-      expectUploadPageWithError(blocked, message)
-      expectFileSelectorError(blocked, message)
+      expectFailedFileError(
+        blocked,
+        `remove-upload-1-${rejected.fileId}`,
+        'Remove empty.pdf'
+      )
       const errorPage = load(blocked.payload)
       expect(errorPage('[data-file-status="Failed"]').text().trim()).toBe(
         rejected.filename
@@ -2044,7 +2260,6 @@ describe('upload supporting documents routes', () => {
       expect(callsBesidesPicker()).toEqual(['GET'])
       fetch.mockClear()
 
-      fetch.mockResolvedValueOnce(new Response(null, { status: 204 }))
       const removal = await remove(
         jar,
         journeyId,
@@ -2052,26 +2267,27 @@ describe('upload supporting documents routes', () => {
         'upload-1/file-2'
       )
       expect(removal.statusCode).toBe(303)
-      expect(fetch).toHaveBeenCalledTimes(1)
-      const [[removeUrl, removeRequest]] = fetch.mock.calls
-      expect(removeUrl.pathname).toBe(
-        '/document-uploads/upload-1/document-sets/files/file-2'
-      )
-      expect(removeRequest.method).toBe('DELETE')
+      // The rejection stays recorded; a failed file is only cleared from this visit's table.
+      expect(fetch).not.toHaveBeenCalled()
 
       const afterRemoval = await openPage(jar, removal.headers.location)
       expect(afterRemoval.statuses()).toEqual(['Uploaded'])
       expect(afterRemoval.$('tbody th').text().trim()).toBe(
         catchCertificate.filename
       )
-      const response = await saveAndContinue(jar, journeyId, afterRemoval.crumb)
+      const response = await saveAndContinue(
+        jar,
+        journeyId,
+        afterRemoval.crumb,
+        afterRemoval.visitId
+      )
       expect(response.statusCode).toBe(303)
       expect(response.headers.location).toBe(
         '/notification/review-extracted-information'
       )
     })
 
-    test('saves a rejection-only batch and deletes its rejected file when removed', async () => {
+    test('saves a rejection-only batch and keeps its rejection record when the file is removed', async () => {
       const jar = {}
       const journeyId = await saveTransportAndCommodity(jar)
       await openPage(jar)
@@ -2103,7 +2319,6 @@ describe('upload supporting documents routes', () => {
 
       const setCalls = documentSetCalls()
       fetch.mockClear()
-      fetch.mockResolvedValueOnce(new Response(null, { status: 204 }))
       const response = await remove(
         jar,
         journeyId,
@@ -2112,14 +2327,7 @@ describe('upload supporting documents routes', () => {
       )
 
       expect(response.statusCode).toBe(303)
-      expect(
-        documentSetCalls().map(([input, { method }]) => [String(input), method])
-      ).toEqual([
-        [
-          `${documentSetsUrl('upload-1')}/files/${rejected.fileId}?organisationId=${auth.credentials.organisationId}`,
-          'DELETE'
-        ]
-      ])
+      expect(documentSetCalls()).toEqual([])
       expect(setCalls).toHaveLength(1)
       const [[setUrl, setRequest]] = setCalls
       expect(setUrl.toString()).toBe(documentSetsUrl('upload-1'))
@@ -2131,6 +2339,17 @@ describe('upload supporting documents routes', () => {
       })
       const afterRemoval = await openPage(jar, response.headers.location)
       expect(afterRemoval.$('tbody th').text()).not.toContain(rejected.filename)
+
+      // Page loads and Continue settle saved removals, but a cleared rejection was never attached.
+      await saveAndContinue(
+        jar,
+        journeyId,
+        afterRemoval.crumb,
+        afterRemoval.visitId
+      )
+      expect(
+        fetch.mock.calls.filter(([, init]) => init?.method === 'DELETE')
+      ).toEqual([])
     })
 
     test('records an already removed rejection without blocking Continue', async () => {
@@ -2144,12 +2363,18 @@ describe('upload supporting documents routes', () => {
       fetch.mockResolvedValueOnce(new Response(null, { status: 201 }))
       const page = await openPage(jar)
 
-      const response = await saveAndContinue(jar, journeyId, page.crumb)
+      const response = await saveAndContinue(
+        jar,
+        journeyId,
+        page.crumb,
+        page.visitId
+      )
       expect(response.statusCode).toBe(303)
       const [[setUrl, setRequest]] = documentSetCalls()
       expect(setUrl.toString()).toBe(documentSetsUrl('upload-2'))
+      // A cleared failed file keeps its rejection record instead of being marked removed.
       expect(JSON.parse(setRequest.body).files).toEqual([
-        { ...invoice, fileStatus: 'rejected', removed: true }
+        { ...invoice, fileStatus: 'rejected' }
       ])
     })
 
@@ -2170,11 +2395,11 @@ describe('upload supporting documents routes', () => {
         'blocks Continue for a rejection not pending removal',
         false,
         true,
-        'Remove each failed file before continuing'
+        'Remove or replace each failed file before continuing'
       ]
     ])('%s', async (_label, pendingRemoval, hasAttached, message) => {
       const batch = readyBatch()
-      const { jar, journeyId } = await seed([
+      const { jar, journeyId, open } = await seedInVisit([
         {
           ...batch,
           saved: true,
@@ -2188,12 +2413,17 @@ describe('upload supporting documents routes', () => {
       if (pendingRemoval) {
         fetch.mockResolvedValueOnce(new Response(null, { status: 503 }))
       }
-      const page = await openPage(jar)
+      const page = await open()
       // A failed DELETE shows the file again so it can be removed once more.
       expect(page.statuses()).toContain('Failed')
       fetch.mockClear()
 
-      const response = await saveAndContinue(jar, journeyId, page.crumb)
+      const response = await saveAndContinue(
+        jar,
+        journeyId,
+        page.crumb,
+        page.visitId
+      )
 
       // Continue first retries the unconfirmed removal.
       expect(callsBesidesPicker()).toEqual(
@@ -2202,6 +2432,13 @@ describe('upload supporting documents routes', () => {
       if (message) {
         expect(response.statusCode).toBe(400)
         expectUploadPageWithError(response, message)
+        if (!pendingRemoval) {
+          expectFailedFileError(
+            response,
+            `remove-upload-1-${invoice.fileId}`,
+            `Remove ${invoice.filename}`
+          )
+        }
       } else {
         expect(response.statusCode).toBe(303)
         expect(response.headers.location).toBe(
@@ -2210,25 +2447,67 @@ describe('upload supporting documents routes', () => {
       }
     })
 
+    test('shows an upload that CDP no longer has as Failed with the could-not-be-uploaded reason', async () => {
+      const { jar, open } = await seedInVisit([
+        readyBatch('upload-1', { saved: true }),
+        {
+          uploadId: 'upload-2',
+          status: 'pending',
+          statusUrl: `${uploaderBaseUrl}/status/upload-2`,
+          startedAt: new Date().toISOString()
+        }
+      ])
+      // Polling announces a change by matching each row's file key before and after.
+      const row = (page) => page.$('tbody [data-file-key="upload-2/0"]')
+      const uploading = await open()
+      expect(row(uploading).attr('data-file-status')).toBe('Uploading')
+
+      fetch.mockResolvedValueOnce(new Response(null, { status: 404 }))
+      const polled = await server.inject({
+        method: 'GET',
+        url: `${url}/status/upload-2`,
+        auth,
+        headers: { cookie: cookieHeader(jar) }
+      })
+      expect(polled.result).toEqual({ status: 'lost', fileStatuses: [] })
+
+      const page = await open()
+      const reason = 'The selected file could not be uploaded – try again'
+      expect(page.statuses()).toEqual(['Uploaded', 'Failed'])
+      expect(row(page).attr('data-file-status')).toBe('Failed')
+      expect(row(page).attr('data-file-failure-reason')).toBe(reason)
+      expect(row(page).closest('tr').find('td').first().text()).toContain(
+        reason
+      )
+      expect(row(page).closest('tr').find('a')).toHaveLength(0)
+    })
+
     test('blocks Continue while a lost upload is listed as Failed', async () => {
-      const { jar, journeyId } = await seed([
+      const { jar, journeyId, open } = await seedInVisit([
         readyBatch('upload-1', { saved: true }),
         { uploadId: 'upload-2', status: 'lost', files: [] }
       ])
-      const page = await openPage(jar)
+      const page = await open()
       expect(page.statuses()).toEqual(['Uploaded', 'Failed'])
 
-      const response = await saveAndContinue(jar, journeyId, page.crumb)
+      const response = await saveAndContinue(
+        jar,
+        journeyId,
+        page.crumb,
+        page.visitId
+      )
 
       expect(response.statusCode).toBe(400)
-      expectUploadPageWithError(
+      expectFailedFileError(
         response,
-        'Remove each failed file before continuing'
+        'remove-upload-2',
+        'Remove upload 2 (file details unavailable)'
       )
     })
 
     test('removes each file of a lost upload and then allows Continue', async () => {
-      const { jar, journeyId } = await seed([
+      // The picker records its visit, so a lost upload is listed on that visit.
+      const { jar, journeyId, open } = await seedInVisit([
         readyBatch('upload-1', { saved: true }),
         {
           uploadId: 'upload-2',
@@ -2239,26 +2518,156 @@ describe('upload supporting documents routes', () => {
           ]
         }
       ])
-      const page = await openPage(jar)
+      const page = await open()
       expect(page.statuses()).toEqual(['Uploaded', 'Failed', 'Failed'])
 
       fetch.mockClear()
       const first = await remove(jar, journeyId, page.crumb, 'upload-2/lost-1')
       expect(first.statusCode).toBe(303)
-      const afterFirst = await openPage(jar)
+      const afterFirst = await open()
       expect(afterFirst.statuses()).toEqual(['Uploaded', 'Failed'])
       expect(afterFirst.$('[data-file-status="Failed"]').text().trim()).toBe(
         invoice.filename
       )
 
       await remove(jar, journeyId, afterFirst.crumb, 'upload-2/lost-2')
-      const afterBoth = await openPage(jar)
+      const afterBoth = await open()
       expect(afterBoth.statuses()).toEqual(['Uploaded'])
       // CDP no longer has the upload and no set was written, so nothing is deleted from the BE.
       expect(documentSetCalls()).toHaveLength(0)
 
-      const response = await saveAndContinue(jar, journeyId, afterBoth.crumb)
+      const response = await saveAndContinue(
+        jar,
+        journeyId,
+        afterBoth.crumb,
+        afterBoth.visitId
+      )
       expect(response.statusCode).toBe(303)
+    })
+
+    test('records an all-rejected batch and raises one security event across pending and ready checks', async () => {
+      const jar = {}
+      await saveTransportAndCommodity(jar)
+      await openPage(jar)
+      fetch.mockClear()
+      const defaultFetch = fetch.getMockImplementation()
+      let uploadStatus = 'pending'
+      fetch.mockImplementation((input, init) => {
+        const path = String(input)
+        if (path.endsWith(statusPath)) {
+          return Response.json({
+            uploadStatus,
+            form: {
+              uploadStartedAt: '2026-12-11T09:05:00.000Z',
+              file: {
+                ...catchCertificate,
+                fileStatus: 'rejected',
+                hasError: true,
+                errorCode: 'FILE_VIRUS',
+                errorMessage: 'The selected file contains a virus',
+                s3Key: 'quarantine/rejected-file',
+                s3Bucket: 'quarantine'
+              }
+            }
+          })
+        }
+        if (path.endsWith('/document-sets')) {
+          return new Response(null, { status: 201 })
+        }
+        return defaultFetch(input, init)
+      })
+
+      const page = await openPage(jar, `${url}?uploadId=upload-1`)
+      expect(documentSetCalls()).toHaveLength(0)
+      uploadStatus = 'ready'
+      const polled = await server.inject({
+        method: 'GET',
+        url: `${url}/status/upload-1`,
+        auth,
+        headers: { cookie: cookieHeader(jar) }
+      })
+      expect(polled.result).toEqual({
+        status: 'ready',
+        fileStatuses: ['rejected']
+      })
+      const reloaded = await openPage(jar, `${url}?uploadId=upload-1`)
+
+      const safeMessage =
+        'This file could not be uploaded. Try a different file, or contact us if this keeps happening'
+      expect(page.count()).toBe('0 documents uploaded')
+      expect(
+        page.$('[data-upload-progress]').attr('data-returned-upload-id')
+      ).toBe('upload-1')
+      expect(
+        reloaded.$('[data-upload-progress]').attr('data-returned-upload-id')
+      ).toBeUndefined()
+      expect(page.response.payload).not.toContain('quarantine')
+      expect(page.response.payload).not.toContain(
+        'The selected file contains a virus'
+      )
+      expect(page.$('tbody .govuk-tag--red').text().trim()).toBe('Failed')
+      expect(
+        page
+          .$('tbody [data-file-failure-reason]')
+          .attr('data-file-failure-reason')
+      ).toBe(safeMessage)
+      expect(documentSetCalls()).toHaveLength(1)
+      const [[, setRequest]] = documentSetCalls()
+      expect(JSON.parse(setRequest.body)).toEqual({
+        organisationId: auth.credentials.organisationId,
+        uploadStatus: 'ready',
+        files: [
+          {
+            ...catchCertificate,
+            fileStatus: 'rejected',
+            errorCode: 'FILE_VIRUS',
+            errorMessage: safeMessage,
+            uploadStartedAt: '2026-12-11T09:05:00.000Z'
+          }
+        ]
+      })
+      // CDP keeps only allowed ECS fields, so the file name and organisation go in the message.
+      expect(loggedRejections).toEqual([
+        {
+          level: 'warn',
+          fields: {
+            event: {
+              action: 'supporting-document-rejected',
+              category: 'malware',
+              kind: 'alert',
+              outcome: 'failure',
+              reason: 'FILE_VIRUS'
+            },
+            error: { code: 'FILE_VIRUS', message: safeMessage },
+            user: { id: auth.credentials.userId },
+            'cdp-uploader': {
+              uploadId: 'upload-1',
+              fileId: catchCertificate.fileId
+            }
+          },
+          message: `Supporting document ${catchCertificate.filename} rejected for organisation ${auth.credentials.organisationId}`
+        }
+      ])
+      // CDP routes audit-level lines to its audit stream, which keeps the full security event.
+      expect(audit).toHaveBeenCalledExactlyOnceWith(
+        {
+          event: {
+            action: 'supporting-document-rejected',
+            category: 'malware',
+            kind: 'alert',
+            outcome: 'failure',
+            reason: 'FILE_VIRUS'
+          },
+          user: { id: auth.credentials.userId },
+          organization: { id: auth.credentials.organisationId },
+          file: { name: catchCertificate.filename },
+          'cdp-uploader': {
+            uploadId: 'upload-1',
+            fileId: catchCertificate.fileId
+          }
+        },
+        'Supporting document rejected because CDP Uploader found a virus'
+      )
     })
 
     test('attaches a batch once and does not send it again', async () => {
@@ -2299,7 +2708,12 @@ describe('upload supporting documents routes', () => {
         expect(
           JSON.parse(first.$('#upload-results').attr('data-known-uploads'))
         ).toContain('upload-1')
-        const blocked = await saveAndContinue(jar, journeyId, first.crumb)
+        const blocked = await saveAndContinue(
+          jar,
+          journeyId,
+          first.crumb,
+          first.visitId
+        )
         expect(blocked.statusCode).toBe(400)
 
         mockSetResponses(200)
@@ -2324,7 +2738,12 @@ describe('upload supporting documents routes', () => {
         'We could not save your supporting documents. Try again later.'
       )
       expect(page.$('[data-upload-status-id]')).toHaveLength(0)
-      const blocked = await saveAndContinue(jar, journeyId, page.crumb)
+      const blocked = await saveAndContinue(
+        jar,
+        journeyId,
+        page.crumb,
+        page.visitId
+      )
       expect(blocked.statusCode).toBe(503)
       expectUploadPageWithServiceError(
         blocked,
@@ -2342,7 +2761,12 @@ describe('upload supporting documents routes', () => {
       const page = await openPage(jar)
       expect(documentSetCalls()).toHaveLength(2)
 
-      const result = await saveAndContinue(jar, journeyId, page.crumb)
+      const result = await saveAndContinue(
+        jar,
+        journeyId,
+        page.crumb,
+        page.visitId
+      )
 
       expect(result.statusCode).toBe(303)
       expect(result.headers.location).toBe(
@@ -2360,7 +2784,12 @@ describe('upload supporting documents routes', () => {
       const first = await openPage(jar)
       const second = await openPage(jar)
 
-      const blocked = await saveAndContinue(jar, journeyId, second.crumb)
+      const blocked = await saveAndContinue(
+        jar,
+        journeyId,
+        second.crumb,
+        second.visitId
+      )
       expect(blocked.statusCode).toBe(503)
       expect(documentSetCalls()).toHaveLength(1)
       expect(first.serviceError()).toBe(
@@ -2502,7 +2931,12 @@ describe('upload supporting documents routes', () => {
           : respond(input, init)
       )
 
-      const response = await saveAndContinue(jar, journeyId, page.crumb)
+      const response = await saveAndContinue(
+        jar,
+        journeyId,
+        page.crumb,
+        page.visitId
+      )
 
       expect(response.statusCode).toBe(400)
       expectUploadPageWithError(
@@ -2544,7 +2978,12 @@ describe('upload supporting documents routes', () => {
           return respond(input, init)
         })
 
-        const response = await saveAndContinue(jar, journeyId, page.crumb)
+        const response = await saveAndContinue(
+          jar,
+          journeyId,
+          page.crumb,
+          page.visitId
+        )
 
         expect(response.statusCode).toBe(expectedStatus)
         const calls = documentSetCalls()
@@ -2589,7 +3028,12 @@ describe('upload supporting documents routes', () => {
         return respond(input, init)
       })
 
-      const blocked = await saveAndContinue(jar, journeyId, page.crumb)
+      const blocked = await saveAndContinue(
+        jar,
+        journeyId,
+        page.crumb,
+        page.visitId
+      )
 
       expect(blocked.statusCode).toBe(503)
       expectUploadPageWithServiceError(
@@ -2598,7 +3042,12 @@ describe('upload supporting documents routes', () => {
       )
       expect(documentSetCalls()).toHaveLength(0)
 
-      const continued = await saveAndContinue(jar, journeyId, page.crumb)
+      const continued = await saveAndContinue(
+        jar,
+        journeyId,
+        page.crumb,
+        page.visitId
+      )
 
       expect(continued.statusCode).toBe(303)
       expect(continued.headers.location).toBe(
@@ -2623,7 +3072,12 @@ describe('upload supporting documents routes', () => {
         String(input).endsWith(statusPath) ? check() : respond(input, init)
       )
 
-      const blocked = await saveAndContinue(jar, journeyId, page.crumb)
+      const blocked = await saveAndContinue(
+        jar,
+        journeyId,
+        page.crumb,
+        page.visitId
+      )
       expect(blocked.statusCode).toBe(503)
       expectUploadPageWithServiceError(
         blocked,
@@ -2631,7 +3085,12 @@ describe('upload supporting documents routes', () => {
       )
       expect(documentSetCalls()).toHaveLength(0)
 
-      const continued = await saveAndContinue(jar, journeyId, page.crumb)
+      const continued = await saveAndContinue(
+        jar,
+        journeyId,
+        page.crumb,
+        page.visitId
+      )
       expect(continued.statusCode).toBe(303)
       expect(continued.headers.location).toBe(
         '/notification/review-extracted-information'
@@ -3042,8 +3501,240 @@ describe('upload supporting documents routes', () => {
       ...extra
     })
 
-    test('shows only Uploading, Uploaded and Failed, without rejection reasons', async () => {
-      const { jar } = await seed([
+    test.each([
+      [
+        'FILE_VIRUS',
+        'This file could not be uploaded. Try a different file, or contact us if this keeps happening'
+      ],
+      ['FILE_EMPTY', 'The selected file is empty'],
+      ['FILE_TOO_LARGE', 'The selected file must be smaller than 10MB'],
+      ['FILE_INVALID_TYPE', 'The selected file must be a PDF, JPEG or PNG'],
+      [
+        'FILE_UPLOAD_FAILED',
+        'The selected file could not be uploaded – try again'
+      ],
+      ['FILE_DOWNLOAD_FAILED', 'The selected file could not be downloaded']
+    ])(
+      'shows the %s reason beneath Failed, with no link to the file',
+      async (errorCode, reason) => {
+        const jar = {}
+        await saveTransportAndCommodity(jar)
+        await openPage(jar)
+        fetch.mockResolvedValueOnce(
+          Response.json({
+            uploadStatus: 'ready',
+            form: {
+              uploadStartedAt: '2026-12-11T09:05:00.000Z',
+              file: {
+                ...invoice,
+                fileStatus: 'rejected',
+                errorCode,
+                errorMessage: 'Uploader diagnostic'
+              }
+            }
+          })
+        )
+
+        const page = await openPage(jar, `${url}?uploadId=upload-1`)
+
+        const row = page.$('tbody tr')
+        expect(row.find('th').text().trim()).toBe(invoice.filename)
+        const status = row.find('td').first()
+        expect(status.find('.govuk-tag--red').text().trim()).toBe('Failed')
+        expect(status.find('p').text()).toBe(reason)
+        expect(row.find('td').eq(1).text().trim()).toBe('11/12/2026 09:05')
+        expect(row.find('a')).toHaveLength(0)
+        expect(page.response.payload).not.toContain('Uploader diagnostic')
+      }
+    )
+
+    test('keeps an accepted file when an older pending status arrives later', async () => {
+      const { jar } = await seedInVisit([
+        {
+          ...pendingBatch([invoice]),
+          files: [
+            {
+              ...catchCertificate,
+              status: 'accepted',
+              uploadStartedAt: '2026-07-02T09:10:00.000Z'
+            },
+            {
+              ...invoice,
+              status: 'pending',
+              uploadStartedAt: '2026-07-02T09:10:00.000Z'
+            }
+          ]
+        }
+      ])
+      fetch.mockResolvedValueOnce(
+        Response.json({
+          uploadStatus: 'pending',
+          form: {
+            file: [
+              { ...catchCertificate, fileStatus: 'pending' },
+              { ...invoice, fileStatus: 'pending' }
+            ]
+          }
+        })
+      )
+
+      const response = await server.inject({
+        method: 'GET',
+        url: `${url}/status/upload-1`,
+        auth,
+        headers: { cookie: cookieHeader(jar) }
+      })
+
+      expect(response.result).toEqual({
+        status: 'pending',
+        fileStatuses: ['accepted', 'pending']
+      })
+    })
+
+    test('keeps a rejection when an older pending status arrives later, without auditing it again', async () => {
+      const virusMessage =
+        'This file could not be uploaded. Try a different file, or contact us if this keeps happening'
+      const { jar, open } = await seedInVisit([
+        {
+          ...pendingBatch([invoice]),
+          files: [
+            {
+              ...catchCertificate,
+              status: 'rejected',
+              errorCode: 'FILE_VIRUS',
+              errorMessage: virusMessage,
+              uploadStartedAt: '2026-07-02T09:10:00.000Z'
+            },
+            {
+              ...invoice,
+              status: 'pending',
+              uploadStartedAt: '2026-07-02T09:10:00.000Z'
+            }
+          ]
+        }
+      ])
+      const checkStatus = () =>
+        server.inject({
+          method: 'GET',
+          url: `${url}/status/upload-1`,
+          auth,
+          headers: { cookie: cookieHeader(jar) }
+        })
+      // A status request that started before CDP rejected the file returns last.
+      fetch.mockResolvedValueOnce(
+        Response.json({
+          uploadStatus: 'pending',
+          form: {
+            file: [
+              { ...catchCertificate, fileStatus: 'pending' },
+              { ...invoice, fileStatus: 'pending' }
+            ]
+          }
+        })
+      )
+      await checkStatus()
+
+      const page = await open()
+      expect(page.statuses()).toEqual(['Failed', 'Uploading'])
+      expect(
+        page.$('tbody tr').first().find('td').first().find('p').text()
+      ).toBe(virusMessage)
+
+      fetch
+        .mockResolvedValueOnce(
+          Response.json({
+            uploadStatus: 'ready',
+            form: {
+              file: [
+                {
+                  ...catchCertificate,
+                  fileStatus: 'rejected',
+                  errorCode: 'FILE_VIRUS',
+                  errorMessage: 'The selected file contains a virus'
+                },
+                { ...invoice, fileStatus: 'complete' }
+              ]
+            }
+          })
+        )
+        .mockResolvedValueOnce(new Response(null, { status: 201 }))
+      await checkStatus()
+
+      expect(audit).not.toHaveBeenCalled()
+    })
+
+    test('keeps checking and saves a rejection-only batch from an earlier visit that is still scanning', async () => {
+      const rejectedEarlier = {
+        ...pendingBatch([]),
+        visitId: '00000000-0000-4000-8000-000000000001',
+        files: [
+          {
+            ...invoice,
+            status: 'rejected',
+            errorCode: 'FILE_EMPTY',
+            errorMessage: 'The selected file is empty',
+            uploadFile: {
+              ...invoice,
+              fileStatus: 'rejected',
+              errorCode: 'FILE_EMPTY',
+              errorMessage: 'The selected file is empty'
+            }
+          }
+        ]
+      }
+      const { jar, journeyId } = await seed([
+        rejectedEarlier,
+        readyBatch('upload-2', { saved: true })
+      ])
+      let uploadStatus = 'pending'
+      const respond = fetch.getMockImplementation()
+      fetch.mockImplementation((input, init) =>
+        String(input).endsWith(statusPath)
+          ? Response.json({
+              uploadStatus,
+              form: {
+                file: {
+                  ...invoice,
+                  fileStatus: 'rejected',
+                  errorCode: 'FILE_EMPTY',
+                  errorMessage: 'The file is empty'
+                }
+              }
+            })
+          : respond(input, init)
+      )
+
+      // A new visit lists no row for it, but the page must keep checking it.
+      const page = await openPage(jar)
+      expect(page.statuses()).toEqual(['Uploaded'])
+      expect(page.$('[data-upload-status-id="upload-1"]')).toHaveLength(1)
+
+      // Without JavaScript, Save and continue checks it and writes its rejection record.
+      uploadStatus = 'ready'
+      fetch.mockClear()
+      const response = await saveAndContinue(
+        jar,
+        journeyId,
+        page.crumb,
+        page.visitId
+      )
+
+      expect(response.statusCode).toBe(303)
+      const writes = documentSetCalls().filter(([input]) =>
+        String(input).includes('/upload-1/')
+      )
+      expect(writes).toHaveLength(1)
+      expect(JSON.parse(writes[0][1].body).files).toEqual([
+        expect.objectContaining({
+          fileId: invoice.fileId,
+          fileStatus: 'rejected',
+          errorCode: 'FILE_EMPTY'
+        })
+      ])
+    })
+
+    test('shows only Uploading, Uploaded and Failed, with the reason beneath Failed', async () => {
+      const { open } = await seedInVisit([
         readyBatch('upload-1', {
           saved: true,
           files: [
@@ -3062,7 +3753,7 @@ describe('upload supporting documents routes', () => {
         })
       ])
 
-      const { $, statuses } = await openPage(jar)
+      const { $, statuses } = await open()
 
       expect(statuses()).toEqual(['Uploading', 'Uploaded', 'Failed', 'Failed'])
       expect(
@@ -3071,11 +3762,247 @@ describe('upload supporting documents routes', () => {
           .map((cell) => $(cell).attr('data-file-status'))
       ).toEqual(['Uploading', 'Uploaded', 'Failed', 'Failed'])
       expect($('tbody .govuk-tag--red')).toHaveLength(2)
-      expect($.text()).not.toContain('The selected file is empty')
+      expect($('tbody tr').eq(2).find('td').first().find('p').text()).toBe(
+        'The selected file is empty'
+      )
+    })
+
+    test('keeps the other failed files listed after removing one in the same visit', async () => {
+      const { jar, journeyId, open } = await seedInVisit([
+        readyBatch('upload-1', {
+          saved: true,
+          files: [catchCertificate, invoice].map((file) => ({
+            ...file,
+            status: 'rejected',
+            errorMessage: 'The selected file is empty'
+          }))
+        })
+      ])
+      const page = await open()
+      const form = page.$(`form[action="${url}/remove/upload-1/file-1"]`)
+
+      const removed = await server.inject({
+        method: 'POST',
+        url: form.attr('action'),
+        auth,
+        headers: { cookie: cookieHeader(jar) },
+        payload: {
+          crumb: page.crumb,
+          journeyId,
+          visitId: form.find('input[name="visitId"]').val()
+        }
+      })
+
+      expect(removed.statusCode).toBe(303)
+      const after = await openPage(jar, removed.headers.location)
+      expect(after.$('tbody th').text().trim()).toBe(invoice.filename)
+      expect(after.statuses()).toEqual(['Failed'])
+    })
+
+    test('keeps failed files listed and blocking Continue in a tab after another tab opens the draft', async () => {
+      const { jar, journeyId, visitId, open } = await seedInVisit([
+        readyBatch('upload-1', { saved: true }),
+        readyBatch('upload-2', {
+          saved: true,
+          files: [
+            {
+              ...invoice,
+              status: 'rejected',
+              errorMessage: 'The selected file is empty'
+            }
+          ]
+        })
+      ])
+
+      const otherTab = await openPage(jar)
+      // Background refreshes repeat the same URL, so each one must stay in this tab's visit.
+      await open()
+      const refreshed = await open()
+      const saveForm = refreshed.$(`form[action="${url}"]`)
+      const blocked = await server.inject({
+        method: 'POST',
+        url,
+        auth,
+        headers: { cookie: cookieHeader(jar) },
+        payload: {
+          crumb: refreshed.crumb,
+          journeyId,
+          visitId: saveForm.find('input[name="visitId"]').val()
+        }
+      })
+
+      expect(otherTab.statuses()).toEqual(['Uploaded'])
+      expect(refreshed.statuses()).toEqual(['Uploaded', 'Failed'])
+      expect(saveForm.find('input[name="visitId"]').val()).toBe(visitId)
+      expect(blocked.statusCode).toBe(400)
+      expectFailedFileError(
+        blocked,
+        `remove-upload-2-${invoice.fileId}`,
+        `Remove ${invoice.filename}`
+      )
+    })
+
+    test('shows the latest documents when initiation fails after another tab removed one', async () => {
+      const accepted = (file) => ({
+        ...file,
+        status: 'accepted',
+        fileStatus: 'complete'
+      })
+      const { journeyId, open } = await seedInVisit([
+        readyBatch('upload-1', {
+          saved: true,
+          files: [accepted(catchCertificate), accepted(invoice)]
+        })
+      ])
+      const respond = fetch.getMockImplementation()
+      fetch.mockImplementation(async (input, init) => {
+        if (!String(input).endsWith('/initiate')) {
+          return respond(input, init)
+        }
+        // Another tab removes the invoice while this page waits for CDP Uploader.
+        const [batch] =
+          await server.app.supportingDocumentUploads.get(journeyId)
+        await server.app.supportingDocumentUploads.set(journeyId, [
+          { ...batch, files: [batch.files[0]] }
+        ])
+        throw new Error('Uploader unavailable')
+      })
+
+      const page = await open()
+
+      expect(page.response.statusCode).toBe(503)
+      expect(page.$('tbody th').text().trim()).toBe(catchCertificate.filename)
+      expect(page.count()).toBe('1 document uploaded')
+    })
+
+    test('shows the documents it has when initiation fails and the upload store cannot be read', async () => {
+      const { open } = await seedInVisit([
+        readyBatch('upload-1', { saved: true })
+      ])
+      const store = server.app.supportingDocumentUploads
+      const respond = fetch.getMockImplementation()
+      fetch.mockImplementation(async (input, init) => {
+        if (!String(input).endsWith('/initiate')) {
+          return respond(input, init)
+        }
+        vi.spyOn(store, 'get').mockRejectedValueOnce(
+          new Error('Store unavailable')
+        )
+        throw new Error('Uploader unavailable')
+      })
+
+      const page = await open()
+
+      expect(page.response.statusCode).toBe(503)
+      expect(page.$('tbody th').text().trim()).toBe(catchCertificate.filename)
+    })
+
+    test('links the failed-file error to Remove while uploads are unavailable', async () => {
+      const { jar, journeyId, open } = await seedInVisit([
+        readyBatch('upload-1', {
+          saved: true,
+          files: [
+            {
+              ...invoice,
+              status: 'rejected',
+              errorMessage: 'The selected file is empty'
+            }
+          ]
+        })
+      ])
+      const page = await open()
+      const respond = fetch.getMockImplementation()
+      fetch.mockImplementation((input, init) =>
+        String(input).endsWith('/initiate')
+          ? Promise.reject(new Error('Uploader unavailable'))
+          : respond(input, init)
+      )
+
+      const response = await saveAndContinue(
+        jar,
+        journeyId,
+        page.crumb,
+        page.visitId
+      )
+
+      expect(response.statusCode).toBe(400)
+      expect(
+        load(response.payload)('#supporting-document').attr('disabled')
+      ).toBeDefined()
+      expectFailedFileError(
+        response,
+        `remove-upload-1-${invoice.fileId}`,
+        `Remove ${invoice.filename}`
+      )
+    })
+
+    test('announces failures once on return when another tab already checked the batch', async () => {
+      // Another tab's page load or Continue found the batch ready before its uploader redirect arrived.
+      const { jar, journeyId } = await seedInVisit([
+        readyBatch('upload-1', {
+          saved: true,
+          returnId: 'return-1',
+          files: [
+            {
+              ...invoice,
+              status: 'rejected',
+              errorMessage: 'The selected file is empty'
+            }
+          ]
+        })
+      ])
+      const returnUrl = `${url}?draftId=${journeyId}&returnId=return-1`
+
+      const returned = await openPage(jar, returnUrl)
+      const reloaded = await openPage(jar, returnUrl)
+
+      expect(returned.statuses()).toEqual(['Failed'])
+      expect(
+        returned.$('[data-upload-progress]').attr('data-returned-upload-id')
+      ).toBe('upload-1')
+      expect(
+        reloaded.$('[data-upload-progress]').attr('data-returned-upload-id')
+      ).toBeUndefined()
+    })
+
+    test('shows and announces failures from an upload returning after another tab opened the draft', async () => {
+      const jar = {}
+      await saveTransportAndCommodity(jar)
+      const first = await openPage(jar)
+      const { redirect } = JSON.parse(initiateCall()[1].body)
+      await openPage(jar)
+      fetch.mockClear()
+      fetch
+        .mockResolvedValueOnce(
+          Response.json({
+            uploadStatus: 'ready',
+            form: {
+              file: {
+                ...invoice,
+                fileStatus: 'rejected',
+                errorCode: 'FILE_EMPTY',
+                errorMessage: 'The file is empty'
+              }
+            }
+          })
+        )
+        .mockResolvedValueOnce(new Response(null, { status: 201 }))
+
+      const returned = await openPage(jar, redirect)
+
+      expect(first.response.statusCode).toBe(200)
+      expect(returned.statuses()).toEqual(['Failed'])
+      expect(
+        returned.$('[data-upload-progress]').attr('data-returned-upload-id')
+      ).toBe('upload-1')
+      const refreshUrl = returned
+        .$('[data-upload-progress]')
+        .attr('data-upload-refresh-url')
+      expect((await openPage(jar, refreshUrl)).statuses()).toEqual(['Failed'])
     })
 
     test('gives every row its own Remove, named after its file or upload, instead of Discard buttons', async () => {
-      const { jar } = await seed([
+      const { open } = await seedInVisit([
         pendingBatch([catchCertificate, invoice]),
         {
           uploadId: 'upload-2',
@@ -3092,7 +4019,7 @@ describe('upload supporting documents routes', () => {
         Response.json({ uploadStatus: 'pending', form: {} })
       )
 
-      const { $ } = await openPage(jar)
+      const { $ } = await open()
 
       expect($.text()).not.toContain('Discard upload')
       const rows = $('table tbody tr').toArray()
@@ -3403,7 +4330,12 @@ describe('upload supporting documents routes', () => {
         expect(removalWrites()).toHaveLength(1)
         expect(after.error()).toBe('')
         expect(after.$('[data-upload-status-id="upload-1"]')).toHaveLength(0)
-        const response = await saveAndContinue(jar, journeyId, after.crumb)
+        const response = await saveAndContinue(
+          jar,
+          journeyId,
+          after.crumb,
+          after.visitId
+        )
         expect(response.statusCode).toBe(303)
       })
     })
@@ -3423,7 +4355,12 @@ describe('upload supporting documents routes', () => {
 
       await remove(jar, journeyId, page.crumb, 'upload-1/file-2')
       fetch.mockClear()
-      const response = await saveAndContinue(jar, journeyId, page.crumb)
+      const response = await saveAndContinue(
+        jar,
+        journeyId,
+        page.crumb,
+        page.visitId
+      )
 
       expect(response.statusCode).toBe(303)
       expect(response.headers.location).toBe(
@@ -3727,7 +4664,12 @@ describe('upload supporting documents routes', () => {
       await server.app.supportingDocumentUploads.set(journeyId, [])
       failRestore(() => new Response(null, { status: 409 }))
 
-      const response = await saveAndContinue(jar, journeyId, page.crumb)
+      const response = await saveAndContinue(
+        jar,
+        journeyId,
+        page.crumb,
+        page.visitId
+      )
 
       expect(response.statusCode).toBe(500)
       expectUploadPageWithServiceError(response, restoreFailure, false)
@@ -3774,7 +4716,12 @@ describe('upload supporting documents routes', () => {
           : defaultFetch(input, init)
       )
 
-      const response = await saveAndContinue(jar, journeyId, page.crumb)
+      const response = await saveAndContinue(
+        jar,
+        journeyId,
+        page.crumb,
+        page.visitId
+      )
 
       expect(response.statusCode).toBe(303)
       expect(response.headers.location).toBe(
@@ -4334,7 +5281,12 @@ describe('upload supporting documents routes', () => {
           expect(backend.attached()).toEqual([])
 
           // Continue cannot confirm the removal while the cache stays contended.
-          const continued = await saveAndContinue(jar, journeyId, page.crumb)
+          const continued = await saveAndContinue(
+            jar,
+            journeyId,
+            page.crumb,
+            page.visitId
+          )
           expect(continued.statusCode).toBe(503)
           expectUploadPageWithServiceError(
             continued,
@@ -4388,7 +5340,12 @@ describe('upload supporting documents routes', () => {
           expect(load(first.payload)('#uploaded-documents-count').text()).toBe(
             '1 document uploaded'
           )
-          const continued = await saveAndContinue(jar, journeyId, page.crumb)
+          const continued = await saveAndContinue(
+            jar,
+            journeyId,
+            page.crumb,
+            page.visitId
+          )
           expect(continued.statusCode).toBe(503)
           expectUploadPageWithServiceError(
             continued,
@@ -4526,7 +5483,12 @@ describe('upload supporting documents routes', () => {
         const deletes = () =>
           fetch.mock.calls.filter(([, init]) => init?.method === 'DELETE')
 
-        const continuing = saveAndContinue(jar, journeyId, page.crumb)
+        const continuing = saveAndContinue(
+          jar,
+          journeyId,
+          page.crumb,
+          page.visitId
+        )
         await checking.promise
         const removed = await remove(
           jar,
@@ -4560,7 +5522,12 @@ describe('upload supporting documents routes', () => {
         write.release()
         expect((await first).statusCode).toBe(303)
 
-        const saved = await saveAndContinue(jar, journeyId, page.crumb)
+        const saved = await saveAndContinue(
+          jar,
+          journeyId,
+          page.crumb,
+          page.visitId
+        )
         expect(saved.statusCode).toBe(400)
         expectUploadPageWithError(
           saved,

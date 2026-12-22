@@ -4,9 +4,13 @@ import {
 } from '#/test-helpers/commodity-details-dom.js'
 import { initUploadDocuments } from './upload-documents.js'
 
-function setup({ canSubmit = true, initialize = true } = {}) {
+function setup({ canSubmit = true, initialize = true, maxFiles = '20' } = {}) {
   const form = {
-    dataset: { uploadBatchId: 'upload-2' },
+    dataset: {
+      uploadBatchId: 'upload-2',
+      uploadMaxFiles: maxFiles,
+      uploadSelectionLimitMessage: `Select no more than ${maxFiles} files at a time`
+    },
     ...(canSubmit && { requestSubmit: vi.fn() })
   }
   const input = Object.assign(new FakeElement(), {
@@ -26,6 +30,8 @@ function setup({ canSubmit = true, initialize = true } = {}) {
   const submitButton = new FakeElement()
   submitButton.hidden = false
   const progress = new FakeElement()
+  progress.dataset.uploadRefreshUrl =
+    '/notification/upload-documents?visitId=current-visit'
   const rows = new FakeElement()
   const table = { hidden: true, tBodies: [rows], querySelectorAll: () => [] }
   const uploadedDocuments = { hidden: true }
@@ -157,8 +163,11 @@ function setup({ canSubmit = true, initialize = true } = {}) {
   }
 }
 
-function fileCell(fileKey, name, fileStatus) {
-  return { textContent: name, dataset: { fileKey, fileStatus } }
+function fileCell(fileKey, name, fileStatus, fileFailureReason) {
+  return {
+    textContent: name,
+    dataset: { fileKey, fileStatus, fileFailureReason }
+  }
 }
 
 afterEach(() => {
@@ -301,7 +310,7 @@ test('preserves transferring previews and blocks refreshed removal forms during 
 
   await vi.advanceTimersByTimeAsync(3000)
   expect(fetch).toHaveBeenCalledWith(
-    '/notification/upload-documents',
+    '/notification/upload-documents?visitId=current-visit',
     expect.objectContaining({ headers: { 'x-upload-results-only': '1' } })
   )
   expect(earlier.filenames()).toEqual(filenames)
@@ -619,6 +628,33 @@ test('lets Save and continue submit when no files are uploading from this page',
   expect(document.title).toBe('Supporting documents')
 })
 
+test('refuses the whole selection without uploading any file when it exceeds the configured limit', () => {
+  const page = setup({ maxFiles: '2' })
+  page.input.value = 'C:\\fakepath\\statement.pdf'
+  page.select(
+    new File(['one'], 'catch.pdf'),
+    new File(['two'], 'invoice.png'),
+    new File(['three'], 'statement.pdf')
+  )
+
+  const message = 'Select no more than 2 files at a time'
+  expect(page.form.requestSubmit).not.toHaveBeenCalled()
+  expect(page.displayedRows()).toEqual([])
+  expect(page.startedAtField.value).toBe('')
+  expect(page.input.value).toBe('')
+  const [summary] = page.errors.children
+  expect(summary.link.textContent).toBe(message)
+  // The input stays enabled, so the error links to it rather than the heading.
+  expect(page.input.disabled).toBeFalsy()
+  expect(summary.link.getAttribute('href')).toBe('#supporting-document')
+  expect(page.initErrorSummary).toHaveBeenCalledExactlyOnceWith(summary)
+  const [inline] = page.upload.before.mock.calls[0]
+  expect(inline.children[1]).toBe(` ${message}`)
+
+  page.select(new File(['one'], 'catch.pdf'), new File(['two'], 'invoice.png'))
+  expect(page.form.requestSubmit).toHaveBeenCalledOnce()
+})
+
 function removalForm(path) {
   const row = { hidden: false }
   return {
@@ -682,12 +718,19 @@ test('updates the file list and announces each status change and the count witho
     ]
   }
   const progress = new FakeElement()
+  progress.dataset.uploadRefreshUrl =
+    '/notification/upload-documents?visitId=current-visit'
   const updated = new FakeElement()
   // Rows new to the list are announced only once they have a result.
   updated.querySelectorAll = () => [
     fileCell('upload-1/file-1', 'catch.pdf', 'Uploaded'),
     fileCell('upload-1/file-2', 'statement.pdf', 'Uploaded'),
-    fileCell('upload-2/file-1', 'invoice.pdf', 'Failed'),
+    fileCell(
+      'upload-2/file-1',
+      'invoice.pdf',
+      'Failed',
+      'The selected file is empty'
+    ),
     fileCell('upload-3/file-1', 'permit.pdf', 'Uploading')
   ]
   updated.querySelector = (selector) =>
@@ -726,8 +769,12 @@ test('updates the file list and announces each status change and the count witho
   await vi.advanceTimersByTimeAsync(3000)
   expect(replace).not.toHaveBeenCalled()
   expect(results.replaceWith).toHaveBeenCalledWith(updated)
+  expect(fetch).toHaveBeenLastCalledWith(progress.dataset.uploadRefreshUrl, {
+    redirect: 'error',
+    cache: 'no-store'
+  })
   expect(progress.textContent).toBe(
-    'catch.pdf: Uploaded. invoice.pdf: Failed. 2 documents uploaded'
+    'catch.pdf: Uploaded. invoice.pdf: Failed. The selected file is empty. 2 documents uploaded'
   )
   expect(vi.getTimerCount()).toBe(0)
 })
@@ -874,14 +921,15 @@ test.each([
       'input[name="journeyId"]': { value: 'draft-1' }
     }
     stubDocument((selector) => fields[selector])
-    document.querySelectorAll = () => [
-      { dataset: { uploadStatusId: 'upload-1', fileStatuses: 'pending' } }
-    ]
+    document.querySelectorAll = (selector) =>
+      selector === '[data-upload-status-id]'
+        ? [{ dataset: { uploadStatusId: 'upload-1', fileStatuses: 'pending' } }]
+        : []
 
     const updated = {
       querySelectorAll: () => [fileCell('file-1', 'catch.pdf', 'Uploaded')]
     }
-    const message = 'We could not start the upload. Try again.'
+    const message = 'Uploads are not available at the moment. Try again later.'
     const updatedErrors = {
       innerHTML: `<p class="govuk-notification-banner__heading">${message}</p>`,
       querySelector: (selector) =>
@@ -1165,6 +1213,69 @@ test.each(['disabled', 'missing'])(
   }
 )
 
+test.each([
+  ['still on the page', true, true, false, '#remove-upload-1-file-1'],
+  [
+    'removed, with another Failed row',
+    false,
+    true,
+    false,
+    '#remove-upload-2-file-9'
+  ],
+  [
+    'removed, with no Failed rows left',
+    false,
+    false,
+    false,
+    '#supporting-document'
+  ],
+  [
+    'removed, while uploads are unavailable',
+    false,
+    false,
+    true,
+    '#documents-to-upload'
+  ],
+  [
+    'removed, with no file selector on the page',
+    false,
+    false,
+    null,
+    '#documents-to-upload'
+  ]
+])(
+  'retargets a kept failed-file error link whose Remove button is %s',
+  async (_label, targetExists, failedRowLeft, inputDisabled, href) => {
+    setupResultsRefresh({ focus: 'outside' })
+    const attributes = new Map([['href', '#remove-upload-1-file-1']])
+    const link = {
+      getAttribute: (name) => attributes.get(name),
+      setAttribute: (name, value) => attributes.set(name, value)
+    }
+    const remainingRemove = { id: 'remove-upload-2-file-9' }
+    const failedCell = {
+      closest: (selector) =>
+        selector === 'tr' ? { querySelector: () => remainingRemove } : null
+    }
+    const findAll = document.querySelectorAll
+    const find = document.querySelector
+    document.querySelectorAll = (selector) =>
+      selector.includes('#remove-') ? [link] : findAll(selector)
+    document.querySelector = (selector) =>
+      ({
+        '[data-file-status="Failed"]': failedRowLeft ? failedCell : null,
+        '[data-module="govuk-file-upload"] input[type="file"]':
+          inputDisabled === null ? null : { disabled: inputDisabled }
+      })[selector] ?? find(selector)
+    document.getElementById = (id) =>
+      targetExists && id === 'remove-upload-1-file-1' ? {} : null
+
+    await vi.advanceTimersByTimeAsync(3000)
+
+    expect(link.getAttribute('href')).toBe(href)
+  }
+)
+
 test('does not steal focus from outside the refreshed results', async () => {
   const page = setupResultsRefresh({ focus: 'outside' })
 
@@ -1267,6 +1378,68 @@ test.each([
     )
   }
 )
+
+test('announces files that already failed when the browser returned from the uploader', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('window', { setTimeout })
+  const progress = new FakeElement()
+  progress.dataset.returnedUploadId = 'returned-upload'
+  const results = {
+    querySelectorAll: () => [
+      fileCell(
+        'previous-upload/1',
+        'previous.pdf',
+        'Failed',
+        'Previous reason'
+      ),
+      fileCell(
+        'returned-upload/1',
+        'empty.pdf',
+        'Failed',
+        'The selected file is empty'
+      ),
+      fileCell('returned-upload/2', 'catch.pdf', 'Uploading')
+    ]
+  }
+  const fields = {
+    '#upload-results': results,
+    '[data-upload-progress]': progress
+  }
+  stubDocument((selector) => fields[selector])
+  document.querySelectorAll = () => []
+
+  initUploadDocuments()
+  await vi.runAllTimersAsync()
+
+  expect(progress.textContent).toBe(
+    'empty.pdf: Failed. The selected file is empty.'
+  )
+})
+
+test('announces nothing on return from the uploader when none of its files failed', async () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('window', { setTimeout })
+  const progress = new FakeElement()
+  progress.textContent = ''
+  progress.dataset.returnedUploadId = 'returned-upload'
+  const results = {
+    querySelectorAll: () => [
+      fileCell('previous-upload/1', 'previous.pdf', 'Failed', 'Reason'),
+      fileCell('returned-upload/1', 'catch.pdf', 'Uploaded')
+    ]
+  }
+  const fields = {
+    '#upload-results': results,
+    '[data-upload-progress]': progress
+  }
+  stubDocument((selector) => fields[selector])
+  document.querySelectorAll = () => []
+
+  initUploadDocuments()
+  await vi.runAllTimersAsync()
+
+  expect(progress.textContent).toBe('')
+})
 
 test('keeps checking a slow scan without asking for a reload', async () => {
   vi.useFakeTimers()

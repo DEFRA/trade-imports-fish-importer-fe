@@ -9,6 +9,8 @@ import {
   renderUploadPage,
   saveFailure
 } from './upload-page.js'
+import { uploads } from './upload-state.js'
+import { currentUploadVisit } from './visit.js'
 
 async function newUpload(request) {
   const { notification, notificationDraft } = request.app
@@ -24,7 +26,8 @@ async function newUpload(request) {
   return {
     ...initiation,
     status: UploadStatus.initiated,
-    startedAt: new Date().toISOString()
+    startedAt: new Date().toISOString(),
+    visitId: currentUploadVisit(request)
   }
 }
 
@@ -41,7 +44,9 @@ export async function openPicker(request, records) {
       { err: error },
       'Failed to initiate supporting document upload'
     )
-    return { records, unavailable: true }
+    // Another tab can change the uploads while initiation waits, so render the latest ones if they can be read.
+    const latest = await uploads(request).catch(() => records)
+    return { records: latest, unavailable: true }
   }
 }
 

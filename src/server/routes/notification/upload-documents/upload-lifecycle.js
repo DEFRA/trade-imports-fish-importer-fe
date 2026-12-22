@@ -1,26 +1,33 @@
+import { audit } from '@defra/cdp-auditing'
 import { UploadRefreshHeader } from '#/common/upload-refresh-headers.js'
+import { FileStatus } from '#/server/common/constants/file-status.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { UploadStatus } from '#/server/common/constants/upload-status.js'
+import { UploaderErrorCode } from '#/server/common/constants/uploader-error-code.js'
 import { saveDocumentSet } from '#/server/services/supporting-documents/client.js'
 import {
   classifyUploadStatus,
   getUploadStatus
 } from '#/server/services/supporting-documents/uploader.js'
 import {
-  allRemoved,
+  shownInVisit,
   attachStuck,
   needsAttachment,
   toUploaderFileStatus,
   updateUploads,
   uploads
 } from './upload-state.js'
+import { currentUploadVisit, joinUploadVisit } from './visit.js'
 
 // Unused pickers older than this are pruned once CDP says the session is missing.
 const pickerStaleMs = 10 * 60 * 1000
 
-export async function refreshRemovedBatches(request, records) {
+// No row polls a batch hidden from this visit, so page loads and Continue check it instead.
+export async function refreshHiddenBatches(request, records) {
+  const visitId = currentUploadVisit(request)
   const batches = records.filter(
-    (record) => allRemoved(record) && record.status === UploadStatus.pending
+    (record) =>
+      record.status === UploadStatus.pending && !shownInVisit(record, visitId)
   )
   return batches.length ? refreshUploads(request, batches) : records
 }
@@ -38,7 +45,9 @@ function documentSet(request, record) {
           fileStatus: file.fileStatus ?? toUploaderFileStatus(status)
         }),
         ...(uploadStartedAt && { uploadStartedAt }),
-        ...(removed.includes(file.fileId) && { removed: true })
+        // A rejected file is never attached, so the set keeps its rejection rather than removing it.
+        ...(status !== FileStatus.rejected &&
+          removed.includes(file.fileId) && { removed: true })
       })
     )
   }
@@ -101,6 +110,77 @@ export async function attachUploads(
   )
 }
 
+function rejectedFileIds(record) {
+  return new Set(
+    (record?.files ?? [])
+      .filter(({ status }) => status === FileStatus.rejected)
+      .map(({ fileId }) => fileId)
+  )
+}
+
+// FISB-79 records each rejection once, and FILE_VIRUS raises a security event.
+// CDP keeps only allowed ECS fields, so the file name and organisation go in the message.
+function logRejection(request, record, file) {
+  const virus = file.errorCode === UploaderErrorCode.virus
+  const event = {
+    action: 'supporting-document-rejected',
+    category: virus ? 'malware' : 'file',
+    kind: virus ? 'alert' : 'event',
+    outcome: 'failure',
+    reason: file.errorCode
+  }
+  const { userId, organisationId } = request.auth.credentials
+  const upload = { uploadId: record.uploadId, fileId: file.fileId }
+  request.logger[virus ? 'warn' : 'info'](
+    {
+      event,
+      error: { code: file.errorCode, message: file.errorMessage },
+      user: { id: userId },
+      'cdp-uploader': upload
+    },
+    `Supporting document ${file.filename} rejected for organisation ${organisationId}`
+  )
+  // The audit stream is CDP's record of security events and keeps fields OpenSearch drops.
+  if (virus) {
+    audit(
+      {
+        event,
+        user: { id: userId },
+        organization: { id: organisationId },
+        file: { name: file.filename },
+        'cdp-uploader': upload
+      },
+      'Supporting document rejected because CDP Uploader found a virus'
+    )
+  }
+}
+
+function logRejections(request, previous, refreshed) {
+  const before = new Map(previous.map((record) => [record.uploadId, record]))
+  for (const record of refreshed) {
+    const alreadyRejected = rejectedFileIds(before.get(record.uploadId))
+    for (const file of record.files ?? []) {
+      if (
+        file.status === FileStatus.rejected &&
+        !alreadyRejected.has(file.fileId)
+      ) {
+        logRejection(request, record, file)
+      }
+    }
+  }
+}
+
+// Applies uploader results and records any newly rejected files.
+async function applyUploaderResults(request, change) {
+  let previous = []
+  const refreshed = await updateUploads(request, (records) => {
+    previous = records
+    return change(records)
+  })
+  logRejections(request, previous, refreshed)
+  return refreshed
+}
+
 export function addInitiatedUpload(request, batch) {
   return updateUploads(request, (records) => [...records, batch])
 }
@@ -138,7 +218,7 @@ async function checkPickers(request, records, recover) {
   if (!updates.size) {
     return { records, unverified }
   }
-  const latest = await updateUploads(request, (current) =>
+  const latest = await applyUploaderResults(request, (current) =>
     current.flatMap((record) => {
       const update = updates.get(record.uploadId)
       if (!update || record.status !== UploadStatus.initiated) {
@@ -187,7 +267,27 @@ async function fetchUploadUpdate(request, record, returned) {
   }
 }
 
+// Overlapping status checks can finish out of order, so a file CDP has finished with keeps its result.
+function keepFinishedFiles(record, files) {
+  const finished = new Map(
+    (record.files ?? [])
+      .filter(
+        ({ status }) =>
+          status === FileStatus.accepted || status === FileStatus.rejected
+      )
+      .map((file) => [file.fileId, file])
+  )
+  return files.map((file) =>
+    file.status === FileStatus.pending && finished.has(file.fileId)
+      ? finished.get(file.fileId)
+      : file
+  )
+}
+
 function mergeUpdate(record, { observedAt, emptyTime, ...update }) {
+  if (update.files) {
+    update.files = keepFinishedFiles(record, update.files)
+  }
   const updated = { ...record, ...update }
   if (
     updated.status === UploadStatus.pending ||
@@ -217,7 +317,7 @@ async function fetchUpdates(request, batches, returned = false) {
 
 async function refreshUploads(request, batches, returned = false) {
   const updates = await fetchUpdates(request, batches, returned)
-  return updateUploads(request, (records) =>
+  return applyUploaderResults(request, (records) =>
     records.map((record) => {
       const update = updates.get(record.uploadId)
       if (!update || !canCheck(record)) {
@@ -237,31 +337,55 @@ export async function refreshUpload(request, record, returned) {
   )
 }
 
-async function checkReturnedUploads(request, records) {
-  const { draftId, returnId, uploadId, check } = request.query
+function returnedUpload(request, records) {
+  const { draftId, returnId, uploadId } = request.query
   const sameDraft = draftId === request.app.notificationDraft.id
-  const returned = records.find(
+  return records.find(
     (record) =>
-      canCheck(record) &&
-      ((sameDraft && returnId && record.returnId === returnId) ||
-        (uploadId && record.uploadId === uploadId))
+      (sameDraft && returnId && record.returnId === returnId) ||
+      (uploadId && record.uploadId === uploadId)
   )
-  if (returned) {
+}
+
+// Only the first load after the uploader announces a return, even if another tab checked the batch first.
+export function newlyReturnedUploadId(request, records) {
+  const returned = returnedUpload(request, records)
+  return returned && !returned.returnHandled ? returned.uploadId : undefined
+}
+
+function markReturnHandled(request, uploadId) {
+  return updateUploads(request, (latest) =>
+    latest.map((record) =>
+      record.uploadId === uploadId ? { ...record, returnHandled: true } : record
+    )
+  )
+}
+
+async function checkReturnedUploads(request, records) {
+  const { draftId, check } = request.query
+  const sameDraft = draftId === request.app.notificationDraft.id
+  const returned = returnedUpload(request, records)
+  joinUploadVisit(request, returned)
+  const latest =
+    returned && !returned.returnHandled
+      ? await markReturnHandled(request, returned.uploadId)
+      : records
+  if (returned && canCheck(returned)) {
     await refreshUpload(request, returned, true)
     return uploads(request)
   }
   if (sameDraft && check === '1') {
     return refreshUploads(
       request,
-      records.filter(({ status }) => status === UploadStatus.pending)
+      latest.filter(({ status }) => status === UploadStatus.pending)
     )
   }
-  return records
+  return latest
 }
 
 export async function refreshPageUploads(request, records) {
   const checked = await checkReturnedUploads(request, records)
-  const refreshed = await refreshRemovedBatches(request, checked)
+  const refreshed = await refreshHiddenBatches(request, checked)
   const { returnId, uploadId, check } = request.query
   const recover =
     !returnId &&

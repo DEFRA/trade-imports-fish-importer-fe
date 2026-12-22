@@ -44,6 +44,95 @@ describe('classifyUploadStatus', () => {
     )
   })
 
+  test('uses the safe message for a virus-rejected file', () => {
+    const result = classifyUploadStatus({
+      uploadStatus: 'ready',
+      form: {
+        file: {
+          fileId: 'unsafe-file',
+          filename: 'document.pdf',
+          fileStatus: 'rejected',
+          errorCode: 'FILE_VIRUS',
+          errorMessage: 'The selected file contains a virus'
+        }
+      }
+    })
+
+    expect(result.files[0]).toMatchObject({
+      status: 'rejected',
+      errorMessage:
+        'This file could not be uploaded. Try a different file, or contact us if this keeps happening'
+    })
+  })
+
+  test.each([
+    ['FILE_EMPTY', 'The selected file is empty'],
+    ['FILE_TOO_LARGE', 'The selected file must be smaller than 10MB'],
+    ['FILE_INVALID_TYPE', 'The selected file must be a PDF, JPEG or PNG'],
+    [
+      'FILE_UPLOAD_FAILED',
+      'The selected file could not be uploaded – try again'
+    ],
+    ['FILE_DOWNLOAD_FAILED', 'The selected file could not be downloaded']
+  ])(
+    'maps %s to the supporting documents message',
+    (errorCode, errorMessage) => {
+      const result = classifyUploadStatus({
+        uploadStatus: 'ready',
+        form: {
+          file: {
+            fileId: 'rejected-file',
+            filename: 'document.pdf',
+            fileStatus: 'rejected',
+            hasError: true,
+            errorCode,
+            errorMessage: 'Upstream diagnostic',
+            s3Key: 'quarantine/rejected-file',
+            s3Bucket: 'quarantine'
+          }
+        }
+      })
+
+      expect(result.files[0]).toMatchObject({
+        status: 'rejected',
+        errorCode,
+        errorMessage,
+        uploadFile: {
+          fileStatus: 'rejected',
+          errorCode,
+          errorMessage
+        }
+      })
+      expect(JSON.stringify(result.files[0].uploadFile)).not.toContain(
+        'quarantine'
+      )
+      expect(result.files[0].uploadFile).not.toHaveProperty('s3Key')
+      expect(result.files[0].uploadFile).not.toHaveProperty('s3Bucket')
+    }
+  )
+
+  test('gives a rejected file with no error code or message the could-not-be-uploaded reason', () => {
+    const result = classifyUploadStatus({
+      uploadStatus: 'ready',
+      form: {
+        file: {
+          fileId: 'rejected-file',
+          filename: 'document.pdf',
+          fileStatus: 'rejected',
+          hasError: true
+        }
+      }
+    })
+
+    expect(result.files[0]).toMatchObject({
+      status: 'rejected',
+      errorMessage: 'The selected file could not be uploaded – try again',
+      uploadFile: {
+        errorMessage: 'The selected file could not be uploaded – try again'
+      }
+    })
+  })
+
   test('takes each file status from CDP without re-checking its format', () => {
     const result = classifyUploadStatus({
       uploadStatus: 'pending',
@@ -113,7 +202,6 @@ describe('classifyUploadStatus', () => {
       errorMessage: 'The file is empty'
     })
     expect(result.files[3].uploadFile).not.toHaveProperty('errorParams')
-    expect(result.files[4].errorMessage).toBeUndefined()
   })
 
   test('marks a ready upload ready only when every file is no longer pending', () => {

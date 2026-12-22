@@ -5,6 +5,7 @@ import { removalFailurePage, saveFailurePage } from './picker.js'
 import { redirectToPage } from './upload-page.js'
 import {
   attachedFiles,
+  hasRejectedFile,
   needsAttachment,
   removalPending,
   updateUploads,
@@ -110,7 +111,7 @@ async function discardPending(request, h, uploadId) {
     (record) =>
       record.uploadId === uploadId && record.status !== UploadStatus.pending
   )
-  return moved ? { records } : { response: redirectToPage(h) }
+  return moved ? { records } : { response: redirectToPage(h, request) }
 }
 
 // Removing a whole upload must not forget a batch whose files may be attached in the BE.
@@ -149,7 +150,7 @@ async function discardUpload(request, h, batch, uploadId) {
       return []
     })
   })
-  return moved ? { records: updated } : { response: redirectToPage(h) }
+  return moved ? { records: updated } : { response: redirectToPage(h, request) }
 }
 
 async function removeFile(request, h, batch, uploadId, fileId) {
@@ -162,7 +163,7 @@ async function removeFile(request, h, batch, uploadId, fileId) {
         }
       }
     }
-    return { response: redirectToPage(h) }
+    return { response: redirectToPage(h, request) }
   }
   // A marker is only safe while no set can have been sent; otherwise the next pass confirms and deletes.
   let moved
@@ -186,7 +187,7 @@ async function removeFile(request, h, batch, uploadId, fileId) {
         : record
     })
   })
-  return moved ? { records: updated } : { response: redirectToPage(h) }
+  return moved ? { records: updated } : { response: redirectToPage(h, request) }
 }
 
 // A pending batch with no file IDs is removed as a whole upload.
@@ -194,10 +195,25 @@ function hasPendingFiles(batch) {
   return batch?.status === UploadStatus.pending && batch.files?.length
 }
 
+// A failed file was never attached, so Remove only clears it from the table (FISB-56).
+async function clearFailedFile(request, h, uploadId, fileId) {
+  await updateUploads(request, (latest) =>
+    latest.map((record) =>
+      record.uploadId === uploadId && hasRejectedFile(record, fileId)
+        ? withRemovedFileIds(record, [fileId])
+        : record
+    )
+  )
+  return { response: redirectToPage(h, request) }
+}
+
 // Return records instead of a response when the batch moved on and needs another pass.
 export async function removeUpload(request, h, records) {
   const { uploadId, fileId } = request.params
   let batch = records.find((record) => record.uploadId === uploadId)
+  if (fileId && hasRejectedFile(batch, fileId)) {
+    return clearFailedFile(request, h, uploadId, fileId)
+  }
   if (!fileId && hasPendingFiles(batch)) {
     return discardPending(request, h, uploadId)
   }

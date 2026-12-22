@@ -105,12 +105,49 @@ export function inProgress(record) {
   )
 }
 
+export function hasRejectedFile(record, fileId) {
+  return Boolean(
+    record?.files?.some(
+      (file) => file.fileId === fileId && file.status === FileStatus.rejected
+    )
+  )
+}
+
+// Failed files belong to the upload visit that uploaded them (FISB-56); earlier visits' failures are not listed.
+export function filesShownInVisit(record, visitId) {
+  return visibleFiles(record).filter(
+    ({ status }) => status !== FileStatus.rejected || record.visitId === visitId
+  )
+}
+
+export function shownInVisit(record, visitId) {
+  if (record.status === UploadStatus.lost) {
+    return record.visitId === visitId
+  }
+  return !record.files?.length || filesShownInVisit(record, visitId).length > 0
+}
+
+// A batch with no row in this visit (every file removed, or only an earlier visit's failures) still needs its result and set write.
+export function awaitingHiddenWrite(record, visitId) {
+  return (
+    !shownInVisit(record, visitId) &&
+    !record.saved &&
+    !record.attachConflict &&
+    (record.status === UploadStatus.pending || needsAttachment(record))
+  )
+}
+
+export function recordsShownInVisit(records, visitId) {
+  return records.filter((record) => shownInVisit(record, visitId))
+}
+
 // A lost upload and a rejected file still listed (not pending removal) both show as Failed.
-export function listsFailedFile(record) {
+// Callers pass only records shown in the visit.
+export function listsFailedFile(record, visitId) {
   return (
     (record.status === UploadStatus.lost && !allRemoved(record)) ||
     (record.status === UploadStatus.ready &&
-      visibleFiles(record).some(
+      filesShownInVisit(record, visitId).some(
         (file) =>
           file.status === FileStatus.rejected &&
           !removalPending(record, file.fileId)
