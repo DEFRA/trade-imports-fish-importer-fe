@@ -14,7 +14,7 @@ Pull requests to `main` run security audit, frontend build, formatting, lint, te
 
 ## Notification API release dependency
 
-Deploy compatible frontend and backend versions together. Every notification GET requires `X-Organisation-Id`; receipt reads also filter on `status=SUBMITTED`. The submit endpoint requires either `importer.name` and `importer.email` for a direct submission or `agentName` and `agentEmail` for an agent submission. Older receipts omit the email when it was not saved; they never substitute the viewer's contact.
+Deploy compatible frontend and backend versions together. `GET /notifications/{id}` requires `X-Organisation-Id`; receipt reads also filter on `status=SUBMITTED`. The supporting documents GET uses the `organisationId` query parameter instead. The frontend sends `importer.name` and `importer.email` for a direct submission or `agentName` and `agentEmail` for an agent submission. Older receipts omit the email when it was not saved; they never substitute the viewer's contact.
 
 The draft creation and PATCH contracts remain in force; see the [notification API contract](notification-journey.md#notification-api-client). The [supporting documents step](notification-journey.md#supporting-documents-page) also requires upload session registration and document set creation. There is no legacy compatibility path. Include this dependency in the frontend PR description when creating a PR.
 
