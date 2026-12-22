@@ -63,13 +63,22 @@ export const router = {
             const originalUrl = req.url
             req.url = originalUrl.slice(VITE_PATH.length)
 
-            const passedThrough = new Promise((resolve) => {
-              vite.middlewares(req, res, () => resolve(true))
+            const passedThrough = new Promise((resolve, reject) => {
+              vite.middlewares(req, res, (err) =>
+                err ? reject(err) : resolve(true)
+              )
             })
 
-            if (await Promise.race([finished(res), passedThrough])) {
+            try {
+              if (await Promise.race([finished(res), passedThrough])) {
+                return h.continue
+              }
+            } catch (err) {
+              // Surface Vite transform failures instead of a missing asset
+              request.logger.error({ err }, 'Vite middleware error')
+              throw err
+            } finally {
               req.url = originalUrl
-              return h.continue
             }
 
             return h.abandon

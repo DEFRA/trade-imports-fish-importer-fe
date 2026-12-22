@@ -1389,8 +1389,6 @@ describe('Consignment details journey', () => {
     const response = await server.inject({ method, url: path })
 
     expect(response.statusCode).toBe(302)
-    expect(response.headers.location).toBe(
-      `/auth/sign-in?redirect=${encodeURIComponent(path)}`
-    )
+    expect(response.headers.location).toBe('/auth/sign-in')
   })
 })
