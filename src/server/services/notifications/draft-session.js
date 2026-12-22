@@ -1,15 +1,8 @@
 import { notificationsClient } from './client.js'
+import { ROLES } from '#/server/common/constants/roles.js'
 
 const sessionKey = 'notificationDraft'
 const startedKey = 'notificationStartedJourneys'
-
-function organisationOf(request) {
-  const organisationId = request.auth?.credentials?.organisationId
-  if (typeof organisationId !== 'string' || !organisationId) {
-    throw new Error('No signed-in importer organisation')
-  }
-  return organisationId
-}
 
 async function journeyStore(request) {
   const store = request.server.app.notificationJourneyStore
@@ -27,14 +20,16 @@ async function journeyStore(request) {
 // Ignore drafts started under another organisation, e.g. after a different user signs in.
 export async function currentDraft(request) {
   const draft = await (await journeyStore(request)).get(request.yar.id)
-  return draft?.organisationId === organisationOf(request) ? draft : null
+  return draft?.organisationId === request.auth.credentials.organisationId
+    ? draft
+    : null
 }
 
 export async function startDraft(request, id) {
   return (await journeyStore(request)).start(
     request.yar.id,
     id,
-    organisationOf(request)
+    request.auth.credentials.organisationId
   )
 }
 
@@ -65,7 +60,7 @@ async function findDraft(request, draft, { allowSubmitted = false } = {}) {
     }
     return null
   }
-  if (notification.organisationId !== organisationOf(request)) {
+  if (notification.organisationId !== request.auth.credentials.organisationId) {
     throw new Error(
       'Draft does not belong to the current importer organisation'
     )
@@ -95,13 +90,14 @@ export async function loadSavedDraft(request, draft, options) {
 }
 
 function createDraft(request, draft, payload) {
-  const credentials = request.auth?.credentials
-  if (credentials?.role === 'importer-agent') {
-    if (typeof credentials.userId !== 'string' || !credentials.userId.trim()) {
-      throw new Error('No signed-in importer agent user ID')
-    }
+  const credentials = request.auth.credentials
+
+  // TODO:
+
+  if (credentials.roles.includes(ROLES.AGENT)) {
     payload.createdBy = { userId: credentials.userId, actingAs: 'AGENT' }
   }
+
   return notificationsClient.create(request, draft.id, payload)
 }
 
@@ -118,7 +114,7 @@ export async function saveDraft(request, mode, draft, existing) {
     }
   }
   const payload = {
-    organisationId: organisationOf(request),
+    organisationId: request.auth.credentials.organisationId,
     notification: { transport: { mode } }
   }
   const notification = existing
@@ -133,7 +129,7 @@ export async function saveDraft(request, mode, draft, existing) {
 
 async function saveNotificationDetails(request, details, notification) {
   const updated = await notificationsClient.update(request, notification.id, {
-    organisationId: organisationOf(request),
+    organisationId: request.auth.credentials.organisationId,
     notification: details
   })
   if (updated.reference !== notification.reference) {

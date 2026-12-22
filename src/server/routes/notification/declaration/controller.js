@@ -9,6 +9,7 @@ import {
 } from '#/server/services/notifications/client.js'
 import { loadSavedDraft } from '#/server/services/notifications/draft-session.js'
 import { confirmationUrl } from '../guard.js'
+import { ROLES } from '#/server/common/constants/roles.js'
 
 export const declarationUrl = '/notification/declaration'
 const summaryUrl = '/notification/review-extracted-information'
@@ -71,15 +72,7 @@ const correctionPages = new Map([
     }
   ]
 ])
-
-function requireImporterOrAgent(request) {
-  if (!['importer', 'importer-agent'].includes(request.auth.credentials.role)) {
-    throw Boom.forbidden()
-  }
-}
-
 export function continueToDeclaration(request, h) {
-  requireImporterOrAgent(request)
   const page = Number(request.query.page)
   request.yar.set(handoffKey, {
     id: request.app.notification.id,
@@ -173,7 +166,6 @@ function canRetryAfterReadFailure(request, draft, handoff, failure) {
 }
 
 async function withHandoff(request, h, handler) {
-  requireImporterOrAgent(request)
   const draft = request.app.notificationDraft
   const handoff = request.yar.get(handoffKey)
   const failure = requestedFailure(request, draft)
@@ -214,7 +206,7 @@ async function withHandoff(request, h, handler) {
     return h.redirect(summaryUrl).code(statusCodes.seeOther)
   }
   if (
-    request.auth.credentials.role === 'importer-agent' &&
+    request.auth.credentials.roles.includes(ROLES.AGENT) &&
     notification.createdBy?.actingAs !== 'AGENT'
   ) {
     request.logger.info(
@@ -388,7 +380,6 @@ export function submitDeclaration(request, h) {
 }
 
 export function showConfirmation(request, h) {
-  requireImporterOrAgent(request)
   const notification = request.app.notification
   if (
     notification?.id !== request.params.journeyId ||

@@ -483,11 +483,4 @@ describe('notification draft session', () => {
     expect((await currentDraft(request)).id).not.toBe(id)
     expect(notificationsClient.find).not.toHaveBeenCalled()
   })
-
-  test('requires a signed-in organisation', async () => {
-    request.auth = undefined
-    await expect(currentDraft(request)).rejects.toThrow(
-      'No signed-in importer organisation'
-    )
-  })
 })

@@ -1,9 +1,9 @@
+import { finished } from 'node:stream/promises'
 import inert from '@hapi/inert'
 
 import { home } from '../routes/home/index.js'
 import { about } from '../routes/about/index.js'
 import { guidance } from '../routes/notification/guidance/index.js'
-import { testUserAuth } from '../routes/auth/index.js'
 import { consignmentDetails } from '../routes/notification/consignment-details/index.js'
 import { declaration } from '../routes/notification/declaration/index.js'
 import { health } from '../routes/health/index.js'
@@ -14,6 +14,10 @@ import { transportDetails } from '../routes/notification/transport-details/index
 import { commodityDetails } from '../routes/notification/commodity-details/index.js'
 import { uploadDocuments } from '../routes/notification/upload-documents/index.js'
 import { reviewExtractedInformation } from '../routes/notification/review-extracted-information/index.js'
+import { authRoutes } from '#/server/routes/auth/index.js'
+import { account } from '#/server/routes/account/index.js'
+
+const VITE_PATH = '/public'
 
 export const router = {
   plugin: {
@@ -27,6 +31,8 @@ export const router = {
 
       // Application specific routes, add your own routes here
       await server.register([
+        account,
+        authRoutes,
         home,
         about,
         guidance,
@@ -38,10 +44,6 @@ export const router = {
         declaration
       ])
 
-      if (config.get('auth.testUserSignInEnabled')) {
-        await server.register(testUserAuth)
-      }
-
       // Static assets
       if (!config.get('isProduction') && !config.get('isTest')) {
         await (async () => {
@@ -51,18 +53,26 @@ export const router = {
             appType: 'custom'
           })
 
-          // Keep assets public so the sign-in page can load CSS and JavaScript.
-          // Use Hapi rules because @defra/hapi-connect has no authentication option.
-          server.rules((_rules, { path }) =>
-            path === '/public/{param*}' ? { auth: false } : undefined
-          )
-
-          await server.register({
-            plugin: (await import('@defra/hapi-connect')).default,
-            options: {
-              path: '/public',
-              middleware: [vite.middlewares]
+          // onRequest runs before routing and auth, so dev assets need no route
+          server.ext('onRequest', async (request, h) => {
+            if (!request.path.startsWith(`${VITE_PATH}/`)) {
+              return h.continue
             }
+
+            const { req, res } = request.raw
+            const originalUrl = req.url
+            req.url = originalUrl.slice(VITE_PATH.length)
+
+            const passedThrough = new Promise((resolve) => {
+              vite.middlewares(req, res, () => resolve(true))
+            })
+
+            if (await Promise.race([finished(res), passedThrough])) {
+              req.url = originalUrl
+              return h.continue
+            }
+
+            return h.abandon
           })
         })()
       } else {

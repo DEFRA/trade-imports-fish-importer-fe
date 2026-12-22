@@ -6,8 +6,8 @@ function statusCodeMessage(statusCode) {
       return 'Page not found'
     case statusCodes.forbidden:
       return 'Forbidden'
-    case statusCodes.unauthorized:
-      return 'Unauthorized'
+    case statusCodes.unauthorised:
+      return 'Unauthorised'
     case statusCodes.badRequest:
       return 'Bad Request'
     default:

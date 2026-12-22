@@ -1,0 +1,38 @@
+{% extends "layouts/page.njk" %}
+
+{% set pageName = "Account information" %}
+
+{% block content %}
+  <div class="govuk-grid-row">
+    <div class="govuk-grid-column-two-thirds">
+      <h1 class="govuk-heading-xl">Account information</h1>
+      <div class="govuk-inset-text">
+        This page will be removed in the future. It is for signed-in account info transparency only.
+      </div>
+      <dl class="govuk-summary-list">
+        <div class="govuk-summary-list__row">
+          <dt class="govuk-summary-list__key">Name</dt>
+          <dd class="govuk-summary-list__value">{{ user.name }}</dd>
+        </div>
+        <div class="govuk-summary-list__row">
+          <dt class="govuk-summary-list__key">Organisation</dt>
+          <dd class="govuk-summary-list__value">{{ user.organisationName }}</dd>
+        </div>
+        <div class="govuk-summary-list__row">
+          <dt class="govuk-summary-list__key">Organisation IDs</dt>
+          <dd class="govuk-summary-list__value">{{ user.organisationId }}</dd>
+        </div>
+        <div class="govuk-summary-list__row">
+          <dt class="govuk-summary-list__key">Roles</dt>
+          <dd class="govuk-summary-list__value">{{ user.roles | join(", ") }}</dd>
+        </div>
+      </dl>
+      <div class="govuk-!-margin-bottom-4">
+        <form method="post" action="/auth/sign-out" data-sign-out-form>
+          <input type="hidden" name="crumb" value="{{ crumb }}">
+          <button class="govuk-button govuk-button--secondary" type="submit">Sign out</button>
+        </form>
+      </div>
+    </div>
+  </div>
+{% endblock %}

@@ -3,6 +3,7 @@ import Joi from 'joi'
 import { config } from '#/config/config.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { transportModes } from '#/server/common/constants/transport-methods.js'
+import { ROLES } from '#/server/common/constants/roles.js'
 
 const speciesSchema = Joi.object({
   speciesCode: Joi.string().required(),
@@ -390,25 +391,8 @@ async function send(request, id, operation, payload) {
 
 function submissionPayload(request, { concurrencyToken, declaration }) {
   const credentials = request.auth?.credentials
-  if (
-    !['importer', 'importer-agent'].includes(credentials?.role) ||
-    typeof credentials.userId !== 'string' ||
-    !credentials.userId ||
-    typeof credentials.organisationId !== 'string' ||
-    !credentials.organisationId
-  ) {
-    throw new Error(
-      'Only a signed-in importer or agent can submit a notification'
-    )
-  }
-  const isAgent = credentials.role === 'importer-agent'
-  if (
-    isAgent &&
-    (typeof credentials.organisationName !== 'string' ||
-      !credentials.organisationName.trim())
-  ) {
-    throw new Error('No signed-in importer agent organisation name')
-  }
+  const isAgent = credentials.roles.includes(ROLES.AGENT)
+
   return {
     organisationId: credentials.organisationId,
     acceptedByUserId: credentials.userId,
