@@ -1,6 +1,7 @@
 import { validateState } from '#/server/auth/state.js'
 import { getSignOutUrl } from '#/server/auth/get-sign-out-url.js'
 import { verifyToken } from '#/server/auth/verify-token.js'
+import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { authController } from './controller.js'
 
 vi.mock('#/server/auth/state.js')
@@ -14,13 +15,15 @@ describe('#authController', () => {
     sessionId: 's1',
     organisationId: 'o1',
     roles: ['r'],
-    crn: 'c'
+    userId: 'c'
   }
 
   beforeEach(() => {
     h = {
       redirect: vi.fn((url) => ({ redirectedTo: url })),
-      view: vi.fn((v) => ({ view: v }))
+      view: vi.fn((v) => ({
+        code: vi.fn((statusCode) => ({ view: v, statusCode }))
+      }))
     }
     request = {
       auth: {
@@ -36,9 +39,10 @@ describe('#authController', () => {
       },
       query: {},
       logger: { error: vi.fn() },
-      yar: { get: vi.fn(), clear: vi.fn() },
       cookieAuth: { set: vi.fn(), clear: vi.fn() },
-      server: { app: { cache: { set: vi.fn(), drop: vi.fn() } } }
+      server: {
+        app: { cache: { set: vi.fn(), drop: vi.fn() } }
+      }
     }
   })
 
@@ -58,7 +62,10 @@ describe('#authController', () => {
 
       const result = await authController.signInOidc(request, h)
 
-      expect(result).toEqual({ view: 'auth/unauthorised' })
+      expect(result).toEqual({
+        view: 'auth/unauthorised',
+        statusCode: statusCodes.forbidden
+      })
       expect(request.logger.error).toHaveBeenCalled()
       expect(request.cookieAuth.set).not.toHaveBeenCalled()
     })
@@ -71,7 +78,10 @@ describe('#authController', () => {
 
       const result = await authController.signInOidc(request, h)
 
-      expect(result).toEqual({ view: 'auth/unauthorised' })
+      expect(result).toEqual({
+        view: 'auth/unauthorised',
+        statusCode: statusCodes.forbidden
+      })
       expect(verifyToken).not.toHaveBeenCalled()
     })
 
@@ -80,14 +90,16 @@ describe('#authController', () => {
 
       const result = await authController.signInOidc(request, h)
 
-      expect(result).toEqual({ view: 'auth/unauthorised' })
+      expect(result).toEqual({
+        view: 'auth/unauthorised',
+        statusCode: statusCodes.forbidden
+      })
       expect(request.server.app.cache.set).not.toHaveBeenCalled()
       expect(request.cookieAuth.set).not.toHaveBeenCalled()
     })
 
-    test('caches the session, sets the cookie and redirects to the saved destination', async () => {
+    test('caches the session, sets the cookie and redirects home', async () => {
       verifyToken.mockResolvedValue()
-      request.yar.get.mockReturnValue('/consignments')
 
       const result = await authController.signInOidc(request, h)
 
@@ -101,16 +113,7 @@ describe('#authController', () => {
         idToken: 'id-t'
       })
       expect(request.cookieAuth.set).toHaveBeenCalledWith({ sessionId: 's1' })
-      expect(request.yar.clear).toHaveBeenCalledWith('redirect')
-      expect(result).toEqual({ redirectedTo: '/consignments' })
-    })
-
-    test('redirects home when no destination was saved', async () => {
-      verifyToken.mockResolvedValue()
-
-      expect(await authController.signInOidc(request, h)).toEqual({
-        redirectedTo: '/'
-      })
+      expect(result).toEqual({ redirectedTo: '/' })
     })
   })
 
@@ -181,11 +184,9 @@ describe('#authController', () => {
   })
 
   describe('organisation', () => {
-    test('redirects to the saved destination', () => {
-      request.yar.get.mockReturnValue('/dashboard')
-
+    test('redirects to the home page', () => {
       expect(authController.organisation(request, h)).toEqual({
-        redirectedTo: '/dashboard'
+        redirectedTo: '/'
       })
     })
   })

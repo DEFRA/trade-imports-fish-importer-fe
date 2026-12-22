@@ -1,6 +1,5 @@
 import { config } from '#/config/config.js'
 import { getOidcConfig } from '#/server/auth/get-oidc-config.js'
-import { getSafeRedirect } from '#/server/auth/get-safe-redirect.js'
 import { buildProfile } from '#/server/auth/profile.js'
 import { validateSession } from '#/server/auth/session-validation.js'
 import { AUTH_STRATEGIES } from '#/server/common/constants/auth-strategies.js'
@@ -52,7 +51,7 @@ export function getBellOptions(oidcConfig) {
     password: config.get('session.cookie.password'),
     isSecure: config.get('session.cookie.secure'),
     isSameSite: 'Lax',
-    location: resolveRedirectUrl,
+    location: () => config.get('defraId.redirectUrl'),
     providerParams: buildProviderParams
   }
 }
@@ -66,7 +65,7 @@ export function getCookieOptions() {
       isSecure: config.get('session.cookie.secure'),
       isSameSite: 'Strict'
     },
-    redirectTo: buildSignInRedirect,
+    redirectTo: SIGN_IN_PATH,
     validate: validateSession
   }
 }
@@ -87,17 +86,4 @@ function buildProviderParams(request) {
   }
 
   return params
-}
-
-function resolveRedirectUrl(request) {
-  if (request.query.redirect) {
-    request.yar.set('redirect', getSafeRedirect(request.query.redirect))
-  }
-
-  return config.get('defraId.redirectUrl')
-}
-
-function buildSignInRedirect(request) {
-  const target = `${request.url.pathname}${request.url.search}`
-  return `${SIGN_IN_PATH}?redirect=${encodeURIComponent(target)}`
 }

@@ -8,6 +8,7 @@ import {
   mockNotificationDrafts,
   receiveCookies
 } from '#/test-helpers/notification-journey.js'
+import { ROLES } from '#/server/common/constants/roles.js'
 
 vi.mock('#/server/services/notifications/client.js')
 vi.mock('#/server/services/reference-data/commodities.js')
@@ -18,7 +19,8 @@ const auth = {
   strategy: 'session',
   credentials: {
     userId: 'test-user-importer-north-quay',
-    role: 'importer',
+    roles: [ROLES.IMPORTER],
+    scope: [ROLES.IMPORTER],
     organisationId: 'test-org-north-quay-seafood'
   }
 }
@@ -1386,6 +1388,9 @@ describe('Consignment details journey', () => {
   ])('requires authentication for %s %s', async (method, path) => {
     const response = await server.inject({ method, url: path })
 
-    expect(response.statusCode).toBe(401)
+    expect(response.statusCode).toBe(302)
+    expect(response.headers.location).toBe(
+      `/auth/sign-in?redirect=${encodeURIComponent(path)}`
+    )
   })
 })

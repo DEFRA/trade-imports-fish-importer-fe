@@ -1,5 +1,4 @@
 import { validateState } from '#/server/auth/state.js'
-import { getSafeRedirect } from '#/server/auth/get-safe-redirect.js'
 import { getSignOutUrl } from '#/server/auth/get-sign-out-url.js'
 import { verifyToken } from '#/server/auth/verify-token.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
@@ -10,13 +9,6 @@ const DEFAULT_REDIRECT = '/'
 function rejectSignIn(request, h, logContext, message) {
   request.logger.error(logContext, message)
   return h.view(UNAUTHORISED_VIEW).code(statusCodes.forbidden)
-}
-
-function redirectToSavedDestination(request, h) {
-  const destination = request.yar.get('redirect') ?? DEFAULT_REDIRECT
-  request.yar.clear('redirect')
-
-  return h.redirect(getSafeRedirect(destination))
 }
 
 async function clearSession(request) {
@@ -77,7 +69,7 @@ export const authController = {
     // The cookie strategy authenticates all subsequent requests
     request.cookieAuth.set({ sessionId: profile.sessionId })
 
-    return redirectToSavedDestination(request, h)
+    return h.redirect(DEFAULT_REDIRECT)
   },
 
   async signOut(request, h) {
@@ -103,5 +95,5 @@ export const authController = {
     return h.redirect(DEFAULT_REDIRECT)
   },
 
-  organisation: (request, h) => redirectToSavedDestination(request, h)
+  organisation: (_request, h) => h.redirect(DEFAULT_REDIRECT)
 }

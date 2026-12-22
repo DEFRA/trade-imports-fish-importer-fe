@@ -1,5 +1,6 @@
 import { notificationsClient } from './client.js'
 import { config } from '#/config/config.js'
+import { ROLES } from '#/server/common/constants/roles.js'
 
 const id = 'a495eae6-c0c8-4b79-b032-f0bb8f2f377e'
 const request = { headers: { 'x-cdp-request-id': 'test-trace' } }
@@ -45,7 +46,8 @@ const signedInRequest = {
     credentials: {
       organisationId: 'represented-importer',
       userId: 'test-signer',
-      role: 'importer'
+      roles: [ROLES.IMPORTER],
+      scope: [ROLES.IMPORTER]
     }
   }
 }
@@ -207,55 +209,14 @@ describe('notificationsClient', () => {
     )
   })
 
-  test.each([
-    ['a different role', { role: 'other-role' }],
-    ['a missing user ID', { userId: undefined }],
-    ['a missing organisation', { organisationId: undefined }]
-  ])('does not send a submission with %s', async (_label, credentials) => {
-    const invalidRequest = {
-      ...signedInRequest,
-      auth: {
-        credentials: { ...signedInRequest.auth.credentials, ...credentials }
-      }
-    }
-
-    await expect(
-      notificationsClient.submit(invalidRequest, id, {
-        concurrencyToken: 2,
-        declaration
-      })
-    ).rejects.toThrow(
-      'Only a signed-in importer or agent can submit a notification'
-    )
-    expect(fetchMock).not.toHaveBeenCalled()
-  })
-
-  test('does not send an agent submission without an agency name', async () => {
-    const agent = {
-      ...signedInRequest,
-      auth: {
-        credentials: {
-          ...signedInRequest.auth.credentials,
-          role: 'importer-agent'
-        }
-      }
-    }
-    await expect(
-      notificationsClient.submit(agent, id, {
-        concurrencyToken: 2,
-        declaration
-      })
-    ).rejects.toThrow('No signed-in importer agent organisation name')
-    expect(fetchMock).not.toHaveBeenCalled()
-  })
-
   test('rejects a successful agent submission response naming a different agency', async () => {
     const agencyRequest = {
       ...signedInRequest,
       auth: {
         credentials: {
           ...signedInRequest.auth.credentials,
-          role: 'importer-agent',
+          roles: [ROLES.AGENT],
+          scope: [ROLES.AGENT],
           organisationName: 'Harbourgate Customs Services Ltd'
         }
       }

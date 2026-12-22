@@ -5,6 +5,7 @@ import {
   cookieHeader,
   receiveCookies
 } from '#/test-helpers/notification-journey.js'
+import { ROLES } from '#/server/common/constants/roles.js'
 
 const declarationUrl = '/notification/declaration'
 const summaryUrl = '/notification/review-extracted-information'
@@ -14,14 +15,16 @@ const auth = {
   strategy: 'session',
   credentials: {
     userId: 'test-importer',
-    role: 'importer',
+    roles: [ROLES.IMPORTER],
+    scope: [ROLES.IMPORTER],
     organisationId: 'test-organisation'
   }
 }
 const agentAuth = {
   strategy: 'session',
   credentials: {
-    role: 'importer-agent',
+    roles: [ROLES.AGENT],
+    scope: [ROLES.AGENT],
     userId: 'test-user-agent-harbourgate',
     organisationId: 'test-org-harbourgate-customs-services',
     organisationName: 'Harbourgate Customs Services Ltd'
@@ -208,7 +211,11 @@ describe('Confirming a notification', () => {
     await openDeclaration()
     activeAuth = {
       ...auth,
-      credentials: { ...auth.credentials, role: 'other-role' }
+      credentials: {
+        ...auth.credentials,
+        roles: ['other-role'],
+        scope: ['other-role']
+      }
     }
 
     expect((await visit(declarationUrl)).statusCode).toBe(403)

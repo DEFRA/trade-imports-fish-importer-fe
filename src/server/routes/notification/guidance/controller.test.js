@@ -2,6 +2,7 @@ import * as cheerio from 'cheerio'
 import { createServer } from '#/server/server.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { config } from '#/config/config.js'
+import { ROLES } from '#/server/common/constants/roles.js'
 
 describe('#guidanceController', () => {
   let server
@@ -9,7 +10,8 @@ describe('#guidanceController', () => {
     strategy: 'session',
     credentials: {
       userId: 'test-user-importer-north-quay',
-      role: 'importer',
+      roles: [ROLES.IMPORTER],
+      scope: [ROLES.IMPORTER],
       organisationId: 'test-org-north-quay-seafood'
     }
   }

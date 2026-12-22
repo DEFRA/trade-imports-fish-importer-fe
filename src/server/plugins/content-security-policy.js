@@ -2,10 +2,6 @@ import Blankie from 'blankie'
 import { config } from '#/config/config.js'
 import { isCredentialFreeHttpUrl } from '#/server/common/helpers/is-credential-free-http-url.js'
 
-import { config } from '#/config/config.js'
-
-const defraIdOrigin = new URL(config.get('defraId.wellKnownUrl')).origin
-
 /**
  * Manage content security policies.
  * @satisfies {import('@hapi/hapi').Plugin}
@@ -36,7 +32,7 @@ const contentSecurityPolicy = {
     ],
     styleSrc: ['self'],
     frameAncestors: ['none'],
-    formAction: ['self', defraIdOrigin],
+    formAction: ['self', new URL(config.get('defraId.wellKnownUrl')).origin],
     manifestSrc: ['self'],
     generateNonces: true
   }

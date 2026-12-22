@@ -8,6 +8,7 @@ import {
   cookieHeader,
   receiveCookies
 } from '#/test-helpers/notification-journey.js'
+import { ROLES } from '#/server/common/constants/roles.js'
 
 vi.mock('@defra/cdp-auditing', () => ({ audit: vi.fn() }))
 
@@ -41,7 +42,8 @@ const auth = {
   strategy: 'session',
   credentials: {
     userId: 'test-user-importer-north-quay',
-    role: 'importer',
+    roles: [ROLES.IMPORTER],
+    scope: [ROLES.IMPORTER],
     organisationId: 'test-org-north-quay-seafood'
   }
 }

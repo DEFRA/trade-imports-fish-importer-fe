@@ -69,24 +69,21 @@ before releasing the journey to real users. Frontend instances must share the
 configured session secret so a form rendered by one instance can be submitted
 through another.
 
-## Test user sign-in
+## Authentication
 
-| Environment variable        | Default | Purpose                                                                                |
-| --------------------------- | ------- | -------------------------------------------------------------------------------------- |
-| `ENVIRONMENT`               | `local` | CDP environment, exposed as `cdpEnvironment`.                                          |
-| `TEST_USER_SIGN_IN_ENABLED` | `false` | Enables the synthetic identity provider and its sign-in, sign-out and identity routes. |
+| Environment variable             | Default                                    | Purpose                                               |
+| -------------------------------- | ------------------------------------------ | ----------------------------------------------------- |
+| `DEFRA_ID_WELL_KNOWN_URL`        | Defra ID stub                              | OIDC discovery document.                              |
+| `DEFRA_ID_CLIENT_ID`             | `test-client-id`                           | Client ID, also the expected token audience.          |
+| `DEFRA_ID_CLIENT_SECRET`         | `test-secret`                              | Client secret.                                        |
+| `DEFRA_ID_SERVICE_ID`            | `trade-imports-fish-inspection-frontend`   | Service ID sent to Defra ID.                          |
+| `DEFRA_ID_POLICY`                | `b2c_1a_cui_cpdev_signupsigninsfi`         | Sign-in policy.                                       |
+| `DEFRA_ID_REDIRECT_URL`          | `http://localhost:3000/auth/sign-in-oidc`  | Callback after sign-in.                               |
+| `DEFRA_ID_SIGN_OUT_REDIRECT_URL` | `http://localhost:3000/auth/sign-out-oidc` | Callback after sign-out.                              |
+| `DEFRA_ID_REFRESH_TOKENS`        | `true`                                     | Refresh expired tokens instead of ending the session. |
+| `AUTH_SESSION_COOKIE_NAME`       | `sid`                                      | Auth session cookie name.                             |
 
-When test user sign-in is enabled, `ENVIRONMENT` must be exactly `local`, `dev`
-or `test`; other values reject startup. When `ENVIRONMENT` is unset, config
-defaults it to `local`.
-`NODE_ENV=production` remains valid for deployed dev/test and continues to
-control secure-cookie and Redis defaults, not permission to enable test sign-in.
-The development scripts explicitly set `ENVIRONMENT=local` and
-`TEST_USER_SIGN_IN_ENABLED=true`.
-
-Identities and organisation assignments come from the validated server-side JSON
-catalogue. The former `TEST_ORGANISATION_ID` override is no longer read.
-See [Local development](local-development.md) and
+Sessions are stored in the server-side cache; see
 [Sessions and caching](sessions-and-caching.md).
 
 ## Sessions and Redis

@@ -25,7 +25,7 @@ describe('#buildProfile', () => {
   test('builds the profile from the token claims', () => {
     expect(buildProfile(createToken())).toEqual({
       sessionId: 'session-1',
-      crn: 'crn-1',
+      userId: 'crn-1',
       name: 'Aren Valtoris-Okafor',
       organisationId: RELATIONSHIP_ID,
       roles: ['CompetentAuthority'],
@@ -71,12 +71,12 @@ describe('#buildProfile', () => {
     expect(profile).not.toHaveProperty('email')
     expect(Object.keys(profile).sort()).toEqual(
       [
-        'crn',
         'name',
         'organisationId',
         'organisationName',
         'roles',
-        'sessionId'
+        'sessionId',
+        'userId'
       ].sort()
     )
   })

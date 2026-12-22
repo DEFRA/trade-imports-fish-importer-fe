@@ -30,7 +30,7 @@ describe('#authPlugin', () => {
     )
     expect(server.auth.default).toHaveBeenCalledWith({
       strategy: AUTH_STRATEGIES.SESSION,
-      access: { scope: [ROLES.COMPETENT_AUTHORITY] }
+      access: { scope: [ROLES.AGENT, ROLES.IMPORTER] }
     })
     expect(server.auth.strategy).toHaveBeenNthCalledWith(
       2,
@@ -68,12 +68,8 @@ describe('#getCookieOptions', () => {
     vi.restoreAllMocks()
   })
 
-  test('redirects unauthenticated requests to sign-in with the encoded target', () => {
-    const request = { url: { pathname: '/consignments/1', search: '?a=b&c=d' } }
-
-    expect(getCookieOptions().redirectTo(request)).toBe(
-      `/auth/sign-in?redirect=${encodeURIComponent('/consignments/1?a=b&c=d')}`
-    )
+  test('redirects unauthenticated requests to sign-in', () => {
+    expect(getCookieOptions().redirectTo).toBe('/auth/sign-in')
   })
 })
 
@@ -134,37 +130,7 @@ describe('#getBellOptions', () => {
     })
   })
 
-  describe('location', () => {
-    test('stores a safe redirect in the session and returns the redirect URL', () => {
-      const request = {
-        query: { redirect: '/consignments' },
-        yar: { set: vi.fn() }
-      }
-
-      expect(options.location(request)).toBe(config.get('defraId.redirectUrl'))
-      expect(request.yar.set).toHaveBeenCalledWith('redirect', '/consignments')
-    })
-
-    test('does not store an unsafe redirect as-is', () => {
-      const request = {
-        query: { redirect: 'http://evil.com' },
-        yar: { set: vi.fn() }
-      }
-
-      options.location(request)
-
-      expect(request.yar.set).toHaveBeenCalledWith(
-        'redirect',
-        expect.not.stringContaining('evil')
-      )
-    })
-
-    test('does nothing to the session without a redirect', () => {
-      const request = { query: {}, yar: { set: vi.fn() } }
-
-      options.location(request)
-
-      expect(request.yar.set).not.toHaveBeenCalled()
-    })
+  test('returns the configured redirect URL as the callback location', () => {
+    expect(options.location()).toBe(config.get('defraId.redirectUrl'))
   })
 })
