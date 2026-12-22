@@ -92,8 +92,6 @@ export async function loadSavedDraft(request, draft, options) {
 function createDraft(request, draft, payload) {
   const credentials = request.auth.credentials
 
-  // TODO:
-
   if (credentials.roles.includes(ROLES.AGENT)) {
     payload.createdBy = { userId: credentials.userId, actingAs: 'AGENT' }
   }

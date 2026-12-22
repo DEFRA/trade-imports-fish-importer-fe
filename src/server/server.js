@@ -24,6 +24,7 @@ import { authPlugin } from '#/server/plugins/auth.js'
 
 export async function createServer() {
   const cacheType = config.get('session.cache.engine')
+  const cacheName = config.get('session.cache.name')
   const cacheEngine = getCacheEngine(cacheType)
   const server = hapi.server({
     host: config.get('host'),
@@ -53,7 +54,7 @@ export async function createServer() {
     },
     cache: [
       {
-        name: config.get('session.cache.name'),
+        name: cacheName,
         engine: cacheEngine
       }
     ],
@@ -81,20 +82,20 @@ export async function createServer() {
 
   server.app.cache = server.cache({
     segment: 'auth-sessions',
-    cache: config.get('session.cache.name'),
+    cache: cacheName,
     expiresIn: config.get('session.cache.ttl')
   })
 
-  configureDraftStores(server, cacheType, cacheEngine)
+  configureDraftStores(server, cacheName, cacheType, cacheEngine)
   server.ext('onPreResponse', catchAll)
 
   return server
 }
 
-function configureDraftStores(server, cacheType, cacheEngine) {
+function configureDraftStores(server, cacheName, cacheType, cacheEngine) {
   const cacheTtl = config.get('session.cache.ttl')
   server.app.savedNotificationDrafts = server.cache({
-    cache: config.get('session.cache.name'),
+    cache: cacheName,
     segment: 'saved-notification-drafts',
     expiresIn: cacheTtl
   })
