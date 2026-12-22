@@ -413,6 +413,83 @@ describe('notificationsClient', () => {
     ).rejects.toThrow('Returned commodities do not match submitted list')
   })
 
+  describe('rejects a PATCH response whose saved commodities do not match', () => {
+    const salmonSpecies = {
+      speciesCode: 'SAL',
+      commonName: 'Atlantic salmon',
+      netWeightKg: 12
+    }
+    const salmon = {
+      commodityCode: '03021400',
+      species: [salmonSpecies],
+      totalNetWeightKg: 12
+    }
+    const cod = {
+      commodityCode: '03025100',
+      species: [
+        { speciesCode: 'COD', commonName: 'Atlantic cod', netWeightKg: 5 }
+      ],
+      totalNetWeightKg: 5
+    }
+
+    test.each([
+      [
+        'no saved commodities',
+        [salmon],
+        null,
+        'Returned commodities do not match submitted list'
+      ],
+      [
+        'a different number of commodities',
+        [salmon, cod],
+        [salmon],
+        'Returned commodities do not match submitted list'
+      ],
+      [
+        'the same commodity code twice',
+        [salmon, cod],
+        [salmon, { ...salmon, commodityCode: ' 03021400 ' }],
+        'Returned commodities or species are duplicated'
+      ],
+      [
+        'a different species name',
+        [salmon],
+        [
+          {
+            ...salmon,
+            species: [{ ...salmonSpecies, commonName: 'Coho salmon' }]
+          }
+        ],
+        'Returned species do not match submitted list'
+      ],
+      [
+        'a different scientific name',
+        [
+          {
+            ...salmon,
+            species: [{ ...salmonSpecies, scientificName: 'Salmo salar' }]
+          }
+        ],
+        [salmon],
+        'Returned species do not match submitted list'
+      ]
+    ])('%s', async (_label, submitted, saved, message) => {
+      fetchMock.mockResolvedValue(
+        Response.json({
+          ...notification,
+          notification: { ...notification.notification, commodities: saved }
+        })
+      )
+
+      await expect(
+        notificationsClient.update(request, id, {
+          organisationId: payload.organisationId,
+          notification: { commodities: submitted }
+        })
+      ).rejects.toThrow(message)
+    })
+  })
+
   test('reports a backend conflict', async () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 409 }))
 

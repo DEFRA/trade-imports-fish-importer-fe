@@ -7,9 +7,7 @@ import {
   validateSubmittedCommodities
 } from './validation.js'
 
-// Temporary: change to /upload-documents once the upload page exists.
-export const commodityDetailsNextPageUrl =
-  '/notification/review-extracted-information'
+export const commodityDetailsNextPageUrl = '/notification/upload-documents'
 
 function renderReferenceDataUnavailable(h, logger, error) {
   logger.error({ err: error }, 'Reference data unavailable')

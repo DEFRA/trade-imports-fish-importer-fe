@@ -190,7 +190,7 @@ describe('Review extracted information route', () => {
         .get()
     ).toEqual(['No data for review', 'Other', 'N/A', ''])
     expect($('.govuk-back-link').attr('href')).toBe(
-      '/notification/commodity-details'
+      '/notification/upload-documents'
     )
   })
 

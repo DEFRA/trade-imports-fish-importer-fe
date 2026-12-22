@@ -1,4 +1,6 @@
 import Blankie from 'blankie'
+import { config } from '#/config/config.js'
+import { isCredentialFreeHttpUrl } from '#/server/common/helpers/is-credential-free-http-url.js'
 
 /**
  * Manage content security policies.
@@ -36,4 +38,20 @@ const contentSecurityPolicy = {
   }
 }
 
-export { contentSecurityPolicy }
+// Deployed environments route /upload-and-scan through this host, so only the local uploader needs its own origin.
+function getUploadFormCspOptions() {
+  const { options } = contentSecurityPolicy
+  if (config.get('cdpEnvironment') !== 'local') {
+    return options
+  }
+  const uploader = URL.parse(config.get('cdpUploaderUrl'))
+  if (!isCredentialFreeHttpUrl(uploader)) {
+    return options
+  }
+  return {
+    ...options,
+    formAction: [...options.formAction, uploader.origin]
+  }
+}
+
+export { contentSecurityPolicy, getUploadFormCspOptions }

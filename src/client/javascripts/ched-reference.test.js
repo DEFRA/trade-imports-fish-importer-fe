@@ -169,4 +169,13 @@ describe('CHED reference reveal', () => {
     expect(page.item.remove).toHaveBeenCalledOnce()
     expect(page.summary.remove).toHaveBeenCalledOnce()
   })
+
+  test('leaves pages without the CHED reference question unchanged', () => {
+    vi.stubGlobal('document', {
+      querySelector: vi.fn(() => null),
+      getElementById: vi.fn(() => null)
+    })
+
+    expect(() => chedReference.init()).not.toThrow()
+  })
 })

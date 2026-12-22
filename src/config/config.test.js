@@ -7,11 +7,11 @@ async function loadConfig(env) {
   return config
 }
 
-describe('config notificationApiUrl', () => {
-  afterEach(() => {
-    vi.unstubAllEnvs()
-  })
+afterEach(() => {
+  vi.unstubAllEnvs()
+})
 
+describe('config notificationApiUrl', () => {
   test('uses localhost when ENVIRONMENT is not set', async () => {
     const config = await loadConfig({
       ENVIRONMENT: undefined,
@@ -46,5 +46,35 @@ describe('config notificationApiUrl', () => {
     await expect(loadConfig({ ENVIRONMENT: 'staging' })).rejects.toThrow(
       /cdpEnvironment/
     )
+  })
+})
+
+describe('config cdpUploaderUrl', () => {
+  test('uses CDP_UPLOADER_URL when set', async () => {
+    const config = await loadConfig({
+      CDP_UPLOADER_URL: 'http://uploader.example:3000'
+    })
+
+    expect(config.get('cdpUploaderUrl')).toBe('http://uploader.example:3000')
+  })
+})
+
+describe('config cdpDocumentsBucket', () => {
+  test('uses CDP_DOCUMENTS_BUCKET when set', async () => {
+    const config = await loadConfig({
+      CDP_DOCUMENTS_BUCKET: 'test-documents-bucket'
+    })
+
+    expect(config.get('cdpDocumentsBucket')).toBe('test-documents-bucket')
+  })
+})
+
+describe('config cdpUploaderMaxFileSize', () => {
+  test('reads CDP_UPLOADER_MAX_FILE_SIZE as a number of bytes', async () => {
+    const config = await loadConfig({
+      CDP_UPLOADER_MAX_FILE_SIZE: '5000000'
+    })
+
+    expect(config.get('cdpUploaderMaxFileSize')).toBe(5000000)
   })
 })

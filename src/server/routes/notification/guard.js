@@ -26,58 +26,59 @@ function savedNotificationRedirect(
   request,
   h,
   notification,
-  { allowSubmitted, requiresSaved, requiresConsignment }
+  { allowSubmitted, requiresSaved, requiresConsignment, requiresCommodities }
 ) {
   if (notification?.status === 'SUBMITTED' && !allowSubmitted) {
-    return h
-      .redirect(confirmationUrl(notification.id))
-      .code(statusCodes.seeOther)
-      .takeover()
+    return redirectTo(h, confirmationUrl(notification.id))
   }
   if (requiresSaved && !notification) {
     request.logger.info('Redirecting request without saved transport details')
-    return h
-      .redirect('/notification/transport-details')
-      .code(statusCodes.seeOther)
-      .takeover()
+    return redirectTo(h, '/notification/transport-details')
   }
   if (
     requiresConsignment &&
     !hasSavedConsignmentDetails(notification.notification)
   ) {
     request.logger.info('Redirecting request without saved consignment details')
-    return h
-      .redirect('/notification/consignment-details')
-      .code(statusCodes.seeOther)
-      .takeover()
+    return redirectTo(h, '/notification/consignment-details')
+  }
+  if (requiresCommodities && !notification.commodities?.length) {
+    request.logger.info('Redirecting request without saved commodities')
+    return redirectTo(h, '/notification/commodity-details')
   }
   return null
+}
+
+function redirectTo(h, path) {
+  return h.redirect(path).code(statusCodes.seeOther).takeover()
+}
+
+function withoutDraft(request, h, validateWithoutDraft) {
+  if (validateWithoutDraft) {
+    return h.continue
+  }
+  request.logger.info('Redirecting request without a started notification')
+  return redirectTo(h, '/notification/guidance')
 }
 
 export function notificationJourneyGuard({
   requiresTransport = false,
   requiresConsignment = false,
+  requiresCommodities = false,
   validateWithoutDraft = false,
   readSaved = false,
-  allowSubmitted = false
+  allowSubmitted = false,
+  staleFormRedirect
 } = {}) {
   return {
     async method(request, h) {
       const draft = await currentDraft(request)
       request.app.notificationDraft = draft
       if (!draft) {
-        if (validateWithoutDraft) {
-          return h.continue
-        }
-        request.logger.info(
-          'Redirecting request without a started notification'
-        )
-        return h
-          .redirect('/notification/guidance')
-          .code(statusCodes.seeOther)
-          .takeover()
+        return withoutDraft(request, h, validateWithoutDraft)
       }
-      const requiresSaved = requiresTransport || requiresConsignment
+      const requiresSaved =
+        requiresTransport || requiresConsignment || requiresCommodities
       if (requiresSaved || readSaved) {
         const notification = await loadSavedDraft(request, draft, {
           allowSubmitted: true
@@ -85,7 +86,8 @@ export function notificationJourneyGuard({
         const redirect = savedNotificationRedirect(request, h, notification, {
           allowSubmitted,
           requiresSaved,
-          requiresConsignment
+          requiresConsignment,
+          requiresCommodities
         })
         if (redirect) {
           return redirect
@@ -94,7 +96,7 @@ export function notificationJourneyGuard({
       }
       if (isStaleForm(request, draft)) {
         request.logger.warn('Rejecting form for an inactive notification')
-        return h.redirect(request.path).code(statusCodes.seeOther).takeover()
+        return redirectTo(h, staleFormRedirect ?? request.path)
       }
       return h.continue
     }
