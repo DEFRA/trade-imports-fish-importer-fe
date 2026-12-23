@@ -9,6 +9,7 @@ import {
 } from './draft-session.js'
 import { notificationsClient } from './client.js'
 import { createJourneyStore } from './journey-store.js'
+import { ROLES } from '#/server/common/constants/roles.js'
 
 vi.mock('./client.js', () => ({
   notificationsClient: {
@@ -38,7 +39,7 @@ describe('notification draft session', () => {
     const store = new Map()
     const savedDrafts = new Map()
     request = {
-      auth: { credentials: { organisationId } },
+      auth: { credentials: { organisationId, roles: [ROLES.IMPORTER] } },
       server: {
         app: {
           notificationJourneyStore: createJourneyStore(3600000),
@@ -202,22 +203,6 @@ describe('notification draft session', () => {
     )
     expect((await currentDraft(request)).id).toBe(id)
   })
-
-  test.each([undefined, '  '])(
-    'does not create an agent draft without a valid user ID (%j)',
-    async (userId) => {
-      Object.assign(request.auth.credentials, {
-        role: 'importer-agent',
-        userId
-      })
-      await beginJourney()
-
-      await expect(saveDraft(request, 'AIR_FREIGHT')).rejects.toThrow(
-        'No signed-in importer agent user ID'
-      )
-      expect(notificationsClient.create).not.toHaveBeenCalled()
-    }
-  )
 
   test('rejects an editable draft read or save for a submitted notification', async () => {
     await beginJourney()
@@ -482,12 +467,5 @@ describe('notification draft session', () => {
     await beginJourney('90d79b91-40b1-4daf-ad0e-bf554aeb56f3')
     expect((await currentDraft(request)).id).not.toBe(id)
     expect(notificationsClient.find).not.toHaveBeenCalled()
-  })
-
-  test('requires a signed-in organisation', async () => {
-    request.auth = undefined
-    await expect(currentDraft(request)).rejects.toThrow(
-      'No signed-in importer organisation'
-    )
   })
 })

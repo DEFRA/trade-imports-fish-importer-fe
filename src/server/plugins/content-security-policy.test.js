@@ -3,6 +3,7 @@ import { getUploadFormCspOptions } from '#/server/plugins/content-security-polic
 import { createServer } from '#/server/server.js'
 
 describe('#contentSecurityPolicy', () => {
+  const defraIdOrigin = new URL(config.get('defraId.wellKnownUrl')).origin
   let server
   const originalUploaderUrl = config.get('cdpUploaderUrl')
 
@@ -25,7 +26,7 @@ describe('#contentSecurityPolicy', () => {
     })
 
     expect(resp.headers['content-security-policy'].split(';')).toContain(
-      "form-action 'self'"
+      `form-action 'self' ${defraIdOrigin}`
     )
   })
 
@@ -41,6 +42,7 @@ describe('#contentSecurityPolicy', () => {
 
       expect(getUploadFormCspOptions().formAction).toEqual([
         'self',
+        defraIdOrigin,
         'https://uploader.example.test'
       ])
     })
@@ -50,7 +52,10 @@ describe('#contentSecurityPolicy', () => {
       (environment) => {
         config.set('cdpEnvironment', environment)
 
-        expect(getUploadFormCspOptions().formAction).toEqual(['self'])
+        expect(getUploadFormCspOptions().formAction).toEqual([
+          'self',
+          defraIdOrigin
+        ])
       }
     )
   })

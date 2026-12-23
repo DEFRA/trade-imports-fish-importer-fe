@@ -1,0 +1,11 @@
+{% extends "layouts/page.njk" %}
+
+{% set mainClasses = "govuk-main-wrapper--l" %}
+
+{% set pageTitle = "Unable to sign in" %}
+{% set signInUrl = "/auth/sign-in" %}
+
+{% block content %}
+  <h1 class="govuk-heading-l">Sorry, we are unable to sign you in</h1>
+  <p class="govuk-body">Please <a class="govuk-link" href="{{ signInUrl }}">try again</a>.</p>
+{% endblock %}

@@ -24,7 +24,7 @@ The [router plugin](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob
 | POST   | `/notification/review-extracted-information`                      | Checks the active draft and redirects importers (303) to `/notification/declaration` without saving or submitting the notification. Keeps a valid page number for the Back link.                                                                                |
 | GET    | `/notification/review-extracted-information/documents/{recordId}` | Requires a saved draft and renders a temporary document review placeholder for a known reviewable record.                                                                                                                                                       |
 
-Application routes require the `session` authentication strategy by default. `/health`, `/cookies` (GET and POST) and the static asset routes set `auth: false`, so they are public. Unauthenticated GET requests are redirected to `/auth/sign-in` when test user sign-in is enabled; other requests receive HTTP 401. See [Security](security.md).
+Application routes require the `session` authentication strategy by default. `/health`, `/cookies` (GET and POST) and the static asset routes set `auth: false`, so they are public. Unauthenticated requests are redirected to `/auth/sign-in`, and signed-in users without an `Agent` or `Notifier` role receive HTTP 403. See [Security](security.md).
 
 Both GET and POST on transport, consignment and commodity details check the [notification journey prerequisites and active draft ID](notification-journey.md#route-guarding). GET and POST on commodity details redirect to consignment details if the active draft's consignment details are incomplete. A Transport POST without a draft uses form validation to distinguish the expired-session response from a redirect to guidance; neither path saves anything.
 
@@ -38,16 +38,15 @@ The router registers these submission routes in every environment:
 
 An importer or importer agent may make the declaration. An importer or importer agent in the submitting organisation may read the [submitted receipt](notification-journey.md#submitted-receipt).
 
-When `TEST_USER_SIGN_IN_ENABLED` is true, the router also registers the [test user auth routes](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/auth/index.js):
+These routes sign users in and out with Defra ID. They are registered by the [auth routes plugin](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/auth/index.js):
 
-| Method | Path             | Behavior                                                                                                                                                                                 |
-| ------ | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET    | `/auth/sign-in`  | Renders the test user selection form (optional session). The `returnTo` query defaults to `/`, is limited to 2,000 characters and must pass the safe-redirect check, otherwise HTTP 400. |
-| POST   | `/auth/sign-in`  | Validates the selected `testUserId`, creates a new session and redirects (303) to `returnTo`. An unknown or empty selection re-renders the form with HTTP 400.                           |
-| POST   | `/auth/sign-out` | Requires a session; drops it, clears the cookie and redirects (303) to `/`.                                                                                                              |
-| GET    | `/dev/identity`  | Requires a session; shows the signed-in test identity.                                                                                                                                   |
-
-Responses from these routes send `Cache-Control: no-store`. In development mode the Vite `/public` mount is also exempted from authentication so the sign-in page can load assets.
+| Method | Path                  | Behavior                                                                             |
+| ------ | --------------------- | ------------------------------------------------------------------------------------ |
+| GET    | `/auth/sign-in`       | Redirects to Defra ID. After sign-in the user is sent to `/`.                        |
+| GET    | `/auth/sign-in-oidc`  | Callback. Verifies the token, creates the session and redirects to `/`.              |
+| POST   | `/auth/sign-out`      | Drops the session and redirects to the Defra ID sign-out URL (CSRF protected).       |
+| GET    | `/auth/sign-out-oidc` | Callback after sign-out. Validates `state`, clears any session and redirects to `/`. |
+| GET    | `/auth/organisation`  | Redirects to Defra ID to select a different organisation.                            |
 
 The [home template](https://github.com/DEFRA/trade-imports-fish-importer-fe/blob/main/src/server/routes/home/index.njk) displays an import-notification introduction and an empty imports message. Its "Create a new import notification" start button links to `/notification/guidance`. The notification journey continues through transport details and consignment details, then redirects to `/notification/commodity-details`. After a confirmed commodity save, the browser continues to the [supporting documents page](notification-journey.md#supporting-documents-page) at `/notification/upload-documents`. Back links on the implemented journey pages normally return to the preceding page; Consignment details and Commodity details opened from review link back to review.
 

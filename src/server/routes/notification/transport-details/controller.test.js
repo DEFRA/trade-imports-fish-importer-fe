@@ -7,6 +7,7 @@ import {
   mockNotificationDrafts,
   receiveCookies
 } from '#/test-helpers/notification-journey.js'
+import { ROLES } from '#/server/common/constants/roles.js'
 
 vi.mock('#/server/services/notifications/client.js')
 
@@ -16,7 +17,8 @@ const auth = {
   strategy: 'session',
   credentials: {
     userId: 'test-user-importer-north-quay',
-    role: 'importer',
+    roles: [ROLES.IMPORTER],
+    scope: [ROLES.IMPORTER],
     organisationId
   }
 }

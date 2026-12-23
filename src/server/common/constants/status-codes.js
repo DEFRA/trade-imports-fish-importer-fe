@@ -4,7 +4,7 @@ export const statusCodes = {
   noContent: 204,
   seeOther: 303,
   badRequest: 400,
-  unauthorized: 401,
+  unauthorised: 401,
   forbidden: 403,
   notFound: 404,
   conflict: 409,

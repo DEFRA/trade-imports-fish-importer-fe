@@ -1,91 +1,99 @@
-import { randomUUID } from 'node:crypto'
-
+import { validateState } from '#/server/auth/state.js'
+import { getSignOutUrl } from '#/server/auth/get-sign-out-url.js'
+import { verifyToken } from '#/server/auth/verify-token.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
-import {
-  findTestUser,
-  getTestUsers,
-  testUserRoleLabels
-} from '#/server/common/helpers/test-users.js'
 
-const cacheControlHeader = 'Cache-Control'
+const UNAUTHORISED_VIEW = 'auth/unauthorised'
+const DEFAULT_REDIRECT = '/'
 
-function signInPage(request, h, errorMessage) {
-  const heading = 'Test user sign-in'
-  return h
-    .view('auth/sign-in', {
-      pageTitle: errorMessage ? `Error: ${heading}` : heading,
-      heading,
-      signInUrl: `/auth/sign-in?returnTo=${encodeURIComponent(request.query.returnTo)}`,
-      testUsers: getTestUsers().map((user) => ({
-        value: user.userId,
-        text: user.name,
-        hint: {
-          text: `${testUserRoleLabels[user.role]} - ${user.organisationName}`
-        }
-      })),
-      error: errorMessage ? { text: errorMessage } : undefined
-    })
-    .header(cacheControlHeader, 'no-store')
+function rejectSignIn(request, h, logContext, message) {
+  request.logger.error(logContext, message)
+  return h.view(UNAUTHORISED_VIEW).code(statusCodes.forbidden)
+}
+
+async function clearSession(request) {
+  const sessionId = request.auth.credentials?.sessionId
+
+  if (sessionId) {
+    await request.server.app.cache.drop(sessionId)
+  }
+
+  request.cookieAuth.clear()
 }
 
 export const authController = {
-  signInPage,
+  signIn: (_request, h) => h.redirect(DEFAULT_REDIRECT),
 
-  async signIn(request, h) {
-    const user = findTestUser(request.payload.testUserId)
-    if (!user) {
-      return signInPage(request, h, 'Select a test user').code(
-        statusCodes.badRequest
+  async signInOidc(request, h) {
+    if (!request.auth.isAuthenticated) {
+      return rejectSignIn(
+        request,
+        h,
+        { err: request.auth.error },
+        'Bell auth failed for /auth/sign-in-oidc'
       )
     }
 
-    const previousSessionId = request.auth.credentials?.sessionId
-    const sessionId = randomUUID()
-    await request.server.app.authCache.set(sessionId, {
-      sessionId,
-      ...user,
-      identitySource: 'test-user'
-    })
+    const { profile, token, refreshToken } = request.auth.credentials
+    const idToken = request.auth.artifacts?.id_token
 
-    if (previousSessionId) {
-      await request.server.app.authCache.drop(previousSessionId)
+    if (!profile.organisationId) {
+      return rejectSignIn(
+        request,
+        h,
+        {},
+        'Sign-in rejected: missing organisationId in Defra ID token'
+      )
     }
 
-    request.cookieAuth.set({ sessionId })
-    return h
-      .redirect(request.query.returnTo)
-      .code(statusCodes.seeOther)
-      .header(cacheControlHeader, 'no-store')
+    try {
+      await verifyToken(token)
+    } catch (err) {
+      return rejectSignIn(
+        request,
+        h,
+        { err },
+        'Token verification failed for /auth/sign-in-oidc'
+      )
+    }
+
+    await request.server.app.cache.set(profile.sessionId, {
+      isAuthenticated: true,
+      ...profile,
+      scope: profile.roles,
+      token,
+      refreshToken,
+      idToken
+    })
+
+    // The cookie strategy authenticates all subsequent requests
+    request.cookieAuth.set({ sessionId: profile.sessionId })
+
+    return h.redirect(DEFAULT_REDIRECT)
   },
 
   async signOut(request, h) {
-    await request.server.app.authCache.drop(request.auth.credentials.sessionId)
-    request.cookieAuth.clear()
-    return h
-      .redirect('/')
-      .code(statusCodes.seeOther)
-      .header(cacheControlHeader, 'no-store')
+    if (!request.auth.isAuthenticated) {
+      return h.redirect(DEFAULT_REDIRECT)
+    }
+
+    const { idToken } = request.auth.credentials
+    await clearSession(request)
+
+    return h.redirect(await getSignOutUrl(request, idToken))
   },
 
-  identity(request, h) {
-    const {
-      userId,
-      name,
-      role,
-      organisationId,
-      organisationName,
-      identitySource
-    } = request.auth.credentials
-    return h
-      .view('auth/identity', {
-        pageTitle: 'Test user sign-in identity',
-        userId,
-        name,
-        role: testUserRoleLabels[role],
-        organisationId,
-        organisationName,
-        identitySource
-      })
-      .header(cacheControlHeader, 'no-store')
-  }
+  async signOutOidc(request, h) {
+    if (request.query.state) {
+      validateState(request, request.query.state)
+    }
+
+    if (request.auth.isAuthenticated) {
+      await clearSession(request)
+    }
+
+    return h.redirect(DEFAULT_REDIRECT)
+  },
+
+  organisation: (_request, h) => h.redirect(DEFAULT_REDIRECT)
 }

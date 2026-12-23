@@ -1,5 +1,6 @@
 import { createServer } from '#/server/server.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
+import { ROLES } from '#/server/common/constants/roles.js'
 
 describe('#aboutController', () => {
   let server
@@ -21,7 +22,8 @@ describe('#aboutController', () => {
         strategy: 'session',
         credentials: {
           userId: 'test-user-importer-north-quay',
-          role: 'importer',
+          roles: [ROLES.IMPORTER],
+          scope: [ROLES.IMPORTER],
           organisationId: 'test-org-north-quay-seafood'
         }
       }

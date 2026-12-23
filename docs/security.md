@@ -38,33 +38,27 @@ When `cdpEnvironment` is `local`, the supporting documents GET, POST and Remove 
 
 ## CSRF
 
-The application registers `@hapi/crumb` for CSRF protection. Cookie preferences,
-test user sign-in and sign-out require valid crumb tokens. The asynchronous
+The application registers `@hapi/crumb` for CSRF protection. Cookie preferences
+and sign-out require valid crumb tokens. The asynchronous
 cookie preference request sends the token in the JSON body. The crumb cookie's
 secure flag is enabled in production. See [Cookie consent](cookie-consent.md)
 for the cookie preference form and request behavior.
 
 ## Authentication
 
-Application routes require a server-side session by default. The current test
-identity provider is an explicitly enabled, non-production alternative, not real
-identity verification or DEFRA SSO. Enabling it when `ENVIRONMENT` is not
-`local`, `dev` or `test` rejects startup (`ENVIRONMENT` defaults to `local` when
-unset). Disabling it does not make protected application routes public.
+Application routes require a server-side session and an `Agent` or `Notifier`
+role by default. Users sign in with Defra ID (OIDC) through `@hapi/bell`; the
+sign-in callback verifies the token's signature, audience and issuer and rejects
+a profile without an organisation ID before creating a session. A user without a
+permitted role receives HTTP 403.
 
-The browser selects an allowlisted test user ID; names and organisation details
-are resolved from validated server-only JSON, not trusted from browser fields.
-The HttpOnly, SameSite=Strict authentication cookie contains only a random
-reference; the identity is held in the existing memory/Redis cache. Sign-in
-renews the reference and sign-out invalidates it. Removed users or changed
-organisation assignments invalidate affected sessions without a Redis-wide flush.
-
-The unlinked `/dev/identity` page requires authentication, is non-cacheable and
-only exists when test user sign-in is enabled in an allowed environment. It is
-the current sign-out location; no header control is added. Future backend calls
-must use organisation context from `request.auth.credentials`, with a separately
-agreed backend authentication and authorisation contract. An organisation ID
-alone is not proof of authority.
+The HttpOnly, SameSite=Strict authentication cookie contains only the session
+ID; the profile and tokens are held in the existing memory/Redis cache. Sign-out
+drops the cache entry, clears the cookie and redirects to Defra ID, and the
+sign-out callback validates the `state` value. Backend calls must use
+organisation context from `request.auth.credentials`, with a separately agreed
+backend authentication and authorisation contract. An organisation ID alone is
+not proof of authority.
 
 ## Cookies and redirects
 

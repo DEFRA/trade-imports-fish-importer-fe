@@ -1,6 +1,8 @@
 import path from 'node:path'
 import hapi from '@hapi/hapi'
 import Scooter from '@hapi/scooter'
+import Cookie from '@hapi/cookie'
+import Bell from '@hapi/bell'
 
 import { router } from './plugins/router.js'
 import { config } from '#/config/config.js'
@@ -16,12 +18,13 @@ import { contentSecurityPolicy } from './plugins/content-security-policy.js'
 import { metrics } from '@defra/cdp-metrics'
 import { cookieConsent } from '#/server/plugins/cookie-consent.js'
 import { csrf } from '#/server/plugins/csrf.js'
-import { authentication } from '#/server/plugins/authentication.js'
 import { createJourneyStore } from './services/notifications/journey-store.js'
 import { createUploadStore } from './services/supporting-documents/upload-store.js'
+import { authPlugin } from '#/server/plugins/auth.js'
 
 export async function createServer() {
   const cacheType = config.get('session.cache.engine')
+  const cacheName = config.get('session.cache.name')
   const cacheEngine = getCacheEngine(cacheType)
   const server = hapi.server({
     host: config.get('host'),
@@ -51,7 +54,7 @@ export async function createServer() {
     },
     cache: [
       {
-        name: config.get('session.cache.name'),
+        name: cacheName,
         engine: cacheEngine
       }
     ],
@@ -67,24 +70,32 @@ export async function createServer() {
     pulse,
     contentSecurityPolicy,
     sessionCache,
-    authentication,
     nunjucksConfig,
     Scooter,
     csrf,
+    Cookie,
+    Bell,
     cookieConsent,
+    authPlugin,
     router // Register all the controllers/routes defined in src/server/router.js
   ])
 
-  configureDraftStores(server, cacheType, cacheEngine)
+  server.app.cache = server.cache({
+    segment: 'auth-sessions',
+    cache: cacheName,
+    expiresIn: config.get('session.cache.ttl')
+  })
+
+  configureDraftStores(server, cacheName, cacheType, cacheEngine)
   server.ext('onPreResponse', catchAll)
 
   return server
 }
 
-function configureDraftStores(server, cacheType, cacheEngine) {
+function configureDraftStores(server, cacheName, cacheType, cacheEngine) {
   const cacheTtl = config.get('session.cache.ttl')
   server.app.savedNotificationDrafts = server.cache({
-    cache: config.get('session.cache.name'),
+    cache: cacheName,
     segment: 'saved-notification-drafts',
     expiresIn: cacheTtl
   })

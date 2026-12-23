@@ -1,63 +1,60 @@
-import Joi from 'joi'
+import { authController } from '#/server/routes/auth/controller.js'
+import { AUTH_STRATEGIES } from '#/server/common/constants/auth-strategies.js'
 
-import { authController } from './controller.js'
-import { isSafeRedirect } from '#/server/common/helpers/is-safe-redirect.js'
-
-const maxReturnToLength = 2000
-
-const signInQuery = Joi.object({
-  returnTo: Joi.string()
-    .max(maxReturnToLength)
-    .custom((value, helpers) =>
-      isSafeRedirect(value) ? value : helpers.error('any.invalid')
-    )
-    .default('/')
-})
-
-const optionalSession = { strategy: 'session', mode: 'try' }
-
-export const testUserAuth = {
+export const authRoutes = {
   plugin: {
-    name: 'test-user-auth-routes',
+    name: 'auth-routes',
+    dependencies: ['auth'],
     register(server) {
       server.route([
         {
           method: 'GET',
           path: '/auth/sign-in',
           options: {
-            auth: optionalSession,
-            validate: { query: signInQuery }
-          },
-          handler: authController.signInPage
-        },
-        {
-          method: 'POST',
-          path: '/auth/sign-in',
-          options: {
-            auth: optionalSession,
-            validate: {
-              query: signInQuery,
-              payload: Joi.object({
-                testUserId: Joi.string().allow('')
-              }).required()
-            }
+            auth: AUTH_STRATEGIES.DEFRA_ID
           },
           handler: authController.signIn
+        },
+        {
+          method: 'GET',
+          path: '/auth/sign-in-oidc',
+          options: {
+            auth: {
+              strategy: AUTH_STRATEGIES.DEFRA_ID,
+              mode: 'try'
+            }
+          },
+          handler: authController.signInOidc
         },
         {
           method: 'POST',
           path: '/auth/sign-out',
           options: {
-            auth: 'session',
-            validate: { payload: Joi.object({}) }
+            auth: {
+              strategy: AUTH_STRATEGIES.SESSION,
+              mode: 'try'
+            }
           },
           handler: authController.signOut
         },
         {
           method: 'GET',
-          path: '/dev/identity',
-          options: { auth: 'session' },
-          handler: authController.identity
+          path: '/auth/sign-out-oidc',
+          options: {
+            auth: {
+              strategy: AUTH_STRATEGIES.SESSION,
+              mode: 'try'
+            }
+          },
+          handler: authController.signOutOidc
+        },
+        {
+          method: 'GET',
+          path: '/auth/organisation',
+          options: {
+            auth: AUTH_STRATEGIES.DEFRA_ID
+          },
+          handler: authController.organisation
         }
       ])
     }

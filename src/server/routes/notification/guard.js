@@ -66,9 +66,6 @@ function withoutDraft(request, h, validateWithoutDraft) {
 }
 
 async function guardReceipt(request, h) {
-  if (!['importer', 'importer-agent'].includes(request.auth.credentials.role)) {
-    throw Boom.forbidden()
-  }
   const { value: id, error } = receiptId.validate(request.params.journeyId)
   if (error) {
     throw Boom.notFound()

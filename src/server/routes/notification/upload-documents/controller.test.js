@@ -8,6 +8,7 @@ import {
   cookieHeader,
   receiveCookies
 } from '#/test-helpers/notification-journey.js'
+import { ROLES } from '#/server/common/constants/roles.js'
 
 vi.mock('@defra/cdp-auditing', () => ({ audit: vi.fn() }))
 
@@ -21,6 +22,7 @@ vi.mock('#/server/services/notifications/client.js', () => ({
 
 const url = '/notification/upload-documents'
 const uploaderBaseUrl = 'http://localhost:7337'
+const defraIdOrigin = new URL(config.get('defraId.wellKnownUrl')).origin
 const documentsBucket = 'test-documents-bucket'
 const statusPath = '/uploads/upload-1/poll?version=2'
 const uploaderSession = {
@@ -41,7 +43,8 @@ const auth = {
   strategy: 'session',
   credentials: {
     userId: 'test-user-importer-north-quay',
-    role: 'importer',
+    roles: [ROLES.IMPORTER],
+    scope: [ROLES.IMPORTER],
     organisationId: 'test-org-north-quay-seafood'
   }
 }
@@ -350,7 +353,7 @@ describe('upload supporting documents routes', () => {
 
     expect(response.statusCode).toBe(200)
     expect(response.headers['content-security-policy'].split(';')).toContain(
-      `form-action 'self' ${uploaderBaseUrl}`
+      `form-action 'self' ${defraIdOrigin} ${uploaderBaseUrl}`
     )
     const $ = load(response.payload)
     expect($('title').text()).toContain('Supporting documents')

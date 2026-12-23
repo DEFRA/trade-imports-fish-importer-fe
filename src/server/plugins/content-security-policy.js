@@ -32,7 +32,7 @@ const contentSecurityPolicy = {
     ],
     styleSrc: ['self'],
     frameAncestors: ['none'],
-    formAction: ['self'],
+    formAction: ['self', new URL(config.get('defraId.wellKnownUrl')).origin],
     manifestSrc: ['self'],
     generateNonces: true
   }

@@ -4,19 +4,15 @@ The application registers Yar for server-side sessions and names its Catbox cach
 
 Authentication separately uses `@hapi/cookie` and the same configured cache's
 `auth-sessions` segment. Its protected browser cookie contains only a random
-session reference. Cached credentials contain the selected user's ID, name,
-role, organisation ID, name and confirmation email, identity source `test-user` and internal session ID.
-Yar and unrelated session data remain unchanged.
+session reference. Cached credentials come from the verified Defra ID token: session ID,
+user ID, name, organisation ID and name, the active roles for the selected
+organisation (also used as the route `scope`), and the access, refresh and ID
+tokens. Yar and unrelated session data remain unchanged.
 
-Sign-in renews the session and invalidates the previous reference; sign-out
-drops that authentication cache entry and clears the cookie. Separate browsers
-have independent sessions even when they select the same test user. Each request
-checks catalogue membership and organisation assignment. Removed users, changed
-organisation assignments and the former `stub-user-1` identity are rejected;
-the identity page's display labels remain a snapshot until the next sign-in.
-Separately, authentication supplies the current catalogue organisation contact for
-[submission](notification-journey.md#submission); reading a receipt uses the saved contact instead. No migration or
-Redis-wide flush is performed.
+Sign-in caches the session under the token's session ID and sets the cookie;
+sign-out drops that cache entry and clears the cookie. When refresh tokens are
+enabled, an expired access token is refreshed on the next request and the
+profile is rebuilt; if refresh fails the session is no longer valid.
 
 Existing cache/cookie TTL settings also apply to authentication. Memory-backed
 authentication sessions are lost on frontend restart.

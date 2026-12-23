@@ -2,6 +2,7 @@ import { load } from 'cheerio'
 import { createServer } from '#/server/server.js'
 import { config } from '#/config/config.js'
 import * as redis from '#/server/common/helpers/redis-client.js'
+import { ROLES } from '#/server/common/constants/roles.js'
 
 describe('server-side draft session storage', () => {
   test('session cookie contains only the opaque session ID, not draft data', async () => {
@@ -12,7 +13,8 @@ describe('server-side draft session storage', () => {
         strategy: 'session',
         credentials: {
           userId: 'test-user-importer-north-quay',
-          role: 'importer',
+          roles: [ROLES.IMPORTER],
+          scope: [ROLES.IMPORTER],
           organisationId: 'test-org-north-quay-seafood'
         }
       }

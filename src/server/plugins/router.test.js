@@ -1,3 +1,4 @@
+import { PassThrough } from 'node:stream'
 import { createServer as createViteServer } from 'vite'
 
 import { config } from '#/config/config.js'
@@ -21,7 +22,7 @@ describe('#router development assets', () => {
     createViteServer.mockResolvedValue({ middlewares })
     server = {
       register: vi.fn().mockResolvedValue(undefined),
-      rules: vi.fn()
+      ext: vi.fn()
     }
 
     await router.plugin.register(server)
@@ -32,32 +33,49 @@ describe('#router development assets', () => {
     config.set('isTest', originalConfig.isTest)
   })
 
-  test('keeps development assets public and registers Vite middleware', () => {
+  function getHook() {
+    return server.ext.mock.calls.find(([event]) => event === 'onRequest')[1]
+  }
+
+  function buildRequest(path) {
+    const res = new PassThrough()
+    return {
+      path,
+      raw: { req: { url: path }, res },
+      logger: { error: vi.fn() }
+    }
+  }
+
+  const h = { continue: Symbol('continue'), abandon: Symbol('abandon') }
+
+  test('registers Vite middleware as an onRequest hook', () => {
     expect(createViteServer).toHaveBeenCalledWith({
       server: { middlewareMode: true },
       appType: 'custom'
     })
-    expect(server.register).toHaveBeenCalledWith({
-      plugin: expect.objectContaining({ name: 'connect' }),
-      options: {
-        path: '/public',
-        middleware: [middlewares]
-      }
-    })
-
-    const [resolveRules] = server.rules.mock.calls[0]
-
-    expect(resolveRules({}, { path: '/public/{param*}' })).toEqual({
-      auth: false
-    })
+    expect(server.ext).toHaveBeenCalledWith('onRequest', expect.any(Function))
   })
 
-  test.each(['/protected', '/publicity/{param*}'])(
-    'does not override authentication for %s',
-    (path) => {
-      const [resolveRules] = server.rules.mock.calls[0]
+  test('ignores requests outside /public', async () => {
+    expect(await getHook()(buildRequest('/consignments'), h)).toBe(h.continue)
+    expect(middlewares).not.toHaveBeenCalled()
+  })
 
-      expect(resolveRules({}, { path })).toBeUndefined()
-    }
-  )
+  test('continues to Hapi when Vite calls next() without an error', async () => {
+    middlewares.mockImplementation((_req, _res, next) => next())
+    const request = buildRequest('/public/missing.js')
+
+    expect(await getHook()(request, h)).toBe(h.continue)
+    expect(request.raw.req.url).toBe('/public/missing.js')
+  })
+
+  test('rejects when Vite passes an error to next()', async () => {
+    const error = new Error('transform failed')
+    middlewares.mockImplementation((_req, _res, next) => next(error))
+    const request = buildRequest('/public/app.js')
+
+    await expect(getHook()(request, h)).rejects.toBe(error)
+    expect(request.logger.error).toHaveBeenCalled()
+    expect(request.raw.req.url).toBe('/public/app.js')
+  })
 })
