@@ -10,6 +10,7 @@ export function buildProfile(token) {
     sessionId: payload.sessionId,
     userId: String(payload.contactId),
     name: `${payload.firstName} ${payload.lastName}`,
+    email: payload.email,
     organisationId,
     roles: getRolesForOrganisation(organisationId, payload.roles),
     organisationName: getOrganisationName(organisationId, payload.relationships)

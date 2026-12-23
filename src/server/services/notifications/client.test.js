@@ -49,10 +49,8 @@ const signedInRequest = {
     credentials: {
       organisationId: 'represented-importer',
       userId: 'test-signer',
-      organisationContact: {
-        name: 'North Quay Seafood Ltd',
-        email: 'north-quay-seafood@example.com'
-      },
+      email: 'north-quay-seafood@example.com',
+      organisationName: 'North Quay Seafood Ltd',
       roles: [ROLES.IMPORTER],
       scope: [ROLES.IMPORTER]
     }

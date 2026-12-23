@@ -15,10 +15,8 @@ const auth = {
   strategy: 'session',
   credentials: {
     userId: 'test-importer',
-    organisationContact: {
-      name: 'North Quay Seafood Ltd',
-      email: 'north-quay-seafood@example.com'
-    },
+    email: 'north-quay-seafood@example.com',
+    organisationName: 'North Quay Seafood Ltd',
     roles: [ROLES.IMPORTER],
     scope: [ROLES.IMPORTER],
     organisationId: 'test-organisation'
@@ -32,10 +30,7 @@ const agentAuth = {
     userId: 'test-user-agent-harbourgate',
     organisationId: 'test-org-harbourgate-customs-services',
     organisationName: 'Harbourgate Customs Services Ltd',
-    organisationContact: {
-      name: 'Harbourgate Customs Services Ltd',
-      email: 'harbourgate-customs-services@example.com'
-    }
+    email: 'north-quay-seafood@example.com',
   }
 }
 

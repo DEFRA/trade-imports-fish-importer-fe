@@ -11,6 +11,7 @@ const createToken = (overrides = {}) =>
       contactId: 'crn-1',
       firstName: 'Aren',
       lastName: 'Valtoris-Okafor',
+      email: 'valtorisokafor@example.com',
       currentRelationshipId: RELATIONSHIP_ID,
       relationships: [
         `${RELATIONSHIP_ID}:310100101:Port of Grimsby:1:External:0`
@@ -28,6 +29,7 @@ describe('#buildProfile', () => {
       userId: 'crn-1',
       name: 'Aren Valtoris-Okafor',
       organisationId: RELATIONSHIP_ID,
+      email: 'valtorisokafor@example.com',
       roles: ['CompetentAuthority'],
       organisationName: 'Port of Grimsby'
     })
@@ -65,10 +67,10 @@ describe('#buildProfile', () => {
 
   test('does not copy unlisted claims into the profile', () => {
     const profile = buildProfile(
-      createToken({ email: 'a@example.com', relationships: [] })
+      createToken({ unlisted: 'some value', relationships: [] })
     )
 
-    expect(profile).not.toHaveProperty('email')
+    expect(profile).not.toHaveProperty('unlisted')
     expect(Object.keys(profile).sort()).toEqual(
       [
         'name',
@@ -76,7 +78,8 @@ describe('#buildProfile', () => {
         'organisationName',
         'roles',
         'sessionId',
-        'userId'
+        'userId',
+        'email'
       ].sort()
     )
   })

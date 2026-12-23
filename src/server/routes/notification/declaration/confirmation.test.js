@@ -9,10 +9,8 @@ const auth = {
   credentials: {
     userId: 'another-colleague',
     organisationId: submittedNotification.organisationId,
-    organisationContact: {
-      name: 'Renamed organisation',
-      email: 'new-contact@example.com'
-    },
+    email: 'north-quay-seafood@example.com',
+    organisationName: 'North Quay Seafood Ltd',
     role: 'importer'
   }
 }

@@ -464,9 +464,10 @@ async function submissionPayload(request, { concurrencyToken, declaration }) {
   const credentials = request.auth.credentials
   const isAgent = credentials.roles.includes(ROLES.AGENT)
 
-  const { name, email } = await submittingContactSchema.validateAsync(
-    credentials.organisationContact
-  )
+  const { name, email } = await submittingContactSchema.validateAsync({
+    email: credentials.email,
+    name: credentials.organisationName
+  })
 
   return {
     organisationId: credentials.organisationId,
