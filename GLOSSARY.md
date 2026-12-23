@@ -21,6 +21,9 @@ The importer or agent responsible for the notification. This is distinct from th
 **Import notification declaration**:
 The importer or importer agent's confirmation that the notification is complete and accurate and that the required documents have been provided for the consignment. It is not a declaration on an individual supporting document.
 
+**Organisation confirmation email address**:
+The submitting organisation's contact address for notification confirmations. For a submitted notification, it is the address in use at submission, even if the organisation later changes it.
+
 **Arrival**:
 When and where the consignment is expected to arrive in Great Britain: its port of entry and expected arrival.
 
