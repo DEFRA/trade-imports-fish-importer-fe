@@ -72,12 +72,46 @@ const draftNotificationSchema = Joi.object({
   updatedAt: Joi.string().isoDate().strict().required()
 }).unknown(true)
 
+const contactSchema = Joi.object({
+  name: Joi.string().pattern(/\S/),
+  email: Joi.string().email()
+}).unknown(true)
+const submittingContactSchema = contactSchema
+  .fork(['name', 'email'], (field) => field.required())
+  .required()
+
 const submittedNotificationSchema = draftNotificationSchema.keys({
   status: Joi.string().valid('SUBMITTED').required(),
   submittedAt: Joi.string().isoDate().strict().required(),
   concurrencyToken: concurrencyTokenSchema.required(),
   notification: notificationContentSchema.keys({
     arrival: arrivalSchema.required(),
+    countryOfExport: Joi.string()
+      .pattern(/^[A-Z]{2}$/)
+      .required(),
+    exportRegion: Joi.string().valid('EU', 'REST_OF_WORLD').required(),
+    ched: Joi.object({ reference: Joi.string().required() })
+      .unknown(true)
+      .when('exportRegion', { is: 'REST_OF_WORLD', then: Joi.required() }),
+    commodities: Joi.array()
+      .items(
+        commoditySchema.keys({
+          totalNetWeightKg: Joi.number().positive(),
+          species: Joi.array()
+            .items(
+              speciesSchema.keys({
+                commonName: Joi.string(),
+                netWeightKg: Joi.number().strict().positive().required()
+              })
+            )
+            .min(1)
+            .required()
+        })
+      )
+      .min(1)
+      .required(),
+    importer: contactSchema,
+    agent: contactSchema,
     declaration: Joi.object({
       optionVersion: Joi.string().required(),
       acceptedByUserId: Joi.string().required(),
@@ -97,7 +131,13 @@ const submittedNotificationSchema = draftNotificationSchema.keys({
 })
 
 const requestTimeoutMs = 10000
-const methods = { find: 'GET', create: 'POST', update: 'PATCH', submit: 'POST' }
+const methods = {
+  find: 'GET',
+  receipt: 'GET',
+  create: 'POST',
+  update: 'PATCH',
+  submit: 'POST'
+}
 const submissionProblemSchema = Joi.object({
   status: Joi.number()
     .valid(statusCodes.conflict, statusCodes.unprocessableEntity)
@@ -135,6 +175,9 @@ function buildHeaders(request, id, operation, payload) {
   }
   if (operation === 'create') {
     headers['Idempotency-Key'] = id
+  }
+  if (methods[operation] === 'GET') {
+    headers['X-Organisation-Id'] = request.auth.credentials.organisationId
   }
   return headers
 }
@@ -264,16 +307,29 @@ function verifyNotification(notification, id, payload) {
   }
 }
 
-function verifySubmittingAgency(notification, agentName) {
+function verifySubmittingAgency(notification, { agentName, agentEmail }) {
   const { agent, responsibleParty } = notification.notification
   if (
     agentName !== undefined &&
     (notification.createdBy?.actingAs !== 'AGENT' ||
       agent?.name !== agentName ||
+      agent?.email !== agentEmail ||
       responsibleParty !== 'AGENT')
   ) {
     throw new Error(
       'Notification API response does not match the submitting agency'
+    )
+  }
+}
+
+function verifySubmittingImporter(notification, expected) {
+  const { importer } = notification.notification
+  if (
+    expected &&
+    (importer?.name !== expected.name || importer?.email !== expected.email)
+  ) {
+    throw new Error(
+      'Notification API response does not match the submitting importer contact'
     )
   }
 }
@@ -299,7 +355,8 @@ function verifySubmission(notification, id, payload) {
       'Notification API response does not match the submitted declaration'
     )
   }
-  verifySubmittingAgency(notification, payload.agentName)
+  verifySubmittingAgency(notification, payload)
+  verifySubmittingImporter(notification, payload.importer)
 }
 
 function notificationPath(id, operation) {
@@ -307,6 +364,9 @@ function notificationPath(id, operation) {
     return '/notifications'
   }
   const path = `/notifications/${id}`
+  if (operation === 'receipt') {
+    return `${path}?status=SUBMITTED`
+  }
   return operation === 'submit' ? `${path}/submit` : path
 }
 
@@ -350,6 +410,14 @@ async function throwResponseError(response, operation) {
   )
 }
 
+function expectsSubmittedNotification(operation, result) {
+  return (
+    operation === 'submit' ||
+    operation === 'receipt' ||
+    (operation === 'find' && result?.status === 'SUBMITTED')
+  )
+}
+
 async function send(request, id, operation, payload) {
   const response = await fetch(
     new URL(notificationPath(id, operation), config.get('notificationApiUrl')),
@@ -362,7 +430,8 @@ async function send(request, id, operation, payload) {
     }
   )
 
-  if (operation === 'find' && response.status === statusCodes.notFound) {
+  const isRead = methods[operation] === 'GET'
+  if (isRead && response.status === statusCodes.notFound) {
     await response.body?.cancel()
     return null
   }
@@ -371,9 +440,7 @@ async function send(request, id, operation, payload) {
   }
 
   const result = await response.json()
-  const expectsSubmission =
-    operation === 'submit' ||
-    (operation === 'find' && result?.status === 'SUBMITTED')
+  const expectsSubmission = expectsSubmittedNotification(operation, result)
   const schema = expectsSubmission
     ? submittedNotificationSchema
     : draftNotificationSchema
@@ -384,31 +451,49 @@ async function send(request, id, operation, payload) {
   if (operation === 'submit') {
     verifySubmission(notification, id, payload)
   } else {
-    verifyNotification(notification, id, payload)
+    verifyNotification(
+      notification,
+      id,
+      isRead ? { organisationId: request.auth.credentials.organisationId } : payload
+    )
   }
   return notification
 }
 
-function submissionPayload(request, { concurrencyToken, declaration }) {
-  const credentials = request.auth?.credentials
+async function submissionPayload(request, { concurrencyToken, declaration }) {
+  const credentials = request.auth.credentials
   const isAgent = credentials.roles.includes(ROLES.AGENT)
+
+  const { name, email } = await submittingContactSchema.validateAsync(
+    credentials.organisationContact
+  )
 
   return {
     organisationId: credentials.organisationId,
     acceptedByUserId: credentials.userId,
     concurrencyToken,
     declaration,
-    ...(isAgent && { agentName: credentials.organisationName })
+    ...(isAgent
+      ? { agentName: name, agentEmail: email }
+      : { importer: { name, email } })
   }
 }
 
-export function verifyRecoveredSubmission(request, id, submission, record) {
-  verifySubmission(record, id, submissionPayload(request, submission))
+export async function verifyRecoveredSubmission(
+  request,
+  id,
+  submission,
+  record
+) {
+  verifySubmission(record, id, await submissionPayload(request, submission))
 }
 
 export const notificationsClient = {
   find(request, id) {
     return send(request, id, 'find')
+  },
+  findSubmitted(request, id) {
+    return send(request, id, 'receipt')
   },
   create(request, id, payload) {
     return send(request, id, 'create', payload)
@@ -417,6 +502,11 @@ export const notificationsClient = {
     return send(request, id, 'update', payload)
   },
   async submit(request, id, submission) {
-    return send(request, id, 'submit', submissionPayload(request, submission))
+    return send(
+      request,
+      id,
+      'submit',
+      await submissionPayload(request, submission)
+    )
   }
 }

@@ -1,10 +1,10 @@
 import { confirmationPath, notificationJourneyGuard } from '../guard.js'
 import {
   declarationUrl,
-  showConfirmation,
   showDeclaration,
   submitDeclaration
 } from './controller.js'
+import { showConfirmation } from './confirmation.js'
 
 export { continueToDeclaration } from './controller.js'
 
@@ -33,10 +33,7 @@ export const declaration = {
           path: `${confirmationPath}/{journeyId}`,
           options: {
             ext: {
-              onPostAuth: notificationJourneyGuard({
-                readSaved: true,
-                allowSubmitted: true
-              })
+              onPostAuth: notificationJourneyGuard({ submittedReceipt: true })
             }
           },
           handler: showConfirmation

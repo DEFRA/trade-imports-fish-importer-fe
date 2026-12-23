@@ -12,6 +12,7 @@ import chedReference from './ched-reference.js'
 import cookies from './cookies.js'
 import { initCommodityDetails } from './commodity-details/index.js'
 import { initUploadDocuments } from './upload-documents.js'
+import { initReceipt } from './receipt.js'
 
 cookies.init()
 chedReference.init()
@@ -29,3 +30,4 @@ createAll(NotificationBanner)
 createAll(Radios)
 createAll(SkipLink)
 initCommodityDetails()
+initReceipt()

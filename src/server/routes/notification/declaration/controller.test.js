@@ -15,6 +15,10 @@ const auth = {
   strategy: 'session',
   credentials: {
     userId: 'test-importer',
+    organisationContact: {
+      name: 'North Quay Seafood Ltd',
+      email: 'north-quay-seafood@example.com'
+    },
     roles: [ROLES.IMPORTER],
     scope: [ROLES.IMPORTER],
     organisationId: 'test-organisation'
@@ -27,7 +31,11 @@ const agentAuth = {
     scope: [ROLES.AGENT],
     userId: 'test-user-agent-harbourgate',
     organisationId: 'test-org-harbourgate-customs-services',
-    organisationName: 'Harbourgate Customs Services Ltd'
+    organisationName: 'Harbourgate Customs Services Ltd',
+    organisationContact: {
+      name: 'Harbourgate Customs Services Ltd',
+      email: 'harbourgate-customs-services@example.com'
+    }
   }
 }
 
@@ -63,10 +71,12 @@ describe('Confirming a notification', () => {
         submittedAt,
         notification: {
           ...record.notification,
-          ...(payload.agentName && {
-            agent: { name: payload.agentName },
-            responsibleParty: 'AGENT'
-          }),
+          ...(payload.agentName
+            ? {
+                agent: { name: payload.agentName, email: payload.agentEmail },
+                responsibleParty: 'AGENT'
+              }
+            : { importer: payload.importer }),
           declaration: {
             ...payload.declaration,
             acceptedByUserId: payload.acceptedByUserId,
@@ -115,7 +125,10 @@ describe('Confirming a notification', () => {
         return Response.json(record, { status: 201 })
       }
       if (method === 'GET') {
-        return url.pathname === `/notifications/${record?.id}`
+        const status = url.searchParams.get('status')
+        return url.pathname === `/notifications/${record?.id}` &&
+          record.organisationId === headers['X-Organisation-Id'] &&
+          (!status || record.status === status)
           ? Response.json(record)
           : new Response(null, { status: 404 })
       }
@@ -135,11 +148,11 @@ describe('Confirming a notification', () => {
     config.set('cdpEnvironment', originalEnvironment)
   })
 
-  async function visit(url, payload) {
+  async function visit(url, payload, viewer = activeAuth) {
     const response = await server.inject({
       method: payload ? 'POST' : 'GET',
       url,
-      auth: activeAuth,
+      auth: viewer,
       headers: {
         cookie: cookieHeader(jar),
         ...(payload && { 'content-type': 'application/x-www-form-urlencoded' })
@@ -263,14 +276,25 @@ describe('Confirming a notification', () => {
       expect.objectContaining({
         organisationId: 'test-org-harbourgate-customs-services',
         acceptedByUserId: 'test-user-agent-harbourgate',
-        agentName: 'Harbourgate Customs Services Ltd'
+        agentName: 'Harbourgate Customs Services Ltd',
+        agentEmail: 'harbourgate-customs-services@example.com'
       })
     )
     const confirmation = await visit(response.headers.location)
     expect(confirmation.statusCode).toBe(200)
-    expect(cheerio.load(confirmation.payload)('main').text()).toContain(
-      'GBN-FIS-26-AXN04'
-    )
+    expect(submit.mock.calls[0][0]).not.toHaveProperty('importer')
+    const $ = cheerio.load(confirmation.payload)
+    expect($('main').text()).toContain('GBN-FIS-26-AXN04')
+    expect(
+      $('dt')
+        .filter((_, row) => $(row).text().trim() === 'Agent')
+        .next('dd')
+        .text()
+        .trim()
+    ).toBe('Harbourgate Customs Services Ltd')
+    expect(
+      $('a[href="mailto:harbourgate-customs-services@example.com"]')
+    ).toHaveLength(1)
     expect((await visit(transportUrl)).headers.location).toBe(
       response.headers.location
     )
@@ -380,6 +404,10 @@ describe('Confirming a notification', () => {
     expect(submit).toHaveBeenCalledWith({
       organisationId: 'test-organisation',
       acceptedByUserId: 'test-importer',
+      importer: {
+        name: 'North Quay Seafood Ltd',
+        email: 'north-quay-seafood@example.com'
+      },
       concurrencyToken: 0,
       declaration: {
         optionVersion: 'v1',
@@ -458,6 +486,30 @@ describe('Confirming a notification', () => {
     expect(response.payload).not.toContain('Import notification submitted')
     expect(submit).toHaveBeenCalledTimes(1)
   })
+
+  test.each([
+    ['importer with a different email', auth, 'importer', 'other@example.com'],
+    ['agency with no saved email', agentAuth, 'agent', undefined]
+  ])(
+    'does not recover a timed-out submission for an %s',
+    async (_label, viewer, party, email) => {
+      activeAuth = viewer
+      await startDraft()
+      const page = await openDeclaration()
+      const save = submit.getMockImplementation()
+      submit.mockImplementationOnce(async (payload) => {
+        await save(payload)
+        record.notification[party].email = email
+        throw new DOMException('Timed out', 'TimeoutError')
+      })
+
+      const response = await post(declarationUrl, page, { confirmation: 'yes' })
+
+      expect(response.statusCode).toBe(500)
+      expect(response.headers.location).toBeUndefined()
+      expect(submit).toHaveBeenCalledTimes(1)
+    }
+  )
 
   test('does not confirm a successful submission response with a different draft reference', async () => {
     await startDraft()
@@ -676,7 +728,7 @@ describe('Confirming a notification', () => {
     expect(submit).not.toHaveBeenCalled()
   })
 
-  test('starting a different journey makes the previous confirmation unavailable', async () => {
+  test('a colleague can reopen a bookmarked receipt without replacing another active draft', async () => {
     await startDraft()
     const page = await openDeclaration()
     const completed = await post(declarationUrl, page, { confirmation: 'yes' })
@@ -684,9 +736,31 @@ describe('Confirming a notification', () => {
     const started = await post(guidanceUrl, await visit(guidanceUrl))
     expect(started.headers.location).toBe(transportUrl)
 
-    const response = await visit(confirmationUrl)
-
-    expect(response.statusCode).toBe(404)
-    expect(response.payload).not.toContain('GBN-FIS-26-AXN04')
+    const activeId = () =>
+      visit(transportUrl).then(({ payload }) =>
+        cheerio.load(payload)('input[name="journeyId"]').val()
+      )
+    const nextDraft = await activeId()
+    expect(nextDraft).toBeTruthy()
+    expect(nextDraft).not.toBe(record.id)
+    const colleague = {
+      ...auth,
+      credentials: {
+        ...auth.credentials,
+        userId: 'colleague',
+        roles: [ROLES.AGENT]
+      }
+    }
+    const response = await visit(confirmationUrl, undefined, colleague)
+    expect(response.statusCode).toBe(200)
+    expect(response.headers['cache-control']).toContain('no-store')
+    expect(cheerio.load(response.payload)('.govuk-panel strong').text()).toBe(
+      record.reference
+    )
+    expect(await activeId()).toBe(nextDraft)
+    jar = {}
+    expect(
+      (await visit(confirmationUrl, undefined, colleague)).statusCode
+    ).toBe(200)
   })
 })
