@@ -2,6 +2,7 @@ import * as cheerio from 'cheerio'
 import { createServer } from '#/server/server.js'
 import * as documentSummary from '#/server/services/document-summary/index.js'
 import { submittedNotification } from '#/test-helpers/submitted-notification.js'
+import { ROLES } from '#/server/common/constants/roles.js'
 
 const unknownId = 'f52fb5fe-cae6-47ee-a1b0-9cb69895349c'
 const auth = {
@@ -11,7 +12,7 @@ const auth = {
     organisationId: submittedNotification.organisationId,
     email: 'north-quay-seafood@example.com',
     organisationName: 'North Quay Seafood Ltd',
-    role: 'importer'
+    roles: [ROLES.IMPORTER]
   }
 }
 
@@ -62,7 +63,7 @@ describe('Submitted notification receipt', () => {
     ['unknown notification', { id: unknownId }, 404],
     ['draft', { status: 'DRAFT' }, 404],
     ['another organisation', { organisationId: 'other-organisation' }, 404],
-    ['disallowed role', { role: 'inspector' }, 403]
+    ['disallowed role', { roles: ['Inspector'] }, 403]
   ])('does not show a receipt for %s', async (_, options, statusCode) => {
     const { id, status, ...credentials } = options
     if (status) {
