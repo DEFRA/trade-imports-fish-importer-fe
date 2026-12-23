@@ -30,7 +30,7 @@ const agentAuth = {
     userId: 'test-user-agent-harbourgate',
     organisationId: 'test-org-harbourgate-customs-services',
     organisationName: 'Harbourgate Customs Services Ltd',
-    email: 'north-quay-seafood@example.com',
+    email: 'north-quay-seafood@example.com'
   }
 }
 

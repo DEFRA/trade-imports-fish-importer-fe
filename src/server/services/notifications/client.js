@@ -454,7 +454,9 @@ async function send(request, id, operation, payload) {
     verifyNotification(
       notification,
       id,
-      isRead ? { organisationId: request.auth.credentials.organisationId } : payload
+      isRead
+        ? { organisationId: request.auth.credentials.organisationId }
+        : payload
     )
   }
   return notification

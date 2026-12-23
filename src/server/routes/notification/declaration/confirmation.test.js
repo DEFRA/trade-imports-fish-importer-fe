@@ -63,7 +63,7 @@ describe('Submitted notification receipt', () => {
     ['invalid ID', { id: 'not-a-uuid' }, 404],
     ['unknown notification', { id: unknownId }, 404],
     ['draft', { status: 'DRAFT' }, 404],
-    ['another organisation', { organisationId: 'other-organisation' }, 404],
+    ['another organisation', { organisationId: 'other-organisation' }, 404]
   ])('does not show a receipt for %s', async (_, options, statusCode) => {
     const { id, status, ...credentials } = options
     if (status) {
