@@ -13,7 +13,7 @@ const auth = {
     email: 'north-quay-seafood@example.com',
     organisationName: 'North Quay Seafood Ltd',
     roles: [ROLES.IMPORTER],
-    scopes: [ROLES.IMPORTER]
+    scope: [ROLES.IMPORTER]
   }
 }
 
