@@ -12,7 +12,8 @@ const auth = {
     organisationId: submittedNotification.organisationId,
     email: 'north-quay-seafood@example.com',
     organisationName: 'North Quay Seafood Ltd',
-    roles: [ROLES.IMPORTER]
+    roles: [ROLES.IMPORTER],
+    scopes: [ROLES.IMPORTER]
   }
 }
 
