@@ -13,9 +13,13 @@ By default the service listens on port 3000. The development command runs Nodemo
 
 Users sign in with Defra ID. Configure it with the `DEFRA_ID_*` variables in
 [Configuration](configuration.md#authentication). Opening a protected page
-without a session redirects to `/auth/sign-in`, then to Defra ID, and back to the
-requested page after sign-in. The defaults point at the Defra ID stub; set
-`DEFRA_ID_CLIENT_SECRET` and the other values in `.env` for your environment.
+without a session redirects to `/auth/sign-in`, then to Defra ID. After signing
+in, users land on the service home page.
+
+With the default settings, start the Defra ID stub with
+`docker compose up -d defra-id-stub` and wait for it to be healthy before running
+`npm run dev`. If you use another Defra ID environment, set its `DEFRA_ID_*`
+values in `.env`.
 
 Other useful commands:
 
